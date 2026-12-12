@@ -58,6 +58,8 @@ export const API = {
     // the board's end (`addList`: its name), and dragging one to another place (`moveList`:
     // `position` among the lists).
     addList: 'add-list',
+    // A card the user adds at a list's top, by its title (the user's choice, 2026-12-12).
+    addCard: 'add-card',
     // A board the user names and makes themselves, from New board ({ name, description, folderId }:
     // To do, Doing and Done; gives { board }, its id).
     createBoard: 'create-board',

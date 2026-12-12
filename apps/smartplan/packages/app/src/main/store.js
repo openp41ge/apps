@@ -5,7 +5,12 @@ import path from 'node:path';
 
 // Boards live in the app's data folder, one file each:
 //
-//   boards/<board id>/board.json   { id, name, description, createdAt, updatedAt, lists }
+//   boards/<board id>/board.json   { id, name, description, createdAt, updatedAt, milestones, lists }
+//
+// Milestones are what the work is aiming at next (a version, a launch), in order: [{ id, name, due }]
+// (`m-…`, due a date or null). A card is in one, or none (`milestone`, its id or null); the board
+// can be shown one milestone at a time (the user's choice, 2026-12-12: a board's next version or
+// milestone, as other apps have drafts). Taking a milestone away leaves its cards in none.
 //
 // A board is lists of cards, in order, as Trello's is. A list is { id, name, cards }; a card is
 // { id, title, description, labels, due, checklist, createdAt, updatedAt, unread }:
@@ -13,6 +18,7 @@ import path from 'node:path';
 //   - labels, [{ name, color }], color one of LABEL_COLORS;
 //   - due, a date (YYYY-MM-DD) or null;
 //   - checklist, [{ text, done }];
+//   - milestone, a milestone's id or null;
 //   - unread, 'new' or 'updated' while the AI has added or changed it and the user hasn't opened
 //     it since, else null.
 // Ids are short and made here (`l-…` for lists, `c-…` for cards), unique within the board.
@@ -90,6 +96,19 @@ function cardFields(card, where, { whole = false } = {}) {
       return { text, done: Boolean(item.done) };
     });
   }
+  if (card.milestone_id !== undefined || whole) fields.milestone = card.milestone_id ?? null;
+  return fields;
+}
+
+function milestoneFields(milestone, where, { whole = false } = {}) {
+  if (!milestone || typeof milestone !== 'object') throw new Error(`${where} isn't a milestone.`);
+  const fields = {};
+  if (whole || milestone.name !== undefined) fields.name = named(milestone.name, 'A milestone');
+  if (whole || milestone.due !== undefined) {
+    const due = milestone.due ?? null;
+    if (due !== null && (!DATE.test(due) || Number.isNaN(Date.parse(due)))) throw new Error(`${where}.due is a date, YYYY-MM-DD, or null for none.`);
+    fields.due = due;
+  }
   return fields;
 }
 
@@ -141,7 +160,20 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
   });
 
   // Every id on the board, lists' and cards', so a new one is never the same as any.
-  const idsOn = (board) => new Set(board.lists.flatMap((list) => [list.id, ...list.cards.map((card) => card.id)]));
+  const idsOn = (board) => new Set([...(board.milestones ?? []).map((m) => m.id), ...board.lists.flatMap((list) => [list.id, ...list.cards.map((card) => card.id)])]);
+  // A card's milestone must be one of the board's.
+  function checkMilestone(board, fields, where) {
+    if (!fields.milestone) return fields;
+    if (!(board.milestones ?? []).some((m) => m.id === fields.milestone)) {
+      throw new Error(`${where}.milestone_id: no milestone ${fields.milestone} on this board. Its milestones: ${(board.milestones ?? []).map((m) => `${m.id} (${m.name})`).join(', ') || 'none yet (add_milestones makes them)'}.`);
+    }
+    return fields;
+  }
+  function findMilestone(board, milestoneId) {
+    const milestone = (board.milestones ?? []).find((m) => m.id === milestoneId);
+    if (!milestone) throw new Error(`No milestone ${milestoneId} on this board. Its milestones: ${(board.milestones ?? []).map((m) => `${m.id} (${m.name})`).join(', ') || 'none yet'}.`);
+    return milestone;
+  }
   const freshId = (prefix, taken) => {
     let id;
     do id = `${prefix}-${shortId()}`; while (taken.has(id));
@@ -165,9 +197,9 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
     throw new Error(`No card ${cardId} on this board.`);
   }
   // A list as the AI sent it, with any cards it starts with.
-  function makeList(list, where, taken) {
+  function makeList(list, where, taken, board = null) {
     const name = named(list?.name, where);
-    const cards = (list.cards ?? []).map((card, i) => newCard(cardFields(card, `${where}.cards[${i}]`, { whole: true }), taken));
+    const cards = (list.cards ?? []).map((card, i) => newCard(checkMilestone(board ?? {}, cardFields(card, `${where}.cards[${i}]`, { whole: true }), `${where}.cards[${i}]`), taken));
     return { id: freshId('l', taken), name, cards };
   }
   const madeList = (list) => ({ id: list.id, name: list.name, cards: list.cards.map((card) => card.id) });
@@ -178,6 +210,7 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
       id: board.id,
       name: board.name,
       description: board.description || null,
+      milestones: (board.milestones ?? []).map((m) => ({ ...m, cards: cards.filter((card) => card.milestone === m.id).length })),
       lists: board.lists.map((list) => ({ id: list.id, name: list.name, cards: list.cards.length })),
       cards: cards.length,
       unread: cards.filter((card) => card.unread).length,
@@ -203,28 +236,36 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
 
     // A new board: its name, what it's for, and the lists (and cards) it starts with. With no
     // lists, it gets three: To do, Doing, Done.
-    create({ name, description = '', lists } = {}) {
+    create({ name, description = '', lists, milestones = [] } = {}) {
       return serial(async () => {
         const taken = new Set();
         const time = now();
+        const made = milestones.map((m, i) => ({ id: freshId('m', taken), ...milestoneFields(m, `milestones[${i}]`, { whole: true }) }));
+        // A card names a milestone made with it by its name, as it has no id yet.
+        const byName = (card) => {
+          const m = card?.milestone_id ? made.find((one) => one.name === squash(card.milestone_id)) : null;
+          return m ? { ...card, milestone_id: m.id } : card;
+        };
         const board = {
           id: `${Date.now().toString(36)}-${shortId()}`,
           name: named(name, 'A board'),
           description: boardDescription(description),
           createdAt: time,
           updatedAt: time,
-          lists: (lists?.length ? lists : [{ name: 'To do' }, { name: 'Doing' }, { name: 'Done' }]).map((list, i) => makeList(list, `lists[${i}]`, taken)),
+          milestones: made,
+          lists: [],
         };
+        board.lists = (lists?.length ? lists : [{ name: 'To do' }, { name: 'Doing' }, { name: 'Done' }]).map((list, i) => makeList({ ...list, cards: list.cards?.map(byName) }, `lists[${i}]`, taken, board));
         await writeJson(boardFile(board.id), board);
         events.emit('changed', board.id);
-        return { board: board.id, lists: board.lists.map(madeList) };
+        return { board: board.id, milestones: made.map((m) => ({ id: m.id, name: m.name })), lists: board.lists.map(madeList) };
       });
     },
 
     // The whole board: its lists in order, each with its cards in full.
     async get(id) {
       const board = await requireBoard(id);
-      return { ...summary(board), lists: board.lists };
+      return { ...summary(board), lists: board.lists.map((list) => ({ ...list, cards: list.cards.map((card) => ({ milestone: null, ...card })) })) };
     },
 
     rename(id, { name, description }) {
@@ -246,7 +287,7 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
     addLists(id, lists, { position } = {}) {
       return changing(id, (board) => {
         const taken = idsOn(board);
-        const made = lists.map((list, i) => makeList(list, `lists[${i}]`, taken));
+        const made = lists.map((list, i) => makeList(list, `lists[${i}]`, taken, board));
         board.lists.splice(at(position, board.lists.length), 0, ...made);
         return { lists: made.map(madeList) };
       });
@@ -273,13 +314,50 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
       });
     },
 
+    // --- Milestones ---
+
+    addMilestones(id, milestones, { position } = {}) {
+      return changing(id, (board) => {
+        board.milestones ??= [];
+        const taken = idsOn(board);
+        const made = milestones.map((m, i) => ({ id: freshId('m', taken), ...milestoneFields(m, `milestones[${i}]`, { whole: true }) }));
+        board.milestones.splice(at(position, board.milestones.length), 0, ...made);
+        return { milestones: made.map((m) => ({ id: m.id, name: m.name })) };
+      });
+    },
+
+    updateMilestone(id, milestoneId, { position, ...changes }) {
+      return changing(id, (board) => {
+        const milestone = findMilestone(board, milestoneId);
+        Object.assign(milestone, milestoneFields(changes, 'milestone'));
+        if (position !== undefined) {
+          board.milestones.splice(board.milestones.indexOf(milestone), 1);
+          board.milestones.splice(at(position, board.milestones.length), 0, milestone);
+        }
+        return { milestone: milestone.id, name: milestone.name, due: milestone.due, position: board.milestones.indexOf(milestone) };
+      });
+    },
+
+    // Its cards stay, in no milestone.
+    removeMilestone(id, milestoneId) {
+      return changing(id, (board) => {
+        const milestone = findMilestone(board, milestoneId);
+        board.milestones.splice(board.milestones.indexOf(milestone), 1);
+        const cards = board.lists.flatMap((list) => list.cards).filter((card) => card.milestone === milestone.id);
+        for (const card of cards) card.milestone = null;
+        return { removed: milestone.id, cards: cards.map((card) => card.id) };
+      });
+    },
+
     // --- Cards ---
 
-    addCards(id, listId, cards, { position } = {}) {
+    // By the user (`by: 'user'`, a card they add at a list's top), nothing is marked unread.
+    addCards(id, listId, cards, { position, by } = {}) {
       return changing(id, (board) => {
         const list = findList(board, listId);
         const taken = idsOn(board);
-        const made = cards.map((card, i) => newCard(cardFields(card, `cards[${i}]`, { whole: true }), taken));
+        const made = cards.map((card, i) => newCard(checkMilestone(board, cardFields(card, `cards[${i}]`, { whole: true }), `cards[${i}]`), taken));
+        if (by === 'user') for (const card of made) card.unread = null;
         list.cards.splice(at(position, list.cards.length), 0, ...made);
         return { list: list.id, cards: made.map((card) => card.id) };
       });
@@ -289,8 +367,8 @@ export function createStore(root, { events = new EventEmitter() } = {}) {
     updateCard(id, cardId, changes) {
       return changing(id, (board) => {
         const { card } = findCard(board, cardId);
-        const fields = cardFields(changes, 'card');
-        if (!Object.keys(fields).length) throw new Error('Give at least one of title, description, labels, due or checklist.');
+        const fields = checkMilestone(board, cardFields(changes, 'card'), 'card');
+        if (!Object.keys(fields).length) throw new Error('Give at least one of title, description, labels, due, checklist or milestone_id.');
         Object.assign(card, fields, { updatedAt: now() });
         if (card.unread !== 'new') card.unread = 'updated';
         return { card: card.id };

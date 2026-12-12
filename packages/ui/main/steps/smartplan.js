@@ -18,6 +18,9 @@ export function describeStep(name, input = {}) {
     case 'add_lists': return input.lists?.length === 1 ? `Adding the list ${quoted(input.lists[0].name)}` : 'Adding lists';
     case 'update_list': return input.name ? `Renaming a list ${quoted(input.name)}` : 'Moving a list';
     case 'remove_list': return 'Removing a list';
+    case 'add_milestones': return input.milestones?.length === 1 ? `Adding the milestone ${quoted(input.milestones[0].name)}` : 'Adding milestones';
+    case 'update_milestone': return input.name ? `Renaming a milestone ${quoted(input.name)}` : 'Changing a milestone';
+    case 'remove_milestone': return 'Removing a milestone';
     case 'add_cards': return input.cards?.length ? `Adding ${cards(input.cards)}` : 'Adding cards';
     case 'update_card': return input.title ? `Changing the card ${quoted(input.title)}` : 'Changing a card';
     case 'move_cards': return input.card_ids?.length === 1 ? 'Moving a card' : 'Moving cards';

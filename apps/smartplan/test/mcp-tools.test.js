@@ -23,7 +23,7 @@ const result = (reply) => JSON.parse(reply.content[0].text);
 test('the server lists SmartPlan\'s tools, and says the user moves the cards', async () => {
   const { client } = await connect({});
   const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ['add_cards', 'add_lists', 'create_board', 'create_folder', 'get_board', 'list_boards', 'list_folders', 'move_board', 'move_cards', 'remove_cards', 'remove_list', 'rename_board', 'rename_folder', 'set_icon', 'show_card', 'update_card', 'update_list', 'use_window']);
+  assert.deepEqual(names, ['add_cards', 'add_lists', 'add_milestones', 'create_board', 'create_folder', 'get_board', 'list_boards', 'list_folders', 'move_board', 'move_cards', 'remove_cards', 'remove_list', 'remove_milestone', 'rename_board', 'rename_folder', 'set_icon', 'show_card', 'update_card', 'update_list', 'update_milestone', 'use_window']);
   assert.match(client.getInstructions(), /drags them between lists/);
   await client.close();
 });

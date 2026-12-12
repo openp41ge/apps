@@ -9,7 +9,8 @@ import { LABEL_COLORS } from './store.js';
 // the copy matches (npm run server-snapshot writes it again after a change here).
 
 const INSTRUCTIONS = `This server is SmartPlan: a desktop app of boards for planning work with the user, as Trello's are. A board is lists of cards in order (such as To do, Doing, Done), and each card is a piece of work: a short title, a description in Markdown, labels, a due date and a checklist, all optional but the title.
-You write and change the cards; the user reads them and drags them between lists as the work moves on. Ask what a new board is for before making it, then create_board with its lists and first cards (with no lists, it gets To do, Doing and Done). Read get_board before changing a board: it gives every list and card by id, and each card's unread (new or updated while the user hasn't opened it yet; null once they have). Cards the user moved since you last looked were moved by them: don't move them back unless they ask.
+You write and change the cards; the user reads them and drags them between lists as the work moves on. Ask what a new board is for before making it, then create_board with its lists and first cards (with no lists, it gets To do, Doing and Done).
+A board can have milestones: what the work is aiming at next, such as a version or a launch, in order, each with an optional due date. Each card is in one milestone or none (milestone_id), and the user can show the board one milestone at a time. Use them when the user plans work towards versions, releases or dates: add_milestones, update_milestone (renaming, a due date, reordering) and remove_milestone (only when the user asks; its cards stay, in no milestone). Read get_board before changing a board: it gives every list and card by id, and each card's unread (new or updated while the user hasn't opened it yet; null once they have). Cards the user moved since you last looked were moved by them: don't move them back unless they ask.
 add_cards adds cards to a list, update_card changes only the fields you send, and move_cards moves cards to a list (another, or the same one, to reorder it). Only remove cards or lists (remove_cards, remove_list) when the user asks.
 If the user's prompt names a window, call use_window with it first, so that window becomes yours.
 Boards are organised in folders on the user's home, which nest. list_folders shows them and list_boards says which each board is in; create_board can make a board in one (folder_id). create_folder, rename_folder and move_board take effect straight away, so only use them when the user asks.
@@ -37,7 +38,12 @@ const CARD_FIELDS = {
   labels: z.array(LABEL).max(10).optional(),
   due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('When it\'s due, YYYY-MM-DD (null for none)'),
   checklist: z.array(z.object({ text: z.string().trim().min(1).max(300), done: z.boolean().optional() })).max(100).optional().describe('Steps to tick off. Send the whole list: it replaces the one there'),
+  milestone_id: z.string().nullable().optional().describe('The milestone it\'s in, from get_board (in create_board, the name of one of its milestones); null for none'),
 };
+const MILESTONE = z.object({
+  name: z.string().trim().min(1).max(200).describe('Such as "1.0", "Beta" or "Launch"'),
+  due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('When it\'s due, YYYY-MM-DD (null for none)'),
+});
 const CARD = z.object(CARD_FIELDS);
 const LIST = z.object({
   name: z.string().trim().min(1).max(200).describe('Such as "To do", "Doing", "Done", or a stage of the work'),
@@ -66,9 +72,10 @@ export function buildServer(call, { version }) {
     name: z.string().trim().min(1).max(200).describe('What the user will know it by, such as "Website relaunch"'),
     description: z.string().trim().max(2000).optional().describe('What it\'s for, in a sentence or two'),
     lists: z.array(LIST).max(30).optional(),
+    milestones: z.array(MILESTONE).max(50).optional().describe('What the work aims at next, in order (none unless the work has versions, releases or dates)'),
     icon: ICON.optional().describe('Its icon, shown on its tab and on home (see set_icon for the list)'),
     folder_id: z.string().optional().describe('The folder on the user\'s home to put it in, from list_folders or the user\'s prompt (default: the top level)'),
-  }, ({ name, description, lists, icon, folder_id }, boards) => boards.create({ name, description, lists, icon, folderId: folder_id }));
+  }, ({ name, description, lists, milestones, icon, folder_id }, boards) => boards.create({ name, description, lists, milestones, icon, folderId: folder_id }));
 
   tool('list_folders', 'The folders the user organises their boards in on home: each with its id, name, path and how many boards and folders are directly in it. The user makes and arranges them; list_boards says which folder each board is in.', {}, (_args, boards) => boards.listFolders());
 
@@ -87,7 +94,7 @@ export function buildServer(call, { version }) {
     folder_id: z.string().nullable().describe('The folder, from list_folders, or null for the top level'),
   }, ({ board_id, folder_id }, boards) => boards.moveBoard(board_id, folder_id));
 
-  tool('get_board', 'One board in full: its name, description and icon, and its lists in order, each with its cards in order (id, title, description, labels, due, checklist, unread, createdAt, updatedAt).', {
+  tool('get_board', 'One board in full: its name, description and icon, its milestones in order (id, name, due, how many cards), and its lists in order, each with its cards in order (id, title, description, labels, due, checklist, milestone, unread, createdAt, updatedAt).', {
     board_id: BOARD_ID,
   }, ({ board_id }, boards) => boards.get(board_id));
 
@@ -120,6 +127,28 @@ export function buildServer(call, { version }) {
     board_id: BOARD_ID,
     list_id: z.string(),
   }, ({ board_id, list_id }, boards) => boards.removeList(board_id, list_id));
+
+  tool('add_milestones', 'Adds milestones to a board: what the work aims at next, such as a version, a release or a launch. Put cards in one with add_cards\' or update_card\'s milestone_id.', {
+    board_id: BOARD_ID,
+    milestones: z.array(MILESTONE).min(1).max(50),
+    position: POSITION,
+  }, ({ board_id, milestones, position }, boards) => boards.addMilestones(board_id, milestones, { position }));
+
+  tool('update_milestone', 'Renames a milestone, changes its due date, or moves it to another place in the board\'s order.', {
+    board_id: BOARD_ID,
+    milestone_id: z.string(),
+    name: z.string().trim().min(1).max(200).optional(),
+    due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('YYYY-MM-DD, or null for none'),
+    position: POSITION,
+  }, ({ board_id, milestone_id, ...change }, boards) => {
+    if (Object.values(change).every((value) => value === undefined)) throw new Error('Give a name, a due date or a position.');
+    return boards.updateMilestone(board_id, milestone_id, change);
+  });
+
+  tool('remove_milestone', 'Takes a milestone off the board. Its cards stay, in no milestone. Only use it when the user asks.', {
+    board_id: BOARD_ID,
+    milestone_id: z.string(),
+  }, ({ board_id, milestone_id }, boards) => boards.removeMilestone(board_id, milestone_id));
 
   tool('add_cards', 'Adds cards to a list, in order. They show to the user as New until opened.', {
     board_id: BOARD_ID,

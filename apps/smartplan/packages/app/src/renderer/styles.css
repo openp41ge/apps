@@ -56,7 +56,9 @@ body {
    start (the family's toolbar, kept to that: a board has no drafts or modes). Not in Home, nor in a
    tab waiting for its board. */
 .toolbar { grid-row: 2; height: var(--top-bar-height); padding: 0 16px; background: var(--window-bg); -webkit-app-region: no-drag; }
-body:not(.has-board) .toolbar { display: none; }
+/* Not shown at all now (the user's choice, 2026-12-12): what the board is for and its buttons are in
+   the bottom bar, as SmartSpec's and SmartDoc's are; kept for the hidden status pill. */
+.toolbar { display: none; }
 .board-goal { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
  /* kept for the status panel: the window's top bar shows it */
 .content { grid-row: 3; }
@@ -76,7 +78,8 @@ body:not(.has-board) .toolbar { display: none; }
 
 /* The bar along the bottom of the window, in the top bar's shade so it stands out, everywhere but
    home: what's going on in the view showing on the left, and what to do about it at the right. */
-.review-bar { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 16px; background: var(--top-bar-bg); font-size: 13px; --button-hover: light-dark(#cdcdd3, #2c2c31); }
+/* As SmartDoc's bottom bar (its toolbar): 48px, 12px at its sides, its capsules centred in it. */
+.review-bar { display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 12px; background: var(--top-bar-bg); font-size: 13px; --button-hover: light-dark(#cdcdd3, #2c2c31); }
 .review-bar[hidden] { display: none; }
 /* One short sentence on one line: it never wraps, and is cut short only when the window is too
    narrow for it (the whole sentence is on hover). The buttons keep their size. */
@@ -87,6 +90,35 @@ body:not(.has-board) .toolbar { display: none; }
 
 .review-bar-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2, var(--muted)); }
 .review-bar-actions { display: flex; flex: none; gap: 8px; align-items: center; }
+.review-bar-start { display: flex; flex: 1; min-width: 0; align-items: center; }
+/* The milestone picker, as SmartDoc's and SmartSpec's draft picker: a button in a capsule, and a
+   card of choices over it. */
+.tool-button svg { color: var(--muted); }
+.tool-button:hover, .tool-button[aria-expanded="true"] { background: var(--button-hover); }
+.milestone-label { white-space: nowrap; font-weight: 500; color: var(--text); }
+.tool-card { position: fixed; z-index: 40; display: grid; gap: 6px; width: 320px; max-height: calc(100vh - 120px); overflow: auto; padding: 8px; border-radius: 12px; background: var(--bg); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.16); }
+.tool-option { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tool-option:hover { border-color: var(--border-strong); }
+.tool-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tool-option[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg)); box-shadow: inset 0 0 0 1px var(--accent); }
+.tool-option[aria-checked="true"] strong { color: var(--accent); }
+.tool-option-text { display: grid; gap: 2px; flex: 1; }
+.tool-option-text span { font-size: 12px; color: var(--muted); }
+/* The board's buttons in the bar as SmartSpec's (the user's choice, 2026-12-12): in a capsule, each as
+   SmartSpec's and SmartDoc's toolbar buttons are (decide-buttons.js's toolbarButton). */
+.review-bar .toolbar-group {
+  display: flex; align-items: center; gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--window-bg) 82%, transparent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+.tool-button { display: flex; flex: none; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; -webkit-app-region: no-drag; }
+.tool-button:hover { background: var(--button-hover); }
+.tool-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tool-button:disabled { opacity: 0.5; cursor: default; }
+.tool-button.toolbar-action { padding: 0 10px; font-weight: 500; }
 /* With something to decide, its buttons sit at the bar's bottom, beside its last line, not centred. */
 .review-bar:has(.review-bar-card) { align-items: flex-end; }
 .review-bar > button { flex: none; }
@@ -206,12 +238,28 @@ body:not(.has-board) .toolbar { display: none; }
 /* --- A board: its lists side by side, each a column of cards (see boards.js) ------------------ */
 .kanban { display: flex; align-items: flex-start; gap: 12px; height: 100%; box-sizing: border-box; overflow-x: auto; padding: 16px; }
 .kanban-empty { margin: auto; color: var(--muted); }
-.kanban-list { display: flex; flex: none; flex-direction: column; width: 272px; max-height: 100%; box-sizing: border-box; border-radius: var(--card-radius); background: light-dark(#e1e1e6, #1c1c1f); }
-.kanban-list-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; cursor: grab; }
+.kanban-list { display: flex; flex: none; flex-direction: column; width: 272px; max-height: 100%; box-sizing: border-box; overflow-y: auto; border-radius: var(--card-radius); background: light-dark(#e1e1e6, #1c1c1f); }
+.kanban-list-head { display: grid; gap: 6px; padding: 10px 12px 6px; cursor: grab; }
+.kanban-list-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* Always there, as high as its button, so every list's cards start level. */
+.kanban-list-tools { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+/* The list's and a card's small buttons, icons alone (their words on pointing): add a card, mark read. */
+.kanban-icon-button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.kanban-icon-button:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.kanban-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kanban-icon-button:disabled { opacity: 0.5; cursor: default; }
+.kanban-icon-button .kanban-icon, .kanban-icon-button .kanban-icon svg { display: block; width: 14px; height: 14px; }
+.kanban-read-all { margin-left: auto; }
+.kanban-new-card { display: grid; gap: 6px; }
+.kanban-new-card .name-input { width: 100%; box-sizing: border-box; }
 .kanban-list.dragged { opacity: 0.35; }
+/* A list dragged over its own place: that place as a blue box. */
+.kanban-list.dragged.drop-here { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.kanban-list.dragged.drop-here > * { visibility: hidden; }
 /* Where a list dragged would go, between the lists. */
 .kanban-list-drop { flex: none; align-self: stretch; width: 3px; margin: 0 -7px; border-radius: 2px; background: var(--accent); }
 /* The user's own new list, after the last. */
+.kanban-add-list:empty { display: none; }
 .kanban-add-list { display: grid; gap: 6px; flex: none; width: 272px; box-sizing: border-box; }
 .kanban-add-list .name-input { width: 100%; box-sizing: border-box; }
 .kanban-add-button { width: 100%; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--card-radius); background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
@@ -219,22 +267,15 @@ body:not(.has-board) .toolbar { display: none; }
 .kanban-add-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kanban-list-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .kanban-count { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.kanban-cards { display: flex; flex-direction: column; gap: 8px; min-height: 36px; overflow-y: auto; padding: 4px 8px 10px; }
+.kanban-cards { display: flex; flex: none; flex-direction: column; gap: 8px; min-height: 36px; padding: 4px 8px 10px; }
 .kanban-card { display: grid; gap: 6px; justify-items: start; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; text-align: left; box-shadow: 0 1px 1px rgb(0 0 0 / 0.06); cursor: pointer; }
 .kanban-card:hover { border-color: var(--border-strong); }
 .kanban-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.kanban-card[data-unread] { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .kanban-card.dragged { opacity: 0.35; }
 /* An unread card's Mark as read along its foot, and a list's Mark all read in its head. */
-.kanban-read, .kanban-read-all { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
-.kanban-read { justify-self: end; }
-.kanban-read:hover, .kanban-read-all:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
-.kanban-read:focus-visible, .kanban-read-all:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.kanban-read .kanban-icon, .kanban-read-all .kanban-icon { display: inline-flex; width: 12px; height: 12px; }
-.kanban-read .kanban-icon svg, .kanban-read-all .kanban-icon svg { width: 12px; height: 12px; }
-.kanban-read-all:disabled { opacity: 0.5; cursor: default; }
 .kanban-title { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 .kanban-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.kanban-pills { display: flex; flex-wrap: wrap; gap: 4px; }
 .kanban-label { max-width: 100%; overflow: hidden; padding: 1px 7px; border-radius: 4px; color: #fff; font-size: 10.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .kanban-label.green { background: #2f9e5b; }
 .kanban-label.yellow { background: #c99a06; }
@@ -243,7 +284,7 @@ body:not(.has-board) .toolbar { display: none; }
 .kanban-label.purple { background: #8a5cd0; }
 .kanban-label.blue { background: #2f6fde; }
 .kanban-label.grey { background: #7d7d85; }
-.kanban-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; }
+.kanban-badges { display: flex; flex-wrap: wrap; align-items: center; justify-self: stretch; gap: 8px; color: var(--muted); font-size: 11.5px; }
 .kanban-badge { display: inline-flex; align-items: center; gap: 3px; }
 .kanban-badge.soon { color: light-dark(#a66b00, #e3b341); }
 .kanban-badge.overdue { color: var(--removed); }

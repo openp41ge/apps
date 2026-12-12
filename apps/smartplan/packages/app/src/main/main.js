@@ -445,6 +445,14 @@ const boardsFor = (session, tab) => {
       return made;
     },
     updateList: (boardId, listId, change) => store.updateList(boardHere(boardId), listId, change),
+    async addMilestones(boardId, milestones, options) {
+      const id = boardHere(boardId);
+      const made = await store.addMilestones(id, milestones, options);
+      await show(id);
+      return made;
+    },
+    updateMilestone: (boardId, milestoneId, change) => store.updateMilestone(boardHere(boardId), milestoneId, change),
+    removeMilestone: (boardId, milestoneId) => store.removeMilestone(boardHere(boardId), milestoneId),
     removeList: (boardId, listId) => store.removeList(boardHere(boardId), listId),
     async addCards(boardId, listId, cards, options) {
       const id = boardHere(boardId);
@@ -702,6 +710,7 @@ handle('mark-read', (_ctx, id, cardId) => store.markRead(id, cardId));
 handle('mark-list-read', (_ctx, id, listId) => store.markListRead(id, listId));
 handle('move-card', (_ctx, id, cardId, listId, position) => store.moveCards(id, [cardId], listId, { position, by: 'user' }));
 handle('add-list', (_ctx, id, name) => store.addLists(id, [{ name }]));
+handle('add-card', (_ctx, id, listId, title, milestoneId = null) => store.addCards(id, listId, [{ title, milestone_id: milestoneId }], { position: 0, by: 'user' }));
 handle('create-board', async (_ctx, { name, description = '', folderId = null } = {}) => {
   if (folderId && !folderState.folders.some((f) => f.id === folderId)) throw new Error('That folder has gone.');
   const made = await store.create({ name, description });

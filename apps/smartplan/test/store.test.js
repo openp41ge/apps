@@ -94,3 +94,26 @@ test('a list\'s cards are all marked read at once, the other lists\' left unread
   assert.equal(done.id, got.lists[1].id);
   await assert.rejects(store.markListRead(board, 'nope'), /No list nope/);
 }));
+
+test('milestones: cards go in one or none, by name when the board is made, and keep their cards when one goes', async () => withStore(async (store) => {
+  const { board, milestones, lists } = await store.create({
+    name: 'Relaunch',
+    milestones: [{ name: 'Beta', due: '2027-01-15' }, { name: 'Launch' }],
+    lists: [{ name: 'To do', cards: [{ title: 'Redirects', milestone_id: 'Beta' }, { title: 'Press' }] }],
+  });
+  const [beta, launch] = milestones.map((m) => m.id);
+  let got = await store.get(board);
+  assert.deepEqual(got.milestones.map(({ name, due, cards }) => ({ name, due, cards })), [{ name: 'Beta', due: '2027-01-15', cards: 1 }, { name: 'Launch', due: null, cards: 0 }]);
+  assert.deepEqual(got.lists[0].cards.map((card) => card.milestone), [beta, null]);
+  await assert.rejects(store.updateCard(board, lists[0].cards[1], { milestone_id: 'm-nope' }), /no milestone m-nope/);
+  await store.updateCard(board, lists[0].cards[1], { milestone_id: launch });
+  const [added] = (await store.addMilestones(board, [{ name: 'Alpha' }], { position: 0 })).milestones;
+  await store.updateMilestone(board, launch, { name: 'Go live', due: '2027-02-01' });
+  got = await store.get(board);
+  assert.deepEqual(got.milestones.map((m) => m.name), ['Alpha', 'Beta', 'Go live']);
+  assert.equal(added.name, 'Alpha');
+  const { cards } = await store.removeMilestone(board, beta);
+  assert.deepEqual(cards, [lists[0].cards[0]]);
+  got = await store.get(board);
+  assert.deepEqual(got.lists[0].cards.map((card) => card.milestone), [null, launch]);
+}));
