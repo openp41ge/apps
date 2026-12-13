@@ -1,0 +1,240 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card head</title>
+<style>
+  /* A card's head: its own small page, held by the card's native view above the card's page, so
+   * the two move as one. Laid out at full size (39px high); the card scales it with its page. The
+   * same on every platform. */
+  :root {
+    color-scheme: light dark;
+    --bar-bg: light-dark(#e6e6ea, #1c1c1f);
+    --divider: light-dark(#cfcfd5, #2f2f33);
+    --active-bg: light-dark(#f6f6f8, #2a2a2e);
+    --text: light-dark(#1d1d1f, #f2f2f4);
+    --muted: light-dark(#6e6e73, #8e8e95);
+    --hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+    --button-hover: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14)); --button-press: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.22));
+    --accent: light-dark(#2f6fde, #4a86ee);
+  }
+  /* See-through: the head's view reaches past the card (2pt above it for the focus line, and
+   * round it while typing, for the outline), and only what's drawn there shows. */
+  /* (An image of nothing on the root: with none, CSS paints the whole view in the body's colour,
+   * the strip above the card for the focus line too, which showed as a dark line across it.) */
+  html { height: 100%; overflow: hidden; background: transparent linear-gradient(transparent, transparent); }
+  body { position: absolute; left: 0; right: 0; bottom: 0; height: 39px; margin: 0; overflow: hidden; background: var(--bar-bg); color: var(--muted);
+    font: 13px -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; -webkit-user-select: none; cursor: default; }
+  /* The focus line: short, centred, just above the card. */
+  /* The top of a resize edge pointed at, in the same band (under the card's page, the window
+   * draws the rest): the whole top, or a top corner's piece. */
+  html.focused:not(.editing)[data-lit]::after { content: ''; position: fixed; top: 0; height: 2px; background: var(--accent); z-index: 1;
+    box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent); }
+  html[data-lit="n"]::after { left: 0; right: 0; }
+  html[data-lit="nw"]::after { left: 0; width: 16px; }
+  html[data-lit="ne"]::after { right: 0; width: 16px; }
+  html.focused:not(.editing)::before { content: ''; position: fixed; top: 0; left: 50%; width: min(40%, 160px); height: 2px; transform: translateX(-50%); border-radius: 1px; background: var(--accent); }
+  body { display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding-left: 6px; padding-right: 4px; border: 1px solid var(--divider); border-bottom: 0; }
+  body:has(> .title) { padding-left: 11px; }
+  body.focused { color: var(--text); }
+  .icon { width: 14px; height: 14px; flex: none; object-fit: contain; }
+  svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .title { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Only as wide as the domain, so the rest of the head drags the card; clicked, it's a field to
+   * type an address or a search in, across the head. */
+  /* The address pill: the site's icon and its domain, only as wide as those, so the rest of the
+   * head drags the card; clicked, the same pill across the head is a field to type an address or
+   * a search in, the icon still at its start. */
+  .address, .field { min-width: 0; height: calc(100% - 12px); display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding: 0 8px 0 6px; border-radius: 5px; }
+  .address { flex: 0 1 auto; background: var(--hover); color: var(--text); cursor: text; }
+  .address:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+  .address.empty { color: var(--muted); }
+  .address .text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Typing, the field is the head itself: no box of its own, the head lit as the field it is. */
+  .field { flex: 1 1 auto; align-self: stretch; height: auto; border-radius: 0; padding: 0 6px 0 9px; color: var(--text); }
+  body.editing { top: 0; height: auto; background: var(--active-bg); border: 2px solid var(--accent); }
+  /* Typing an address, the field is the whole head: no close button for the card, only one to
+   * stop typing, in the field. */
+  body.editing { padding: 0; }
+  .field .stop { flex: none; width: 18px; height: 18px; margin-right: -4px; display: grid; place-items: center; border-radius: 4px; color: var(--muted); cursor: default; }
+  .field .stop:hover { background: var(--hover); color: var(--text); }
+  .field .stop svg { width: 10px; height: 10px; }
+  .field input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+  .spacer { flex: 1 1 0; align-self: stretch; }
+  .act { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+  /* A button pointed at: a solid shade, clearly seen (the pill's faint --hover wasn't). */
+  .act:hover { background: var(--button-hover); color: var(--text); }
+  .act:active { background: var(--button-press); }
+  .act svg { width: 12px; height: 12px; }
+  .spinner { flex: none; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--divider); border-top-color: var(--accent); animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .act.nav { width: 26px; }
+  .act.nav svg { width: 15px; height: 15px; }
+  .act.nav.off { opacity: 0.35; }
+  .act.nav.off:hover { background: none; color: var(--muted); }
+  .act.nav + .act.nav { margin-right: 4px; }
+  .act.close svg { width: 11px; height: 11px; }
+</style>
+</head>
+<body>
+<script>
+const { emitTo, listen } = window.__TAURI__.event;
+const card = new URLSearchParams(location.search).get('card');
+const send = (action, more = {}) => emitTo('main', 'head', { card, action, ...more });
+
+const ICONS = {
+  card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
+  web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  app: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M14 4v16"/></svg>',
+  full: '<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+  unfull: '<svg viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  forward: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+};
+const el = (tag, className, html) => Object.assign(document.createElement(tag), className ? { className } : {}, html ? { innerHTML: html } : {});
+const domainOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+let state = { kind: 'start', title: 'New card', url: null, icon: null, focused: false, lit: null, buttons: true };
+let editing = false;
+
+function draw() {
+  document.body.className = document.documentElement.className = [state.focused && 'focused', editing && state.kind !== 'app' && 'editing'].filter(Boolean).join(' ');
+  // The site's icon once the app has downloaded it; until then, the card's kind's. In the
+  // address pill, for a web card or a new one.
+  const icon = () => (state.icon ? Object.assign(el('img', 'icon'), { src: state.icon, alt: '' }) : el('span', '', ICONS[state.kind === 'start' ? 'card' : state.kind] ?? ICONS.card));
+  document.body.replaceChildren();
+  // Only a web card has the address pill; a new card (its address field in its page) and an
+  // app's card show their icon and title.
+  if (state.kind !== 'web') {
+    const title = el('span', 'title');
+    title.textContent = state.title;
+    document.body.append(icon(), title, el('span', 'spacer'));
+  } else if (editing) {
+    const input = el('input');
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.value = state.kind === 'web' && state.url ? state.url : '';
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') return stopEditing();
+      if (e.key !== 'Enter') return;
+      const text = input.value.trim();
+      stopEditing();
+      if (!text) return;
+      const url = /^https?:\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+      send('go', { url });
+    });
+    input.addEventListener('blur', () => { if (!settling()) stopEditing(); });
+    const field = el('div', 'field');
+    const stop = el('span', 'stop', ICONS.close);
+    stop.title = 'Stop typing';
+    // (Pressed without taking the focus from the field, so it's this that ends the typing.)
+    stop.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    stop.addEventListener('click', () => stopEditing());
+    field.append(icon(), input, stop);
+    document.body.append(field);
+    requestAnimationFrame(() => { input.focus(); input.select(); });
+    return;
+  } else {
+    const domain = state.kind === 'web' && state.url ? domainOf(state.url) : '';
+    // A web card's back and forward, before its address (off when there's nowhere to go).
+    if (state.kind === 'web') for (const way of ['back', 'forward']) {
+      const b = el('span', `act nav${state[way] ? '' : ' off'}`, ICONS[way]);
+      b.title = way === 'back' ? 'Back' : 'Forward';
+      // On the press: a card not in front comes forward as it's pressed, which moves its views,
+      // and the click that would follow was lost (it took a second click).
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (e.button === 0 && state[way]) send(way); });
+      b.addEventListener('dblclick', (e) => e.stopPropagation());
+      document.body.append(b);
+    }
+    const address = el('div', `address${domain ? '' : ' empty'}`);
+    const text = el('span', 'text');
+    text.textContent = domain || 'Search or enter an address';
+    // Loading, a spinner in its icon's place.
+    address.append(state.loading ? el('span', 'spinner') : icon(), text);
+    address.title = state.title;
+    // On the press, not the click: a card not in front comes forward as it's pressed, which moves
+    // its views and loses the click (it took two). The window gives this head the keys once it's
+    // in front ('typing').
+    address.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      editing = true;
+      startedAt = performance.now();
+      draw();
+      send('typing');
+    });
+    document.body.append(address, el('span', 'spacer'));
+  }
+  if (state.buttons) {
+    const act = (name, label, action) => {
+      const b = el('span', `act${name === 'close' ? ' close' : ''}`, ICONS[name]);
+      b.title = label;
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('dblclick', (e) => e.stopPropagation());
+      b.addEventListener('pointerdown', (e) => { if (e.button === 0) send(action); });
+      return b;
+    };
+    document.body.append(act('close', 'Close the card', 'close'));
+  }
+}
+// Clicking anywhere else, in another card or the window, ends the typing.
+// (Not while the card is still coming forward, which passes the focus about.)
+let startedAt = 0;
+const settling = () => performance.now() - startedAt < 500;
+addEventListener('blur', () => { if (!settling()) stopEditing(); });
+addEventListener('focus', () => { if (editing) document.querySelector('.field input')?.focus(); });
+function stopEditing() {
+  if (!editing) return;
+  editing = false;
+  send('typed');
+  draw();
+}
+
+// The card is dragged by the rest of its head: the window works out where it goes, from where
+// the press was in the head and how far the pointer has gone since (the head can't know where it
+// is in the window).
+addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || event.target.closest('.field, .address, .act')) return;
+  if (event.detail > 1) return;
+  document.body.setPointerCapture(event.pointerId);
+  const sx = event.screenX, sy = event.screenY;
+  send('press', { lx: event.clientX, ly: event.clientY });
+  // Let go however it ends: the pointer up, the capture lost (the head hidden or moved away as the
+  // card turns into its face), or a move with no button held (the up went elsewhere): else the
+  // head went on sending moves after the pointer was let go, and the card followed it.
+  let done = false;
+  const end = () => {
+    if (done) return;
+    done = true;
+    document.body.removeEventListener('pointermove', move);
+    document.body.removeEventListener('pointerup', end);
+    document.body.removeEventListener('pointercancel', end);
+    document.body.removeEventListener('lostpointercapture', end);
+    send('release');
+  };
+  const move = (e) => (e.buttons & 1 ? send('move', { dx: e.screenX - sx, dy: e.screenY - sy }) : end());
+  document.body.addEventListener('pointermove', move);
+  document.body.addEventListener('pointerup', end);
+  document.body.addEventListener('pointercancel', end);
+  document.body.addEventListener('lostpointercapture', end);
+});
+addEventListener('dblclick', (event) => {
+  if (event.target.closest('.field, .address, .act')) return;
+  send('dblclick');
+});
+
+listen('head-state', ({ payload }) => {
+  if (payload.card !== card) return;
+  const was = JSON.stringify(state);
+  state = { ...state, ...payload };
+  // (The lit edge is shown at once, typing or not.)
+  if (state.lit) document.documentElement.dataset.lit = state.lit; else delete document.documentElement.dataset.lit;
+  if (JSON.stringify(state) !== was && !editing) draw();
+});
+draw();
+send('ready');
+</script>
+</body>
+</html>

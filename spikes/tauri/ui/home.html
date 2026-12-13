@@ -1,0 +1,416 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>New card</title>
+<style>
+  /* A new card's page (the user's design, 2026-12-13): the search with its engine picked by icon,
+   * sites as cards with their icons in a row scrolled sideways, and the family's apps as icons. */
+  :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
+    --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
+    --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
+  html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; }
+  /* No picture or link is dragged out of the page (the user's choice): favourites are dragged
+     only to reorder them. */
+  img, a { -webkit-user-drag: none; }
+  /* Dragged anywhere on the card (a copy, over everything), its place in the row shown dashed
+     where it'll land; let go, it glides there. */
+  .site.ghost { position: fixed; z-index: 10; margin: 0; pointer-events: none; transform: scale(1.05); box-shadow: 0 12px 32px rgb(0 0 0 / 0.3); background: var(--bg); }
+  .site.ghost.landing { transition: left 0.2s ease, top 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease; transform: none; box-shadow: none; }
+  .site.lifted { background: none; border: 1.5px dashed var(--accent); transition: none !important; }
+  .site.lifted > * { visibility: hidden; }
+  .strip.reordering .site:not(.lifted) { transition: left 0.18s ease; }
+  main { max-width: 760px; margin: 0 auto; padding: 44px 24px 32px; }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 30px 0 10px; }
+
+  /* The search: its engine's icon at its start, which picks another. */
+  .search { position: relative; display: flex; align-items: center; height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); }
+  .search:focus-within { border-color: var(--accent); }
+  .engine { flex: none; display: flex; align-items: center; gap: 4px; height: 32px; margin-left: 6px; padding: 0 6px 0 8px; border-radius: 8px; color: var(--muted); }
+  .engine:hover, .engine.open { background: var(--hover); }
+  .engine img, .menu img { width: 18px; height: 18px; border-radius: 4px; }
+  .engine svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .search input { flex: 1; min-width: 0; height: 100%; padding: 0 14px 0 8px; border: 0; outline: 0; background: none; color: var(--text); font: inherit; -webkit-user-select: text; user-select: text; }
+  .menu { position: absolute; z-index: 5; top: 46px; left: 0; min-width: 220px; padding: 5px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+  .menu[hidden] { display: none; }
+  .menu .row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; }
+  .menu .row:hover { background: var(--hover); }
+  .menu .row .tick { margin-left: auto; color: var(--accent); visibility: hidden; }
+  .menu .row.on .tick { visibility: visible; }
+
+  /* Sites: cards in one row, scrolled sideways, only those in view (or nearly) drawn. */
+  .strip { position: relative; height: 112px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin: 0 -24px; padding: 0 24px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+  .strip::-webkit-scrollbar { display: none; }
+  .strip .track { position: relative; height: 100%; }
+  .site { position: absolute; top: 4px; width: 112px; height: 100px; box-sizing: border-box; padding: 12px 8px 0; border-radius: 12px; border: 1px solid var(--border); background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+  .site:hover { background: var(--hover); }
+  .site .ico { width: 36px; height: 36px; border-radius: 9px; background: var(--tile); display: grid; place-items: center; overflow: hidden; font-weight: 600; color: var(--muted); }
+  .site .ico img { width: 24px; height: 24px; }
+  .site .name { max-width: 100%; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .site .host { max-width: 100%; margin-top: -4px; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Adding a favourite, and deleting one (its ✕, shown while it's pointed at). */
+  /* The title row's +, and the row's stand-ins while there are none. */
+  h2.with-add { display: flex; align-items: center; gap: 6px; }
+  .add-fav { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; }
+  .add-fav:hover { background: var(--hover); color: var(--text); }
+  .site.skeleton { border-color: transparent; background: var(--tile); opacity: 0.45; pointer-events: none; }
+  .site.skeleton .ico { background: var(--hover); }
+  .site.skeleton .bar { width: 60%; height: 8px; border-radius: 4px; background: var(--hover); margin-top: 4px; }
+  .site.skeleton .bar.short { width: 40%; margin-top: -2px; }
+  .site.add { border-style: dashed; }
+  .site .remove { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; color: var(--muted); opacity: 0; }
+  .site:hover .remove { opacity: 1; }
+  .site .remove:hover { background: var(--tile); color: var(--text); }
+  /* Editing one: its name and address typed into the card, in its place. */
+  .site .edit { position: absolute; top: 5px; left: 5px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: var(--muted); opacity: 0; }
+  .site:hover .edit { opacity: 1; }
+  .site .edit:hover { background: var(--tile); color: var(--text); }
+  /* Laid out as it is (the user's choice): the name and address typed where they show. */
+  .site.editing { border-color: var(--accent); }
+  .site.editing input { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 3px; outline: 0; background: none; color: var(--text); font: inherit; font-size: 12.5px; line-height: normal; text-align: center; -webkit-user-select: text; user-select: text; }
+  .site.editing input.url { margin-top: -4px; font-size: 10.5px; color: var(--muted); }
+  .site.editing input:focus { background: var(--tile); }
+  .site.add { border-color: var(--accent); }
+  .site.add .ico { background: none; font-size: 26px; font-weight: 300; }
+  .site.add input { width: 100%; box-sizing: border-box; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 12px; text-align: center; padding: 0; -webkit-user-select: text; user-select: text; }
+  .site.add input::placeholder { color: var(--muted); }
+
+  /* Apps: the family's, each its icon and name; chosen, the card becomes its home. */
+  .apps { display: flex; flex-wrap: wrap; gap: 6px; }
+  .app { width: 84px; padding: 8px 0 6px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .app:hover { background: var(--hover); }
+  .app img { width: 52px; height: 52px; }
+  .app span { font-size: 12px; }
+  .none { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <form class="search" id="go">
+    <div class="engine" id="engine" title="Search with…"><img alt=""><svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg></div>
+    <input id="address" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
+    <div class="menu" id="engines" hidden></div>
+  </form>
+  <h2 class="with-add">Favourites<button class="add-fav" id="add-fav" title="Add a favourite" aria-label="Add a favourite"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></h2>
+  <div class="strip" id="strip"><div class="track"></div></div>
+  <h2>Apps</h2>
+  <div class="apps" id="apps"></div>
+</main>
+<script>
+const { invoke } = window.__TAURI__.core;
+const { emitTo } = window.__TAURI__.event;
+// What's chosen here becomes the card: a site or a search goes there in place; an app's home
+// takes the card's place, made by the window with its app's script.
+const card = new URLSearchParams(location.search).get('card');
+const open = (what) => (what.kind === 'web' ? location.assign(what.url) : emitTo('main', 'open', { card, ...what }));
+const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
+
+// Each site's icon, downloaded by the app once and kept on this Mac (every new card shares them).
+const ICONS_KEY = 'site-icons';
+const icons = JSON.parse(localStorage.getItem(ICONS_KEY) || '{}');
+const asking = new Map();
+function iconOf(url) {
+  const site = new URL(url).origin;
+  if (site in icons) return Promise.resolve(icons[site]);
+  if (!asking.has(site)) asking.set(site, invoke('site_icon', { url }).catch(() => null).then((icon) => {
+    icons[site] = icon;
+    try { localStorage.setItem(ICONS_KEY, JSON.stringify(icons)); } catch {}
+    return icon;
+  }));
+  return asking.get(site);
+}
+
+// --- The search, and its engine ---------------------------------------------------------------
+const ENGINES = [
+  { id: 'duckduckgo', name: 'DuckDuckGo', home: 'https://duckduckgo.com', q: 'https://duckduckgo.com/?q=' },
+  { id: 'google', name: 'Google', home: 'https://www.google.com', q: 'https://www.google.com/search?q=' },
+  { id: 'bing', name: 'Bing', home: 'https://www.bing.com', q: 'https://www.bing.com/search?q=' },
+  { id: 'brave', name: 'Brave Search', home: 'https://search.brave.com', q: 'https://search.brave.com/search?q=' },
+  { id: 'kagi', name: 'Kagi', home: 'https://kagi.com', q: 'https://kagi.com/search?q=' },
+  { id: 'ecosia', name: 'Ecosia', home: 'https://www.ecosia.org', q: 'https://www.ecosia.org/search?q=' },
+  { id: 'startpage', name: 'Startpage', home: 'https://www.startpage.com', q: 'https://www.startpage.com/do/search?q=' },
+  { id: 'wikipedia', name: 'Wikipedia', home: 'https://en.wikipedia.org', q: 'https://en.wikipedia.org/w/index.php?search=' },
+];
+let engine = ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0];
+const engineButton = document.getElementById('engine'), menu = document.getElementById('engines');
+const setIcon = (img, url) => iconOf(url).then((icon) => { if (icon) img.src = icon; });
+function showEngine() {
+  const img = engineButton.querySelector('img');
+  img.removeAttribute('src');
+  setIcon(img, engine.home);
+  engineButton.title = `Search with ${engine.name}`;
+  document.getElementById('address').placeholder = `Search ${engine.name} or enter an address`;
+}
+for (const e of ENGINES) {
+  const row = el('div', 'row');
+  const img = el('img');
+  img.alt = '';
+  setIcon(img, e.home);
+  row.append(img, el('span', '', e.name), el('span', 'tick', '✓'));
+  row.dataset.id = e.id;
+  row.addEventListener('click', () => {
+    engine = e;
+    localStorage.setItem('search-engine', e.id);
+    showEngine();
+    closeMenu();
+    document.getElementById('address').focus();
+  });
+  menu.append(row);
+}
+function closeMenu() { menu.hidden = true; engineButton.classList.remove('open'); }
+engineButton.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (!menu.hidden) return closeMenu();
+  for (const row of menu.children) row.classList.toggle('on', row.dataset.id === engine.id);
+  menu.hidden = false;
+  engineButton.classList.add('open');
+});
+addEventListener('click', (event) => { if (!menu.contains(event.target)) closeMenu(); });
+addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
+showEngine();
+document.getElementById('go').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = document.getElementById('address').value.trim();
+  if (!text) return;
+  const url = /^https?:\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : engine.q + encodeURIComponent(text);
+  open({ kind: 'web', url });
+});
+
+// --- Favourites: the user's own, a row of cards drawn only near the view -----------------------
+// None to start with (the user's choice, 2026-12-13): the user adds them (Add, first in the row:
+// an address and a name) and deletes them (the ✕ on each, pointed at). Kept on this Mac, shared
+// by every new card (each redraws when another changes them).
+const FAV_KEY = 'favourites';
+let favourites = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+let adding = false; // (the Add tile being typed into)
+let editing = null; // (the favourite being edited, by its place)
+const saveFavourites = () => { localStorage.setItem(FAV_KEY, JSON.stringify(favourites)); redraw(); };
+const TILE = 112, TILE_GAP = 10, STEP = TILE + TILE_GAP, AHEAD = 3;
+const strip = document.getElementById('strip'), track = strip.querySelector('.track');
+const drawn = new Map(); // index → its card
+const hostOf = (url) => new URL(url).host.replace(/^www\./, '');
+function tile(i) {
+  const node = el('div', 'site');
+  node.style.left = `${i * STEP}px`;
+  if (adding && i === 0) {
+    // Typed into a card of its own at the row's start (the user's choice): its address, Return
+    // adds it, Escape (or leaving it empty) gives up. Named after its site.
+    node.classList.add('add');
+    const input = Object.assign(el('input'), { placeholder: 'Type an address', spellcheck: false, autocomplete: 'off' });
+    node.append(el('div', 'ico', '+'), input);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') stopAdding();
+      if (event.key === 'Enter' && !addFavourite(input.value)) input.select();
+    });
+    input.addEventListener('blur', () => { if (!input.value.trim()) stopAdding(); });
+    requestAnimationFrame(() => input.focus());
+    return node;
+  }
+  if (!favourites.length) {
+    node.classList.add('skeleton');
+    node.append(el('div', 'ico'), el('div', 'bar'), el('div', 'bar short'));
+    return node;
+  }
+  const index = i - (adding ? 1 : 0);
+  const { name, url } = favourites[index];
+  const ico = el('div', 'ico', name[0]?.toUpperCase() ?? '?');
+  iconOf(url).then((icon) => { if (icon && node.isConnected) ico.replaceChildren(Object.assign(el('img'), { src: icon, alt: '' })); });
+  if (editing === index) {
+    // Return saves (an address that isn't one is selected to fix), Escape or clicking away gives up.
+    node.classList.add('editing');
+    const nameIn = Object.assign(el('input'), { value: name, placeholder: 'Name', spellcheck: false, autocomplete: 'off' });
+    const urlIn = Object.assign(el('input', 'url'), { value: url.replace(/^https:\/\//, '').replace(/\/$/, ''), placeholder: 'Address', spellcheck: false, autocomplete: 'off' });
+    for (const input of [nameIn, urlIn]) input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { editing = null; redraw(); }
+      if (event.key !== 'Enter') return;
+      const to = urlOf(urlIn.value);
+      if (!to) return urlIn.select();
+      favourites = favourites.map((f, j) => j === index ? { name: nameIn.value.trim() || nameFor(to), url: to } : f);
+      editing = null;
+      saveFavourites();
+    });
+    node.addEventListener('focusout', (event) => {
+      if (node.contains(event.relatedTarget)) return;
+      setTimeout(() => { if (editing === index) { editing = null; redraw(); } });
+    });
+    node.append(ico, nameIn, urlIn);
+    requestAnimationFrame(() => { nameIn.focus(); nameIn.select(); });
+    return node;
+  }
+  const edit = el('div', 'edit');
+  edit.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  edit.title = `Edit ${name}`;
+  edit.addEventListener('click', (event) => { event.stopPropagation(); editing = index; adding = false; redraw(); });
+  const remove = el('div', 'remove');
+  remove.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  remove.title = `Delete ${name}`;
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    favourites = favourites.filter((f) => f.url !== url);
+    saveFavourites();
+  });
+  node.append(ico, el('div', 'name', name), el('div', 'host', hostOf(url)), edit, remove);
+  node.title = url;
+  node.dataset.fav = i - (adding ? 1 : 0);
+  node.addEventListener('click', () => { if (!justDragged && editing !== index) open({ kind: 'web', url }); });
+  return node;
+}
+// The cards in the row: the one being typed into, then the favourites; with none, stand-ins.
+const SKELETONS = 5;
+const tiles = () => (adding ? 1 : 0) + (favourites.length || (adding ? 0 : SKELETONS));
+function drawSites() {
+  const count = tiles();
+  const from = Math.max(0, Math.floor((strip.scrollLeft - 24) / STEP) - AHEAD);
+  const to = Math.min(count - 1, Math.ceil((strip.scrollLeft + strip.clientWidth) / STEP) + AHEAD);
+  for (const [i, node] of drawn) if (i < from || i > to) { node.remove(); drawn.delete(i); }
+  for (let i = from; i <= to; i++) if (!drawn.has(i)) { const node = tile(i); drawn.set(i, node); track.append(node); }
+}
+function redraw() {
+  track.style.width = `${tiles() * STEP - TILE_GAP}px`;
+  for (const node of drawn.values()) node.remove();
+  drawn.clear();
+  drawSites();
+}
+addEventListener('storage', (event) => { if (event.key === FAV_KEY) { favourites = JSON.parse(event.newValue || '[]'); redraw(); } });
+// Reordering: a favourite pressed and moved follows the pointer along the row, the others moving
+// aside for it; let go, it goes there (kept). Near either end of the row it scrolls.
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+let reorder = null, justDragged = false;
+function placeForDrag() {
+  if (!reorder) return;
+  const { from, to } = reorder, base = adding ? 1 : 0;
+  for (const [i, node] of drawn) {
+    const f = +node.dataset.fav;
+    if (node.dataset.fav === undefined || f === from) continue;
+    let at = f;
+    if (from < to && f > from && f <= to) at = f - 1;
+    if (to < from && f >= to && f < from) at = f + 1;
+    node.style.left = `${(at + base) * STEP}px`;
+  }
+  reorder.node.style.left = `${(reorder.to + base) * STEP}px`;
+}
+track.addEventListener('pointerdown', (event) => {
+  const node = event.target.closest('.site[data-fav]');
+  if (!node || event.button !== 0 || event.target.closest('.remove, .edit') || node.classList.contains('editing')) return;
+  // (No selection started, nor focus moved: pressed on its words and dragged over the search,
+  // the search took the focus.)
+  event.preventDefault();
+  const from = +node.dataset.fav, base = adding ? 1 : 0;
+  const box = node.getBoundingClientRect();
+  const grab = { x: event.clientX - box.left, y: event.clientY - box.top };
+  let moved = false, edge = 0, timer = null, ghost = null;
+  const move = (x, y) => {
+    if (!moved && Math.hypot(x - event.clientX, y - event.clientY) < 5) return;
+    if (!moved) {
+      moved = true;
+      ghost = node.cloneNode(true);
+      ghost.classList.add('ghost');
+      delete ghost.dataset.fav;
+      ghost.style.width = `${box.width}px`;
+      ghost.style.height = `${box.height}px`;
+      document.body.append(ghost);
+      node.classList.add('lifted');
+      strip.classList.add('reordering');
+      reorder = { node, from, to: from };
+    }
+    ghost.style.left = `${x - grab.x}px`;
+    ghost.style.top = `${y - grab.y}px`;
+    // Its place: the slot its middle is over, along the row (wherever it is up and down).
+    const r = strip.getBoundingClientRect(), mid = x - grab.x + box.width / 2;
+    const along = mid - r.left + strip.scrollLeft - TILE / 2;
+    reorder.to = clamp(Math.round(along / STEP) - base, 0, favourites.length - 1);
+    edge = x < r.left + 40 ? -1 : x > r.right - 40 ? 1 : 0;
+    placeForDrag();
+  };
+  let last = [event.clientX, event.clientY];
+  const onMove = (e) => { last = [e.clientX, e.clientY]; move(e.clientX, e.clientY); };
+  timer = setInterval(() => { if (moved && edge) { strip.scrollLeft += edge * 8; move(...last); } }, 16);
+  const end = () => {
+    clearInterval(timer);
+    removeEventListener('pointermove', onMove);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    if (!moved) return;
+    const { from: f, to } = reorder;
+    justDragged = true;
+    setTimeout(() => { justDragged = false; }, 0);
+    // Glides into its place, then is put there.
+    const at = node.getBoundingClientRect();
+    ghost.classList.add('landing');
+    ghost.style.left = `${at.left}px`;
+    ghost.style.top = `${at.top}px`;
+    setTimeout(() => {
+      reorder = null;
+      ghost.remove();
+      node.classList.remove('lifted');
+      strip.classList.remove('reordering');
+      if (f !== to) { const list = [...favourites]; list.splice(to, 0, ...list.splice(f, 1)); favourites = list; saveFavourites(); }
+      else redraw();
+    }, 210);
+  };
+  addEventListener('pointermove', onMove);
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+});
+strip.addEventListener('scroll', () => { drawSites(); placeForDrag(); }, { passive: true });
+track.addEventListener('mousedown', (event) => { if (event.target.closest('.site[data-fav]:not(.editing)')) event.preventDefault(); });
+new ResizeObserver(drawSites).observe(strip);
+// A mouse's wheel scrolls it sideways too (a trackpad already does).
+strip.addEventListener('wheel', (event) => {
+  if (Math.abs(event.deltaX) >= Math.abs(event.deltaY) || event.ctrlKey) return;
+  event.preventDefault();
+  strip.scrollLeft += event.deltaY;
+}, { passive: false });
+redraw();
+
+function stopAdding() { adding = false; redraw(); }
+document.getElementById('add-fav').addEventListener('click', () => { adding = true; editing = null; redraw(); strip.scrollLeft = 0; });
+// Its address (a domain will do); false if it isn't one.
+// What's typed as an address, made whole (null if it isn't one); a site's name from its address.
+function urlOf(text) {
+  text = text.trim();
+  if (!text) return null;
+  if (!/^https?:\/\//.test(text)) text = `https://${text}`;
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost') return null;
+  return url.href;
+}
+function nameFor(url) {
+  const host = hostOf(url);
+  return host.split('.').slice(-2, -1)[0]?.replace(/^./, (c) => c.toUpperCase()) || host;
+}
+function addFavourite(text) {
+  const url = urlOf(text);
+  if (!url) return false;
+  favourites = [...favourites.filter((f) => f.url !== url), { name: nameFor(url), url }];
+  adding = false;
+  saveFavourites();
+  strip.scrollLeft = strip.scrollWidth;
+  return true;
+}
+
+// --- Apps: each family app running, its icon; chosen, the card becomes its home ----------------
+(async () => {
+  const holder = document.getElementById('apps');
+  const apps = await invoke('family_apps').catch(() => []);
+  if (!apps.length) holder.append(el('div', 'none', 'No apps running'));
+  for (const app of apps.sort((a, b) => a.name.localeCompare(b.name))) {
+    const node = el('div', 'app');
+    const img = el('img');
+    img.src = `icons/${app.app}.svg`;
+    img.alt = '';
+    img.onerror = () => { img.src = 'icons/openp41ge.svg'; };
+    node.append(img, el('span', '', app.name));
+    node.title = `${app.name} Home`;
+    node.addEventListener('click', () => open({ kind: 'app', app, request: null, title: app.name }));
+    holder.append(node);
+  }
+})();
+</script>
+</body>
+</html>

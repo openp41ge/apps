@@ -1,0 +1,7 @@
+{
+  "identifier": "default",
+  "description": "openp41ge's own pages: the window's bar and new cards (sites get no IPC: it is for the app's own origin only)",
+  "windows": ["main", "handle-*", "overlay", "dock"],
+  "webviews": ["main", "v-*", "h-*"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:event:default"]
+}

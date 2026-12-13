@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Focus zone</title>
+<style>
+  /* One of the focus zone's bars: a small window of its own, attached to the main one, so it can sit
+   * half over a card's edge, or half off the window's. */
+  :root { color-scheme: light dark; --bar: light-dark(#a1a1a8, #6e6e75); --accent: light-dark(#2f6fde, #4a86ee); }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+  body { display: grid; place-items: center; }
+  /* Solid, so the edge it sits on doesn't show through it; thin, the window round it wider to grab. */
+  .bar { width: 4px; height: 44px; border-radius: 2px; background: var(--bar); opacity: 0.45; transition: background-color 0.15s, opacity 0.15s; }
+  /* Both bars light together, pointed at or dragged (the main window says which, as this window
+   * hears no hover of its own). */
+  body.lit .bar { background: var(--accent); opacity: 1; }
+  /* Faint only while the sides show; over the window's edge (the sides closed), solid, as the
+     edge's line showed through it. */
+  body.closed .bar { opacity: 1; }
+</style>
+</head>
+<body><div class="bar"></div>
+<script>
+const { emitTo, listen } = window.__TAURI__.event;
+listen('zone-state', ({ payload }) => {
+  document.body.classList.toggle('lit', payload.hover || payload.active);
+  document.body.classList.toggle('closed', !payload.open);
+});
+emitTo('main', 'handle-ready', {});
+// Its moves are sent to the main window as how far the pointer has gone since it was pressed (the
+// main window works out the zone): where it is on the screen isn't known reliably in a web view.
+const side = new URLSearchParams(location.search).get('side');
+addEventListener('pointerdown', (event) => {
+  if (event.detail > 1) return;
+  document.body.setPointerCapture(event.pointerId);
+  const start = event.screenX;
+  emitTo('main', 'zone-drag', { side, start: true });
+  const move = (e) => emitTo('main', 'zone-drag', { side, dx: e.screenX - start });
+  document.body.addEventListener('pointermove', move);
+  document.body.addEventListener('pointerup', () => {
+    document.body.removeEventListener('pointermove', move);
+    emitTo('main', 'zone-drag', { done: true });
+  }, { once: true });
+});
+addEventListener('dblclick', () => emitTo('main', 'zone-toggle', {}));
+</script>
+</body>
+</html>

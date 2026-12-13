@@ -1,0 +1,1947 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>openp41ge</title>
+<style>
+  /* After the openp41ge browser's bars: flat, hard lines between things, the active tab a shade
+   * apart, the focused one marked by a bar across its top. */
+  :root {
+    color-scheme: light dark;
+    --bar-bg: light-dark(#e6e6ea, #1c1c1f);
+    --stage-bg: light-dark(#d9d9de, #111113);
+    --divider: light-dark(#cfcfd5, #2f2f33);
+    --active-bg: light-dark(#f6f6f8, #2a2a2e);
+    --text: light-dark(#1d1d1f, #f2f2f4);
+    --muted: light-dark(#6e6e73, #8e8e95);
+    --hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+    --accent: light-dark(#2f6fde, #4a86ee);
+    --dots: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.08));
+    /* The family's top bar (@openp41ge/ui's top-bar.css). */
+    --top-bar-bg: light-dark(#dcdce1, #1f1f22);
+    --window-bg: light-dark(#ebebef, #161618);
+    --text-2: light-dark(#3c3c43, #d1d1d6);
+    --button-hover: light-dark(#cdcdd3, #2c2c31);
+    --button-active: light-dark(#c2c2c8, #36363c);
+    --close-hover: light-dark(#b0b0b7, #4a4a51);
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bar-bg); color: var(--text);
+    font: 12px -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; -webkit-user-select: none; cursor: default; }
+  svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  /* The thin strip across the top: the window is dragged by it anywhere along it. */
+  #strip { position: absolute; left: 0; right: 0; top: 0; height: var(--strip); z-index: 5; }
+  /* The top bar, as the family's: rounded tabs each a shade darker than the bar, the one showing the
+   * page's colour with a blue pill under it, on the line between the bar and the page. */
+  #tabs { position: absolute; left: 0; right: 0; top: 0; height: var(--top); display: flex; align-items: center; gap: 6px; box-sizing: border-box;
+    padding: 0 8px 0 var(--lights); background: var(--top-bar-bg); z-index: 4; }
+  .fill { flex: 1 1 0; align-self: stretch; min-width: 12px; }
+  .tab { flex: 0 1 200px; min-width: 40px; display: flex; align-items: center; gap: 4px; height: 30px; box-sizing: border-box; padding: 0 4px 0 10px;
+    border-radius: 8px; background: var(--button-hover); color: var(--text-2); overflow: hidden; }
+  .tab:hover { background: var(--button-active); }
+  .tab.active { background: var(--window-bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+  .tab .title { font-weight: 500; }
+  .tab .close { width: 20px; height: 20px; border-radius: 5px; align-self: center; }
+  /* A tab's close button pointed at: a shade apart from its tab's (an inactive tab pointed at is
+     --button-active itself, so its button needs one deeper). */
+  .tab .close:hover { background: var(--close-hover); }
+  .tab.active .close:hover { background: var(--button-active); }
+  .new-tab { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
+  .new-tab:hover { background: var(--button-hover); color: var(--text); }
+  .pill { position: absolute; z-index: 6; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; transition: opacity 0.12s; }
+  /* (Out of the way while a card's edge is lit, which it would sit just above.) */
+  body.lighting-edge .pill { opacity: 0; }
+  .title { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .close { flex: none; width: 28px; align-self: stretch; display: grid; place-items: center; color: var(--muted); }
+  .close:hover { background: var(--hover); color: var(--text); }
+  /* Under the bars: the cards' heads (their pages are native views laid over this page), and on
+   * the canvas its dotted ground. */
+  #stage { position: absolute; left: 0; right: 0; top: var(--top); bottom: 0; overflow: hidden; background-color: var(--stage-bg); }
+  #stage.canvas { background-image: radial-gradient(var(--dots) 1px, transparent 1.2px); }
+  .head { position: absolute; height: var(--head); display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding-left: 8px;
+    background: var(--bar-bg); border: 1px solid var(--divider); border-bottom: 0; color: var(--muted); overflow: hidden; }
+  .head.focused { color: var(--text); box-shadow: inset 0 2px var(--accent); }
+  .head .close, .head .act { width: 24px; }
+  .act { flex: none; align-self: stretch; display: grid; place-items: center; color: var(--muted); }
+  .act:hover { background: var(--hover); color: var(--text); }
+  .frame { position: absolute; pointer-events: none; border: 1px solid var(--divider); box-sizing: border-box; }
+  .frame.selected { border: 2px solid var(--accent); margin: -1px; }
+  .grip { position: absolute; z-index: 1; }
+  /* The gap between two columns, dragged to share the width differently: a line down its middle
+   * once pointed at a moment, or while dragged. */
+  .col-divider { position: absolute; z-index: 2; cursor: ew-resize; }
+  /* (Its line is drawn by the overlay window, over the cards, which it dims: `divLine`.) */
+  /* An edge or corner pointed at (or being dragged) to resize: lit just outside the card, an edge
+   * with the corners at its ends, a corner alone (the rest clipped away). */
+  /* The line, clipped to the edge lit; its glow on the box round it (a drop shadow of what's left
+   * after the clip), so the glow follows the line's ends rather than being cut square there. */
+  .edge-glow { position: absolute; pointer-events: none; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 75%, transparent)); }
+  .edge-lit { position: absolute; inset: 0; box-sizing: border-box; border: 3px solid var(--accent); pointer-events: none; }
+  /* Under a card in front (whose page covers it, but the pointer's moves still reach this page):
+   * nothing here sets the cursor. */
+  body.covered, body.covered * { cursor: default !important; }
+  .head .spacer { flex: 1 1 0; align-self: stretch; }
+  /* A card at the side, too small to read: a template with its favicon and title. */
+  .template { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px;
+    border: 1px solid var(--divider); background: var(--active-bg); overflow: hidden; }
+  .template-icon { width: 28px; height: 28px; display: grid; place-items: center; color: var(--muted); }
+  .template-icon img { width: 24px; height: 24px; }
+  .template-icon svg { width: 22px; height: 22px; }
+  .template-title { font-size: 11px; font-weight: 500; text-align: center; line-height: 1.3; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+  .placeholder { position: absolute; border: 2px dashed var(--accent); box-sizing: border-box; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .empty { position: absolute; display: grid; place-items: center; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.6; }
+  .side-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--divider); }
+  .splitter { position: absolute; top: 0; height: var(--head); width: 9px; margin-left: -4px; cursor: col-resize; z-index: 2; }
+  .splitter:hover::after, .splitter.active::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+</style>
+</head>
+<body>
+<div id="strip" data-tauri-drag-region></div>
+<div id="tabs"></div>
+<div id="stage"></div>
+<script>
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const say = (line) => invoke('log', { line: String(line) });
+addEventListener('error', (e) => say(`error ${e.message} ${e.lineno}`));
+addEventListener('unhandledrejection', (e) => say(`rejected ${e.reason}`));
+
+// The window: tabs across the top, each a board of cards (Focus, as SmartSpec's board) or, later,
+// a canvas. Each card is a page in a native view of its own, laid over this page where its card is;
+// this page draws the cards' heads, their edges to resize them and, at the sides, their templates.
+const STRIP = 6, TOP = 44, TOOLS = TOP, HEAD = 39, LIGHTS = 84, HANDLE = { w: 16, h: 64 };
+for (const [k, v] of Object.entries({ strip: STRIP, top: TOP, head: HEAD, lights: LIGHTS })) document.documentElement.style.setProperty(`--${k}`, `${v}px`);
+// As SmartSpec's board (@openp41ge/ui's board.js): a card's outer edge this near the window's side
+// (a share of its width) is at its smallest, LEAST of its size, and from there it's its template.
+// The least size a card's page is laid out at, by its kind (a website's as a narrow phone's); a
+// card shown smaller than that (half of a narrow focus area) shows its page scaled down instead.
+const LEAST_SIZE = { web: { w: 320, h: 360 }, other: { w: 280, h: 180 } };
+const leastOf = (card) => LEAST_SIZE[card.kind === 'web' || card.kind === 'start' ? 'web' : 'other'];
+// Each card's smallest is its own: as small as its face (icon and title) still fits, so cards
+// started alike aren't all one size on a side (`leastFor`).
+const FACE = { w: 104, h: 64 }, LEAST_RANGE = [0.08, 0.25];
+const leastFor = (box) => { const { W, H } = board(); return clamp(Math.max(FACE.w / (box.w * W), FACE.h / (box.h * H)), ...LEAST_RANGE) * (0.9 + 0.25 * vary(box)[0]); };
+// Each card's own leanings, picked once and kept with it, so cards sent to the sides together
+// don't land alike (the user's choice: a uniform look doesn't look good): [its least scale, how
+// far in from the edge it settles, how far down the side it starts], each 0 to 1.
+const vary = (box) => (box.v ??= [Math.random(), Math.random(), Math.random()]);
+const SHIFT_FADE = 120, SIDE_ROOM = 0.3, SIDE_FIT = 0.75, SMALLEST_BY = 0.03, LEAST = 0.18, SNAP_TOP = 16, GAP = 8, GRIP = 8, GRIP_OUT = 8, CASCADE = 40, HALF_GAP = 8, OUTLINE = 2;
+// The window's corner radius, asked of macOS at the start; a card in its bottom corners follows it.
+let windowRadius = 16;
+
+const ICONS = {
+  card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
+  web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  app: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M14 4v16"/></svg>',
+  close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  full: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+  unfull: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
+};
+
+let next = 1;
+const newId = (prefix) => `${prefix}-${next++}`;
+const el = (tag, className, html) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (html) node.innerHTML = html;
+  return node;
+};
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+
+// A tab: its cards, each card's box on the board (`boxes`, by id: its centre and full size as
+// shares of the board, `snap` when it fills the focus area or half of it, `restore` the size it
+// had before), `order` (back to front), `zone` (the focus area's share of the width: 1, no sides)
+// and `full` (a card made full window). Canvas: `view` and each card's `world`, for later.
+let tabs = [];
+let activeTab = null;
+let focusedCard = null;
+const tab = () => tabs.find((t) => t.id === activeTab);
+
+function newTab() {
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set() };
+  tabs.push(t);
+  return t;
+}
+
+// A card: { id, view (its native view's label), kind: start | web | app, title, url }.
+async function newCard(t, { kind = 'start', url, script = null, title = 'New card' } = {}, box = null) {
+  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, world: null };
+  t.cards.push(card);
+  t.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: t.cards.length === 1 ? 'whole' : null };
+  t.order.push(card.id);
+  const page = kind === 'start' ? `home.html?card=${card.id}` : url;
+  await invoke('view_open', { label: card.view, url: page, script, x: 0, y: TOP, w: 10, h: 10 });
+  // Its head: a small page of its own, held natively above the card's page (head.html).
+  card.head = newId('h');
+  await invoke('view_open', { label: card.head, url: `head.html?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10, clear: true });
+  await invoke('head_attach', { label: card.head });
+  // Stacked again once its page is in its holder: its first placing (its holder made then, by a
+  // call of its own) can land after the others' restacking, under them (a card pulled from the
+  // dock went under the others). Again a little later, in case the first was still too soon.
+  for (const after of [120, 400]) setTimeout(() => { stacked = ''; render(); }, after);
+  return card;
+}
+const cardOf = (id) => tabs.flatMap((t) => t.cards).find((c) => c.id === id);
+
+function removeCard(t, card) {
+  const snap = t.boxes[card.id]?.snap;
+  t.cards.splice(t.cards.indexOf(card), 1);
+  delete t.boxes[card.id];
+  t.order = t.order.filter((id) => id !== card.id);
+  if (t.full === card.id) t.full = null;
+  t.selected.delete(card.id);
+  invoke('view_close', { label: card.view });
+  invoke('view_close', { label: card.head });
+  // Closed from a column, the columns left close up and share its room, gliding there, each
+  // keeping its share of what's left. (A card dragged out of a column leaves it empty instead,
+  // to be filled again.)
+  if (snap) {
+    const [gone, n] = slotOf(snap);
+    const left = columnsOf(t).filter((c) => c.n === n);
+    if (left.length) {
+      const shares = colShares(t, n);
+      return glide(t, () => {
+        const kept = left.map((c) => shares[c.i]), sum = kept.reduce((a, b) => a + b, 0);
+        left.forEach((c, k) => { t.boxes[c.id].snap = `${k}/${left.length}`; });
+        t.colW = left.length > 1 && t.colW?.n === n ? { n: left.length, w: kept.map((w) => w / sum) } : null;
+      });
+    }
+  }
+  render();
+}
+// The colour of a card's edge, the head's border (--divider), as 0–255s for the native page edge.
+let edgeProbe;
+function edgeColour() {
+  if (!edgeProbe) { edgeProbe = el('div'); edgeProbe.style.cssText = 'position: absolute; width: 0; height: 0; color: var(--divider); background: var(--bar-bg)'; document.body.append(edgeProbe); }
+  return getComputedStyle(edgeProbe).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+}
+// The head's colour, behind the whole card (nothing of it see-through as it's resized).
+function fillColour() {
+  edgeColour();
+  return getComputedStyle(edgeProbe).backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
+}
+const toFront = (t, id) => { t.order = [...t.order.filter((o) => o !== id), id]; };
+
+// --- Focus --------------------------------------------------------------------------------
+const board = () => ({ W: innerWidth, H: innerHeight - TOP });
+const fullFrom = (t) => (1 - t.zone) / 2; // where cards start to shrink, from each side
+
+// A card dragged to the top fills a column of the focus area: `i/n`, the i-th of n columns side
+// by side ('whole', 'left' and 'right' are 0/1, 0/2 and 1/2).
+function slotOf(snap) {
+  if (snap === 'whole') return [0, 1];
+  if (snap === 'left') return [0, 2];
+  if (snap === 'right') return [1, 2];
+  const [i, n] = String(snap).split('/').map(Number);
+  return [i, n];
+}
+function snapRect(t, kind) {
+  const { W, H } = board();
+  // Inset from the focus area's left and right edges as from the top and bottom.
+  const x = fullFrom(t) * W + GAP, w = t.zone * W - 2 * GAP, y = GAP, h = H - 2 * GAP;
+  // Columns have a small gap between them (HALF_GAP), and widths of their own once the user has
+  // dragged one's edge (`t.colW`: shares of the room for the n columns), else alike.
+  const [i, n] = slotOf(kind);
+  const room = w - (n - 1) * HALF_GAP;
+  const shares = colShares(t, n);
+  const before = shares.slice(0, i).reduce((a, b) => a + b, 0);
+  return { x: x + before * room + i * HALF_GAP, y, w: shares[i] * room, h };
+}
+const colShares = (t, n) => (t.colW?.n === n ? t.colW.w : Array(n).fill(1 / n));
+// The cards in columns now (but `except`), in order: [{ id, i, n }].
+function columnsOf(t, except) {
+  return t.order.filter((id) => id !== except && t.boxes[id].snap && !t.boxes[id].off).map((id) => { const [i, n] = slotOf(t.boxes[id].snap); return { id, i, n }; }).sort((a, b) => a.i - b.i);
+}
+// What a card let go at the top at `px` would do: take a column (`slot`, the card there going
+// aside), or go in as a new one (`insert` at `k` of `m` cards in columns, all of them narrowing),
+// near either end or over the seam between two, only while every card would still be its least
+// width or wider; or, over the middle of three or more, the whole focus area. With no columns,
+// the left half, the whole or the right half, by thirds.
+function snapTarget(t, px, id) {
+  const { W } = board();
+  const from = fullFrom(t) * W, FW = t.zone * W;
+  const rel = clamp((px - from) / FW, 0, 1);
+  const cols = columnsOf(t, id);
+  if (!cols.length) return { slot: rel < 1 / 3 ? '0/2' : rel > 2 / 3 ? '1/2' : '0/1' };
+  const n = cols[0].n, m = cols.length;
+  // (`id` null for a link being dropped, to be a new web card.)
+  const widest = Math.max(...[id, ...cols.map((c) => c.id)].map((c) => leastOf(cardOf(c) ?? { kind: 'web' }).w));
+  const fits = (FW - 2 * GAP - m * HALF_GAP) / (m + 1) >= widest;
+  // What could be offered here, the first first; only one whose place is under the pointer is.
+  const offers = [];
+  if (fits) {
+    const end = n === 1 ? 1 / 3 : 1 / (3 * n), seam = 1 / (6 * n);
+    let j = null;
+    if (rel < end) j = 0;
+    else if (rel > 1 - end) j = n;
+    // (Between two columns only while every column has a card: with one empty, a new column
+    // there would only be the empty one again.)
+    else if (m === n) for (let b = 1; b < n; b++) if (Math.abs(rel - b / n) < seam) j = b;
+    if (j !== null) offers.push({ insert: cols.filter((c) => c.i < j).length, m });
+  }
+  const i = clamp(Math.floor(rel * n), 0, n - 1);
+  // The middle column of three or more, at the top's centre: back into it, empty between two
+  // with cards; else the whole focus area, the rest going aside.
+  if (n >= 3 && n % 2 === 1 && i === (n - 1) / 2) {
+    const has = (k) => cols.some((c) => c.i === k);
+    offers.push(!has(i) && has(i - 1) && has(i + 1) ? { slot: `${i}/${n}` } : { slot: '0/1' });
+  }
+  // Halves: the top's middle third is the whole focus area (the other half going aside), as with
+  // no columns (the user's choice, 2026-12-13: it offered the half the pointer was just over).
+  else if (n === 2 && rel >= 1 / 3 && rel <= 2 / 3) offers.push({ slot: '0/1' });
+  else offers.push({ slot: `${i}/${n}` });
+  return offers.find((o) => { const r = targetRect(t, o); return px >= r.x - GAP && px <= r.x + r.w + GAP; }) ?? null;
+}
+const targetRect = (t, target) => (target.slot ? snapRect(t, target.slot) : snapRect(t, `${target.insert}/${target.m + 1}`));
+
+// The scale a card shows at, its outer edge `e` from the side: 1 from the focus area's edge in,
+// falling steadily to LEAST by SMALLEST_BY.
+function scaleAt(t, e, least = LEAST) {
+  const LEAST = least;
+  const from = fullFrom(t);
+  // The sides closed: full size on the window, shrinking past its edge (only a card being dragged
+  // goes there), at its smallest HIDDEN_SIDE past it, into the side that's hidden.
+  if (from <= SMALLEST_BY + 0.005) return e >= 0 ? 1 : 1 - (1 - LEAST) * clamp(-e / HIDDEN_SIDE, 0, 1);
+  return 1 - (1 - LEAST) * clamp((from - 1e-6 - e) / (from - 1e-6 - SMALLEST_BY), 0, 1);
+}
+// Where a card shows: its rect in px, its scale, its outer edge's distance from the side. Its size
+// and edge depend on each other, and meet once (found by halving), so it never flips between two.
+// How a card scales going into a side, the sides open (the user's choice, 2026-12-13), by where
+// the point it's held by is (`u` of the way across from its outer edge; its middle until it's
+// first moved): it starts to shrink as its outer edge passes the side's handle (P0), the same
+// place for every card, and shrinks evenly with the pointer until all of it is in the side, as
+// small as fits there (P1: `fit`, from its own width and height, a wide card shrinking faster;
+// held nearer its outer edge, less travel takes it in, so it shrinks faster for the pointer);
+// then on to its least (P2), its card face, with room left in the outer part of the side to
+// place it at any depth, apart from others and off the window's edge, without it growing.
+// Distances are from the window's side.
+function sideGeom(t, box, least = leastFor(box)) {
+  const { W, H } = board();
+  const F = fullFrom(t) * W, lw = box.w * W, lh = box.h * H;
+  const u = box.cx < 0.5 ? box.grab ?? 0.5 : 1 - (box.grab ?? 0.5);
+  const fit = clamp(Math.min((F * SIDE_FIT) / lw, (H - 2 * GAP) / lh), least, 1);
+  const full = F - lw * fit, atLeast = Math.min(F * SIDE_ROOM, full * 0.6);
+  const P0 = F + u * lw, P1 = full + u * lw * fit, P2 = atLeast + u * lw * least;
+  const scale = (a) => a >= P0 ? 1
+    : a >= P1 ? 1 - ((1 - fit) * (P0 - a)) / Math.max(P0 - P1, 1)
+    : a >= P2 ? fit - ((fit - least) * (P1 - a)) / Math.max(P1 - P2, 1) : least;
+  // Where the point must be for a scale (the other way round).
+  const placeFor = (s) => s >= 1 ? P0 : s >= fit ? P0 - ((1 - s) / Math.max(1 - fit, 1e-6)) * (P0 - P1)
+    : s > least ? P1 - ((fit - s) / Math.max(fit - least, 1e-6)) * (P1 - P2) : P2;
+  return { F, lw, u, fit, least, P0, P1, P2, scale, placeFor };
+}
+// Puts a card's scale where it is: from now on it shows at `s` as it is, and changes from there
+// as it moves (`shift`, how far its held point counts as moved; let go of once it's at full size
+// or its least, where it makes no difference). So picking a card up, or letting go of a resize,
+// never makes it jump.
+function keepScale(t, box, s) {
+  delete box.shift;
+  delete box.held;
+  if (box.snap || box.off || fullFrom(t) <= SMALLEST_BY + 0.005) return;
+  const { W } = board(), g = sideGeom(t, box), sd = Math.min(box.cx, 1 - box.cx) * W;
+  const a = sd - (g.lw * s) / 2 + g.u * g.lw * s;
+  if (s < 0.999 && s > g.least + 1e-3) box.shift = g.placeFor(s) - a;
+  else if (s >= 0.999 && a < g.P0) box.shift = g.P0 - a;
+  else if (s <= g.least + 1e-3 && a > g.P2) box.shift = g.P2 - a;
+}
+function shown(t, box) {
+  const { W, H } = board();
+  if (box.snap) return { ...snapRect(t, box.snap), s: 1, e: 1 };
+  // Sent off the screen (the sides closed): at its smallest, just past the nearer edge.
+  const least = leastFor(box);
+  if (box.off) {
+    const w = box.w * W * least, h = box.h * H * least;
+    return { x: box.off === 'left' ? -w - GAP : W + GAP, y: box.cy * H - h / 2, w, h, s: least, e: -1 };
+  }
+  const side = Math.min(box.cx, 1 - box.cx);
+  let s = 1;
+  // Being resized, it keeps the scale it had as the resize began (`held`), as SmartSpec's do.
+  // Otherwise its scale is where it is (the same however it got there, moved or resized). With
+  // the sides open (the user's choice, 2026-12-13): it starts to shrink as its outer edge passes
+  // the side's handle, the same place for every card, and shrinks with how much of it has gone
+  // past, so that by the time all of it is in the side it's as small as fits there (its own
+  // width and height decide how small: a wide card shrinks faster). Grabbed nearer the window's
+  // edge, less travel takes it all in, so it shrinks faster for the pointer. Once wholly in the
+  // side, it shrinks on to its least as its inner edge goes on towards the window's edge, and
+  // only there does it turn into its card face (`e`, how far it is from that). Its least holds
+  // over the outer part of the side (`ROOM`, the side's share), so cards there can sit at any
+  // depth, apart from each other and off the window's edge, and moving one about there doesn't
+  // grow it (the user's choice).
+  const from = fullFrom(t), open = from > SMALLEST_BY + 0.005;
+  let e = side - box.w / 2;
+  if (box.held) s = box.held;
+  else if (open) {
+    const g = sideGeom(t, box, least), sd = side * W;
+    // Where the point it's held by is (from the window's side), at a scale.
+    const anchor = (k) => sd - (g.lw * k) / 2 + g.u * g.lw * k + (box.shift ?? 0);
+    if (g.scale(anchor(1)) < 1) {
+      let [lo, hi] = [least, 1];
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (g.scale(anchor(mid)) > mid) lo = mid;
+        else hi = mid;
+      }
+      s = (lo + hi) / 2;
+    }
+    const a = anchor(s);
+    e = a >= g.P1 ? 1 : SMALLEST_BY + Math.max(0, a - g.P2) / W;
+  } else if (scaleAt(t, side - box.w / 2, least) < 1) {
+    let [lo, hi] = [least, 1];
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (scaleAt(t, side - (box.w * mid) / 2, least) > mid) lo = mid;
+      else hi = mid;
+    }
+    s = (lo + hi) / 2;
+  }
+  if (!open || box.held) e = side - (box.w * s) / 2;
+  const w = box.w * W * s, h = box.h * H * s;
+  return { x: box.cx * W - w / 2, y: box.cy * H - h / 2, w, h, s, e };
+}
+// Nothing goes off the board, even partly.
+function keepInside(t, box, { across = true } = {}) {
+  const { W, H } = board();
+  // (Again and again, as a card past a hidden side's edge grows as it comes in.)
+  for (let i = 0; i < 12; i++) {
+    const r = shown(t, box);
+    if (across && r.x < 0) box.cx -= r.x / W;
+    if (across && r.x + r.w > W) box.cx -= (r.x + r.w - W) / W;
+    if (r.y < 0) box.cy -= r.y / H;
+    if (r.y + r.h > H) box.cy -= (r.y + r.h - H) / H;
+  }
+}
+
+// How a card's frame is laid out for its box (as focusLayout draws it): its head's height, its
+// page's, and its top (in the board).
+function frameGeom(t, card, box) {
+  const r = shown(t, box);
+  if (box.pulling) return { head: HEAD * r.s, page: r.h - HEAD * r.s, top: r.y };
+  const least = leastOf(card), fit = Math.min(1, r.w / least.w, r.h / least.h);
+  if (r.s > 0.999 && fit < 1) return { head: HEAD * fit, page: r.h - HEAD * fit, top: r.y };
+  const head = Math.round(clamp(HEAD * (0.45 + 0.55 * r.s), 14, HEAD)), page = (r.h / r.s - HEAD) * r.s;
+  return { head, page, top: r.y + (r.h - page - head) / 2 };
+}
+function focusLayout(t) {
+  const { W, H } = board();
+  const frames = [], extras = [];
+  if (t.full) {
+    const card = cardOf(t.full);
+    frames.push({ card, x: 0, y: 0, w: W, h: H, s: 1, head: HEAD, alpha: 1, template: false, sizable: false });
+    return { frames, extras };
+  }
+  extras.push({ kind: 'zone-edges', left: fullFrom(t) * W, right: W - fullFrom(t) * W, middle: H / 2 });
+  for (const id of t.order) {
+    const r = shown(t, t.boxes[id]);
+    // At its smallest it's its template; just before, its page fades out over it.
+    const template = r.e <= SMALLEST_BY + 1e-4 && fullFrom(t) > SMALLEST_BY;
+    const alpha = template ? 0 : fullFrom(t) > SMALLEST_BY ? clamp((r.e - SMALLEST_BY) / 0.015, 0, 1) : 1;
+    const pulling = t.boxes[id].pulling;
+    // (A card being pulled from the dock is scaled whole, as the small card it grows from is.)
+    const head = pulling ? HEAD * r.s : Math.round(clamp(HEAD * (0.45 + 0.55 * r.s), 14, HEAD));
+    // The page keeps its own height at every scale (only drawn smaller, never laid out again): its
+    // full-size height scaled, and the head's room on top of it.
+    const page = (r.h / r.s - HEAD) * r.s;
+    const frame = pulling ? { card: cardOf(id), ...r, alpha: 1, template: false, sizable: false, pulling: true }
+      : { card: cardOf(id), ...r, y: r.y + (r.h - page - head) / 2, h: page + head, head, alpha, template, sizable: !template && alpha >= 1 };
+    if (pulling) { frame.head = head; frames.push(frame); continue; }
+    // Shown smaller than its kind's least size (but not on a side): its page laid out at that size
+    // and drawn scaled down to fit, head and all.
+    const least = leastOf(frame.card);
+    const fit = Math.min(1, r.w / least.w, r.h / least.h);
+    if (r.s > 0.999 && fit < 1) Object.assign(frame, { y: r.y, h: r.h, s: fit, head: HEAD * fit });
+    frames.push(frame);
+  }
+  for (const side of ['left', 'right']) keepApart(frames.filter((f) => f.s < 0.999 && f.card.id !== dragging && !f.pulling && !t.boxes[f.card.id].off && (side === 'left') === (f.x + f.w / 2 < W / 2)), H);
+  return { frames, extras };
+}
+// Cards on a side never overlap: those that would (or would touch) join into a group, stacked
+// round where they were put (their middles' mean), moving as little as they can; cards clear of
+// the rest stay exactly where they are. Only how they're drawn: their boxes stay as left.
+function keepApart(cards, H) {
+  if (cards.length < 2) return;
+  let groups = cards.sort((a, b) => a.y - b.y).map((f) => ({ cards: [f], want: f.y + f.h / 2 }));
+  const place = (g) => {
+    const total = g.cards.reduce((n, f) => n + f.h, 0) + GAP * (g.cards.length - 1);
+    const middle = g.cards.reduce((n, f) => n + f.y + f.h / 2, 0) / g.cards.length;
+    g.total = total;
+    g.top = total > H - 2 * GAP ? GAP : clamp(middle - total / 2, GAP, H - GAP - total);
+  };
+  for (let merged = true; merged; ) {
+    merged = false;
+    groups.forEach(place);
+    for (let i = 0; i + 1 < groups.length; i++) {
+      const a = groups[i], b = groups[i + 1];
+      if (a.top + a.total + GAP > b.top) { groups.splice(i, 2, { cards: [...a.cards, ...b.cards] }); merged = true; break; }
+    }
+  }
+  for (const g of groups) {
+    if (g.cards.length < 2 && g.top === g.cards[0].y) continue;
+    let y = g.top;
+    for (const f of g.cards) { f.y = y; y += f.h + GAP; }
+  }
+}
+
+// --- Canvas (not reachable for now) ----------------------------------------------------------
+const WORLD = { w: 1280, h: 800, gap: 160 };
+function arrange(t) {
+  const per = Math.ceil(Math.sqrt(t.cards.length));
+  t.cards.forEach((card, i) => { card.world ??= { x: (i % per) * (WORLD.w + WORLD.gap), y: Math.floor(i / per) * (WORLD.h + HEAD + WORLD.gap), w: WORLD.w, h: WORLD.h }; });
+}
+function canvasLayout(t) {
+  arrange(t);
+  t.view ??= { z: 0.4, px: 40, py: 40 };
+  const { z, px, py } = t.view;
+  return { frames: t.cards.map((card) => ({ card, x: px + card.world.x * z, y: py + card.world.y * z, w: card.world.w * z, h: card.world.h * z + HEAD, s: z, head: HEAD, alpha: 1, template: false, sizable: false })), extras: [] };
+}
+
+// --- Drawing ------------------------------------------------------------------------------
+let frame = 0;
+let lastFrames = [];
+const soon = () => frame || (frame = requestAnimationFrame(() => { frame = 0; render(); }));
+
+// What the app moves (cards sent aside or brought back, a card snapping into place) glides there
+// from where it showed, rather than jumping: `glide(t, change)` makes the change, then each frame
+// draws every card part way, easing out. Its page's zoom goes with its size, so what's in it scales
+// smoothly, laid out the same; a card going to its template fades into it only at the end, one
+// coming back from it fades in at the start. What's being dragged follows the pointer.
+const GLIDE = 360;
+let anim = null;
+function glide(t, change) {
+  const from = Object.fromEntries(lastFrames.map((f) => [f.card.id, f]));
+  change();
+  anim = { tab: t.id, from, start: performance.now() };
+  render();
+}
+const ease = (p) => 1 - Math.pow(1 - p, 3);
+function gliding(t, frames) {
+  if (!anim || anim.tab !== t.id) return frames;
+  const p = clamp((performance.now() - anim.start) / GLIDE, 0, 1);
+  if (p >= 1) { anim = null; return frames; }
+  soon();
+  return frames.map((f) => {
+    const a = anim.from[f.card.id];
+    if (!a || f.card.id === dragging) return f;
+    return between(a, f, p);
+  });
+}
+// One card gliding on its own, from where it showed, while the rest follow the pointer (one sent
+// off the screen or brought back as a focus bar is dragged).
+const flights = new Map(); // card id → { from, start }
+function fly(ids) {
+  for (const id of ids) {
+    const from = lastFrames.find((f) => f.card.id === id);
+    if (from) flights.set(id, { from: flights.has(id) ? from : from, start: performance.now() });
+  }
+}
+function flying(t, frames) {
+  if (!flights.size) return frames;
+  return frames.map((f) => {
+    const fl = flights.get(f.card.id);
+    if (!fl) return f;
+    const p = clamp((performance.now() - fl.start) / GLIDE, 0, 1);
+    if (p >= 1) { flights.delete(f.card.id); return f; }
+    soon();
+    return between(fl.from, f, p);
+  });
+}
+function between(a, f, p) {
+  const k = ease(p);
+  const mix = (a, b) => a + (b - a) * k;
+  {
+    // Laid out at a size that moves from one end's to the other's, shown at a zoom that does too.
+    const s = mix(a.s, f.s);
+    const lw = mix(a.w / a.s, f.w / f.s), lh = mix((a.h - a.head) / a.s, (f.h - f.head) / f.s);
+    const head = mix(a.head, f.head);
+    const w = lw * s, h = lh * s + head;
+    const cx = mix(a.x + a.w / 2, f.x + f.w / 2), cy = mix(a.y + a.h / 2, f.y + f.h / 2);
+    const alpha = f.alpha < a.alpha ? a.alpha + (f.alpha - a.alpha) * clamp((p - 0.75) / 0.25, 0, 1)
+      : f.alpha > a.alpha ? a.alpha + (f.alpha - a.alpha) * clamp(p / 0.25, 0, 1) : f.alpha;
+    return { ...f, x: cx - w / 2, y: cy - h / 2, w, h, s, head: Math.round(head), alpha, template: false, sizable: false };
+  }
+}
+
+function render() {
+  const t = tab();
+  document.body.classList.toggle('lighting-edge', !!edgeLit);
+  drawTabs();
+  if (!t) return;
+  const layout = t.mode === 'focus' ? focusLayout(t) : canvasLayout(t);
+  // On whole screen pixels, so a page cut round a card in front meets its edges exactly (at a
+  // fraction, the cut's edge is drawn half clear, a line of what's under it showing through).
+  const px = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
+  layout.frames = flying(t, gliding(t, layout.frames)).map((f) => {
+    const x = px(f.x), y = px(f.y);
+    return { ...f, x, y, w: px(f.x + f.w) - x, h: px(f.y + f.h) - y, head: px(f.head) };
+  });
+  lastFrames = layout.frames;
+  drawStage(t, layout);
+  placeViews(t, layout);
+  placeHandles(t, layout.extras);
+}
+
+// What of `r` isn't under any of `over`: rects, each cut round the next.
+// The lit edge's line (LIT_CLIP without its glow), in window points: cut out of the cards behind,
+// just the line, as the window's background showed round it where the glow was cut too. (Over
+// the card itself it cuts nothing seen, the card being in front.)
+function litBands(f, dir) {
+  const o = OUTLINE + 1, G = 0, L = 16;
+  const span = (lo, size, a, b) => (dir.includes(a) && !dir.includes(b) ? [lo - o - G, lo - o + L] : dir.includes(b) && !dir.includes(a) ? [lo + size + o - L, lo + size + o + G] : [lo - o - G, lo + size + o + G]);
+  const [x1, x2] = span(f.x, f.w, 'w', 'e'), [y1, y2] = span(TOP + f.y, f.h, 'n', 's');
+  return [{ x: x1, y: y1, w: x2 - x1, h: y2 - y1 }];
+}
+function cutAway(r, over) {
+  let pieces = [r];
+  for (const o of over) {
+    const out = [];
+    for (const p of pieces) {
+      const x1 = Math.max(p.x, o.x), y1 = Math.max(p.y, o.y), x2 = Math.min(p.x + p.w, o.x + o.w), y2 = Math.min(p.y + p.h, o.y + o.h);
+      if (x2 <= x1 || y2 <= y1) { out.push(p); continue; }
+      if (p.y < y1) out.push({ x: p.x, y: p.y, w: p.w, h: y1 - p.y });
+      if (y2 < p.y + p.h) out.push({ x: p.x, y: y2, w: p.w, h: p.y + p.h - y2 });
+      if (p.x < x1) out.push({ x: p.x, y: y1, w: x1 - p.x, h: y2 - y1 });
+      if (x2 < p.x + p.w) out.push({ x: x2, y: y1, w: p.x + p.w - x2, h: y2 - y1 });
+    }
+    pieces = out;
+  }
+  return pieces;
+}
+
+let stacked = ''; // the order the pages were last stacked in
+let pendingPlaces = null;
+function placeViews(t, { frames }) {
+  const places = [];
+  const hidden = (card) => ({ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false });
+  for (const other of tabs) if (other !== t) for (const card of other.cards) places.push(hidden(card));
+  const order = frames.map((f) => f.card.view).join(' ');
+  const restack = order !== stacked;
+  stacked = order;
+  const placed = new Set();
+  frames.forEach((f, i) => {
+    placed.add(f.card.id);
+    const page = { x: f.x, y: TOP + f.y + f.head, w: f.w, h: f.h - f.head };
+    const whole = { x: f.x, y: TOP + f.y, w: f.w, h: f.h };
+    // Cards stack natively, head and page together, so a card in front covers those behind by
+    // itself. Only a template (drawn by this page, under every card) is cut round, so it shows.
+    const front = frames.slice(i + 1);
+    const templates = front.filter((o) => o.template).map((o) => ({ x: o.x, y: TOP + o.y, w: o.w, h: o.h }));
+    // The edge lit on a card in front, drawn by this page just outside it: cut out of the cards
+    // behind too, or they'd cover it (a card overlapping another showed none of its edge there).
+    const lit = edgeLit && front.find((o) => o.card.id === edgeLit.card);
+    // (The lit edge is drawn over every card by the overlay now: nothing cut for it.)
+    const pieces = cutAway(whole, templates);
+    // Clicks are taken a little inside the card's edges, and short of the edges of cards in front:
+    // there this page takes them, where the edges are grabbed to resize.
+    const g = GRIP / 2;
+    const own = f.sizable ? { x: whole.x + g, y: whole.y + g, w: whole.w - 2 * g, h: whole.h - 2 * g } : whole;
+    // Once its small card starts to show (fading in under it), its page and head take nothing: a
+    // press anywhere on it is the small card's, which drags it.
+    const hits = f.alpha < 1 || f.pulling ? [] : cutAway(own, front.map((o) => (o.sizable ? { x: o.x - GRIP_OUT, y: TOP + o.y - GRIP_OUT, w: o.w + 2 * GRIP_OUT, h: o.h + 2 * GRIP_OUT } : { x: o.x, y: TOP + o.y, w: o.w, h: o.h })));
+    places.push({ ...page, label: f.card.view, shown: !f.template, zoom: f.s, alpha: f.alpha, front: restack,
+      shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
+      head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, innerWidth, innerHeight - TOP] : null });
+    tellHead(t, f);
+  });
+  for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
+  // Sent a frame later: what this page draws (the cards' heads) reaches the screen a frame after
+  // it's changed here, and the pages, moved natively, then land with it. Only the latest is sent.
+  const first = !pendingPlaces;
+  // (A restacking asked for by a drawing not sent is kept.)
+  if (pendingPlaces?.some((p) => p.front)) for (const p of places) if (p.shown !== false) p.front = true;
+  pendingPlaces = places;
+  if (first) requestAnimationFrame(() => { const latest = pendingPlaces; pendingPlaces = null; invoke('views_place', { places: latest }); });
+}
+
+function drawTabs() {
+  const row = document.getElementById('tabs');
+  row.replaceChildren();
+  for (const t of tabs) {
+    const node = el('div', `tab${t.id === activeTab ? ' active' : ''}`);
+    const first = cardOf(t.order.at(-1));
+    const title = el('span', 'title');
+    title.textContent = first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
+    const close = el('span', 'close', ICONS.close);
+    close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
+    node.append(title, close);
+    node.addEventListener('click', () => { activeTab = t.id; render(); });
+    row.append(node);
+  }
+  const fill = el('div', 'fill');
+  fill.setAttribute('data-tauri-drag-region', '');
+  // New tab: just after the last tab (the user's choice), with one new card in it.
+  const plus = el('div', 'new-tab', ICONS.plus);
+  plus.title = 'New tab';
+  plus.addEventListener('click', async () => {
+    const t = newTab();
+    activeTab = t.id;
+    await newCard(t);
+    render();
+  });
+  row.append(plus, fill);
+  // The pill along the top of the tab showing (as a focused card's line is along its top), its
+  // ends 10px in from the tab's.
+  const active = row.querySelector('.tab.active');
+  if (active) {
+    const box = active.getBoundingClientRect();
+    const pill = el('div', 'pill');
+    Object.assign(pill.style, { left: `${box.left + 10}px`, width: `${box.width - 20}px`, top: `${box.top}px` });
+    row.append(pill);
+  }
+}
+
+function closeTab(t) {
+  for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
+  const at = tabs.indexOf(t);
+  tabs.splice(at, 1);
+  if (!tabs.length) newTab();
+  if (!tabs.some((o) => o.id === activeTab)) activeTab = tabs[Math.max(0, at - 1)].id;
+  render();
+}
+
+// A new card in the tab showing, from the dock's +: into a column left empty, else
+// as a new column at the right end while every card stays its least width or wider, else filling
+// the focus area, the cards there going aside.
+// A link or picture dragged from a card's page (or anywhere) to the board's top, the tab bar
+// included: the top's offers outlined as for a card, and let go there, a new web card of it in
+// that place, as a card dropped there would take it (the user's choice, 2026-12-13). Elsewhere on
+// this page it does nothing (a page dropped on never opens it).
+let linkDrag = null; // { target, timer }
+const SNAP_LINK = SNAP_TOP; // (the same band, below the tab bar, and the tab bar itself)
+function droppedUrl(data) {
+  const list = (data.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#'));
+  const text = (data.getData('text/plain') || '').trim();
+  const url = list || (/^https?:\/\/\S+$/.test(text) ? text : '');
+  return /^https?:/.test(url) ? url : null;
+}
+function endLinkDrag() {
+  if (!linkDrag) return;
+  clearTimeout(linkDrag.timer);
+  linkDrag = null;
+  showOverlay(null);
+}
+document.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  const t = tab();
+  const py = e.clientY - TOP;
+  const target = t && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
+  e.dataTransfer.dropEffect = target ? 'copy' : 'none';
+  linkDrag ??= {};
+  linkDrag.target = target;
+  showOverlay(target && targetRect(t, target));
+  // (Gone from this page, onto a card's or out of the window, with no dragleave heard.)
+  clearTimeout(linkDrag.timer);
+  linkDrag.timer = setTimeout(endLinkDrag, 300);
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) endLinkDrag(); });
+document.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const target = linkDrag?.target;
+  endLinkDrag();
+  const url = droppedUrl(e.dataTransfer), t = tab();
+  if (!target || !url || !t) return;
+  let title;
+  try { title = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
+  const snap = target.slot ?? `${target.insert}/${target.m + 1}`;
+  const fresh = await newCard(t, { kind: 'web', url, title }, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
+  t.full = null;
+  focusedCard = fresh.id;
+  glide(t, () => snapTo(t, fresh.id, target));
+});
+
+async function addCard(t) {
+  const cols = columnsOf(t);
+  let target = { slot: '0/1' };
+  const n = cols[0]?.n;
+  if (cols.length && cols.every((c) => c.n === n)) {
+    const free = [...Array(n).keys()].find((i) => !cols.some((c) => c.i === i));
+    const m = cols.length, FW = t.zone * board().W;
+    const widest = Math.max(leastOf({ kind: 'start' }).w, ...cols.map((c) => leastOf(cardOf(c.id)).w));
+    if (free !== undefined) target = { slot: `${free}/${n}` };
+    else if ((FW - 2 * GAP - m * HALF_GAP) / (m + 1) >= widest) target = { insert: m, m };
+  }
+  const snap = target.slot ?? `${target.m}/${target.m + 1}`;
+  const fresh = await newCard(t, {}, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
+  t.full = null;
+  focusedCard = fresh.id;
+  glide(t, () => snapTo(t, fresh.id, target));
+}
+
+function drawStage(t, { frames }) {
+  const stage = document.getElementById('stage');
+  stage.className = t.mode === 'canvas' ? 'canvas' : '';
+  stage.replaceChildren();
+  if (!frames.length) {
+    const empty = el('div', 'empty');
+    Object.assign(empty.style, { left: '0', top: '0', right: '0', bottom: '0' });
+    empty.textContent = 'Open a new card with + on the tab bar';
+    stage.append(empty);
+  }
+  let litOn = null;
+  for (const f of frames) {
+    if (f.alpha < 1) stage.append(template(t, f));
+    if (f.sizable && t.mode === 'focus' && !t.full) {
+      if (edgeLit?.card === f.card.id) litOn = f;
+      for (const g of grips(t, f)) stage.append(g);
+    }
+  }
+  showEdge(litOn && edgeLines(litOn, edgeLit.dir));
+  const gaps = t.mode === 'focus' && !t.full ? dividers(t) : [];
+  for (const d of gaps) stage.append(d);
+  if (!gaps.length && overlayLine) { dividerLit = null; showLine(null); }
+}
+
+// The column gap lit, by its left column's index: lit once the pointer has stayed on it a moment,
+// and only while it's there. Watched by asking the app where the pointer is, several times a
+// second while there are gaps (this page often never hears the pointer come or go: over a card's
+// page, the dock or the tabs, it stayed lit, or never lit).
+let dividerLit = null, dividerSince = null;
+const overDivider = (node, [x, y]) => { const r = node.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom && !overDock(x, y); };
+function unlightDivider() {
+  dividerSince = null;
+  if (dividerLit === null) return;
+  dividerLit = null;
+  for (const d of document.querySelectorAll('.col-divider.lit')) d.classList.remove('lit');
+  if (dividing === null) showLine(null);
+}
+let dividerWatching = false;
+setInterval(async () => {
+  if (dividerWatching || dividing !== null) return;
+  const nodes = [...document.querySelectorAll('.col-divider')];
+  if (!nodes.length) return unlightDivider();
+  dividerWatching = true;
+  const at = await invoke('pointer_at').catch(() => null);
+  dividerWatching = false;
+  if (dividing !== null) return;
+  const node = at && !dockHover && !dragging && !holding && !onBar() && !edgeLit && !at[2] ? nodes.find((n) => overDivider(n, at)) : null;
+  if (!node) return unlightDivider();
+  const b = +node.dataset.gap;
+  if (dividerLit === b) return;
+  if (dividerSince?.b !== b) { dividerSince = { b, at: performance.now() }; return; }
+  if (performance.now() - dividerSince.at < 150) return;
+  dividerLit = b;
+  node.classList.add('lit');
+  showLine(lineOf(node));
+}, 60);
+// The line down a gap's middle, past the cards' ends either way (in the board's points).
+const LINE_PAST = 10, OVER_PAST = 40;
+// A card's edge resized into a side: how far it gives at most, and how far past the focus area's
+// edge the pointer goes before it goes through.
+const RESIST_GIVE = 24, RESIST_BREAK = 80, CATCH_UP = 220;
+const lineOf = (node) => node.line;
+addEventListener('blur', () => unlightDivider());
+// With every column holding a card, the gap between two is dragged to move width from one to the
+// other, neither card going under its least width; double-clicked, they're alike again.
+let dividing = null; // the gap being dragged: its left column's index
+function dividers(t) {
+  const cols = columnsOf(t);
+  if (cols.length < 2) return [];
+  const n = cols[0].n;
+  if (cols.length !== n || cols.some((c, i) => c.n !== n || c.i !== i) || cols.some((c) => c.id === dragging)) return [];
+  const { W } = board();
+  const room = t.zone * W - 2 * GAP - (n - 1) * HALF_GAP;
+  const out = [];
+  for (let b = 0; b + 1 < n; b++) {
+    const a = snapRect(t, `${b}/${n}`), c = snapRect(t, `${b + 1}/${n}`);
+    const node = el('div', `col-divider${dividing === b ? ' active' : ''}${dividerLit === b && dividing === null ? ' lit' : ''}`);
+    // The gap and GRIP / 2 into each card either side, as its edge's grip would take, the cards'
+    // whole height (the dock's window takes the pointer where it's over it).
+    const left = a.x + a.w - GRIP / 2, width = c.x - a.x - a.w + GRIP;
+    Object.assign(node.style, { left: `${left}px`, top: `${a.y}px`, width: `${width}px`, height: `${a.h}px` });
+    node.dataset.gap = b;
+    node.line = { x: left + width / 2, y: a.y - LINE_PAST, h: a.h + 2 * LINE_PAST };
+    if (dividing === b || (dividing === null && dividerLit === b)) showLine(node.line);
+    node.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || event.detail > 1) return;
+      const start = colShares(t, n).slice(), sx = event.clientX;
+      const least = (k) => leastOf(cardOf(cols[k].id)).w / room;
+      const pair = start[b] + start[b + 1];
+      dividing = b;
+      dividerLit = b;
+      node.classList.add('lit');
+      cancelLight();
+      edgeLit = null;
+      hold(event, (e) => {
+        const left = clamp(start[b] + (e.clientX - sx) / room, least(b), pair - least(b + 1));
+        const w = start.slice();
+        w[b] = left;
+        w[b + 1] = pair - left;
+        t.colW = { n, w };
+        soon();
+      }, () => { dividing = null; render(); });
+      showLine(lineOf(node));
+    });
+    node.addEventListener('dblclick', () => glide(t, () => { t.colW = null; }));
+    out.push(node);
+  }
+  return out;
+}
+
+// A card at the side, too small to read: its favicon and title, for now.
+function template(t, f) {
+  const node = el('div', 'template');
+  node.dataset.of = f.card.id;
+  Object.assign(node.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
+  const icon = el('div', 'template-icon');
+  if (f.card.icon) icon.append(Object.assign(new Image(), { src: f.card.icon }));
+  else icon.innerHTML = ICONS[f.card.kind === 'start' ? 'card' : f.card.kind];
+  const title = el('div', 'template-title');
+  title.textContent = f.card.title;
+  node.append(icon, title);
+  node.addEventListener('pointerdown', (e) => pressCard(e, t, f));
+  node.addEventListener('dblclick', () => fillOrRestore(t, f.card.id));
+  return node;
+}
+
+// Filling the focus area, or both its halves, sends every other card at full size to its nearer
+// side (opening the sides if there are none), as SmartSpec's board does: there it shrinks to its
+// template, stacked down the side clear of the rest. The card that sent them keeps what they were
+// (`sent`), and dragged out again, or put back, brings them back.
+function sendAside(t, by, keep) {
+  const moving = t.order.filter((id) => !keep.includes(id) && shown(t, t.boxes[id]).s > 0.999);
+  if (!moving.length) return;
+  const { W, H } = board();
+  // Each keeps the size it shows at now (a half, say), only scaled: its page never laid out again.
+  const sizes = Object.fromEntries(moving.map((id) => { const r = shown(t, t.boxes[id]); return [id, { w: r.w / W, h: r.h / H }]; }));
+  t.boxes[by].sent = [...(t.boxes[by].sent ?? []), ...moving.map((id) => ({ id, was: { ...t.boxes[id] } }))];
+  // The sides are only ever opened by the user: with none showing, the cards go off the screen
+  // to the nearer side, shrinking as they go, and come down the side if the user opens it.
+  const open = sidesOpen(t);
+  for (const id of moving) {
+    const box = t.boxes[id];
+    Object.assign(box, sizes[id], { snap: null });
+    const side = box.cx < 0.5 ? 'left' : 'right';
+    if (open) downSide(t, id, side, moving.slice(moving.indexOf(id)));
+    else box.off = side;
+  }
+}
+const sidesOpen = (t) => fullFrom(t) > SMALLEST_BY + 0.005;
+// The focus area set to `zone` by the user, from how the cards were (`from`, a copy of the boxes,
+// at `was`): a card in it keeps its share of it and its place there, stretching with it as the
+// halves do; closing the sides sends what's on them off the screen, opening them brings in
+// what's off it.
+function setZone(t, zone, from = structuredClone(t.boxes), was = t.zone) {
+  const before = Object.fromEntries(t.order.map((id) => [id, shown({ ...t, zone: was }, from[id])]));
+  t.zone = zone;
+  const aside = new Set();
+  for (const id of t.order) {
+    const box = t.boxes[id], start = from[id];
+    if (box.snap || start.snap || start.off || id === dragging) continue;
+    if (before[id].s < 0.999) {
+      const side = start.cx < 0.5 ? 'left' : 'right';
+      aside.add(id);
+      if (!sidesOpen(t)) {
+        // Off the screen, its place in the side kept for when the sides open again: its height,
+        // and its outer edge's share of the way across the side.
+        const { W } = board(), b = before[id], edge = (side === 'left' ? b.x : W - b.x - b.w) / W;
+        Object.assign(box, { off: side, aside: { cy: start.cy, across: clamp(edge / Math.max(fullFrom({ ...t, zone: was }), 1e-6), 0, 1), s: b.s } });
+        continue;
+      }
+      // A card on a side keeps its size and its place in the side, moving with the handle: its
+      // outer edge as far across the side, in proportion, as it was (where the scale comes from),
+      // so it never grows into the focus area as the side narrows, nor jumps as it widens.
+      const { W } = board(), from = fullFrom(t), b = before[id];
+      const least = leastFor(start), share = (1 - b.s) / (1 - least);
+      const w = start.w * b.s;
+      const e = b.s <= least + 1e-3 ? (side === 'left' ? b.x : W - b.x - b.w) / W : from - share * (from - SMALLEST_BY);
+      box.cx = side === 'left' ? e + w / 2 : 1 - e - w / 2;
+      continue;
+    }
+    const k = zone / was;
+    box.cx = 0.5 + (start.cx - 0.5) * k;
+    box.w = start.w * k;
+  }
+  if (sidesOpen(t)) for (const id of t.order) if (t.boxes[id].off) (t.boxes[id].aside ? backToSide(t, id) : downSide(t, id, t.boxes[id].off));
+  for (const id of t.order) if (!t.boxes[id].snap && !t.boxes[id].off && !aside.has(id)) keepInside(t, t.boxes[id]);
+}
+// A card placed at its smallest down a side, in the first place clear of the cards there
+// (`skip`: cards not yet placed).
+// A card sent off the screen by the sides closing, back where it was in the side.
+function backToSide(t, id) {
+  const box = t.boxes[id], a = box.aside, side = box.off;
+  const e = a.across * fullFrom(t), w = box.w * a.s;
+  Object.assign(box, { off: null, cy: a.cy, cx: side === 'left' ? e + w / 2 : 1 - e - w / 2 });
+}
+function downSide(t, id, side, skip = []) {
+  const { W, H } = board();
+  const box = t.boxes[id];
+  box.off = null;
+  const least = leastFor(box), [, inward, down] = vary(box);
+  // In from the edge by its own amount (further in, it shows a little larger), and starting its
+  // own way down the side.
+  const w = box.w * least, h = box.h * least, e = SMALLEST_BY / 2 + inward * 0.03;
+  box.cx = side === 'left' ? e + w / 2 : 1 - e - w / 2;
+  const there = t.order.filter((o) => o !== id && !skip.includes(o) && !t.boxes[o].off).map((o) => shown(t, t.boxes[o])).filter((r) => r.s < 0.999 && (side === 'left' ? r.x < W / 2 : r.x > W / 2)).sort((a, b) => a.y - b.y);
+  let y = GAP + down * 0.22 * H;
+  for (const r of there) if (y + h * H > r.y - GAP && y < r.y + r.h + GAP) y = r.y + r.h + GAP;
+  box.cy = (y + (h * H) / 2) / H;
+}
+function bringBack(t, id) {
+  const box = t.boxes[id];
+  for (const { id: other, was } of box.sent ?? []) if (t.boxes[other]) Object.assign(t.boxes[other], was, { sent: t.boxes[other].sent, off: null });
+  box.sent = null;
+}
+// A card let go at the top (`target`, from snapTarget): into a column, the card there going aside
+// (the whole focus area sending everything in it aside), or in as a new column, those in columns
+// moving along to make room.
+function snapTo(t, id, target) {
+  const box = t.boxes[id];
+  box.restore = { w: box.w, h: box.h };
+  if ('insert' in target) {
+    t.colW = null;
+    const cols = columnsOf(t, id), n = target.m + 1;
+    cols.forEach((c, idx) => { t.boxes[c.id].snap = `${idx < target.insert ? idx : idx + 1}/${n}`; });
+    box.snap = `${target.insert}/${n}`;
+    return;
+  }
+  box.snap = target.slot;
+  if (slotOf(target.slot)[1] !== t.colW?.n) t.colW = null;
+  if (target.slot === '0/1') return sendAside(t, id, [id]);
+  const [i, n] = slotOf(target.slot);
+  const there = columnsOf(t, id).filter((c) => c.i === i && c.n === n).map((c) => c.id);
+  // (Cards in columns of another count than this one's, a whole one among them, go aside too.)
+  const other = columnsOf(t, id).filter((c) => c.n !== n).map((c) => c.id);
+  const away = [...there, ...other];
+  if (away.length) sendAside(t, id, t.order.filter((o) => !away.includes(o)));
+}
+
+// A card's bottom corners (left, right): rounded to follow the window's where it sits in them, a
+// card filling the focus area (both) or a half of it (its outer one), with the sides closed. In
+// from the window's edge by GAP, so its radius is the window's less that.
+function cornersOf(t, f) {
+  if (t.full) return [0, 0];
+  const box = t.boxes[f.card.id];
+  if (!box?.snap || sidesOpen(t) || f.template) return [0, 0];
+  const r = Math.max(windowRadius - GAP, 4);
+  const [i, n] = slotOf(box.snap);
+  return [i === 0 ? r : 0, i === n - 1 ? r : 0];
+}
+
+// What each card's head shows, sent when it changes.
+const told = {};
+function tellHead(t, f) {
+  const card = f.card;
+  if (card.kind === 'web' && card.url && card.icon === undefined) iconFor(card);
+  // (The top of a lit edge, drawn by the head in the band it takes above a focused card.)
+  // (The whole top for the top edge; the top corner's piece for a top corner, and for a left or
+  // right edge, which takes in the corners at its ends.)
+  const LIT_TOP = { n: 'n', nw: 'nw', w: 'nw', ne: 'ne', e: 'ne' };
+  const lit = null; // (the lit edge is the overlay's now, over the head too)
+  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, buttons: f.w > 120, back: !!card.back, forward: !!card.forward, loading: !!card.loading };
+  const key = JSON.stringify(state);
+  if (told[card.id] === key) return;
+  told[card.id] = key;
+  window.__TAURI__.event.emitTo(card.head, 'head-state', state);
+}
+// What's done in a head: its buttons, an address typed, and the card dragged by it.
+let headDrag = null;
+function endHeadDrag() {
+  if (!headDrag) return;
+  clearInterval(headDrag.watch);
+  const { drag } = headDrag;
+  headDrag = null;
+  drag.end();
+}
+listen('head', ({ payload }) => {
+  const t = tabs.find((o) => o.cards.some((c) => c.id === payload.card));
+  const card = t && cardOf(payload.card);
+  if (!card) return;
+  const f = lastFrames.find((x) => x.card.id === card.id);
+  switch (payload.action) {
+    case 'ready': delete told[card.id]; return render();
+    case 'typed': card.typing = false; return render();
+    case 'typing':
+      // An address being typed in its head: the card in front, its head reaching past the card's
+      // edges for its outline, then the keys to its head, once its views have been placed.
+      card.typing = true;
+      focusedCard = card.id;
+      toFront(t, card.id);
+      render();
+      return setTimeout(() => invoke('view_focus', { label: card.head }), 60);
+    case 'full': t.full = t.full === card.id ? null : card.id; return render();
+    case 'close': return removeCard(t, card);
+    case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
+    case 'dblclick': return t.full ? ((t.full = null), render()) : fillOrRestore(t, card.id);
+    case 'go':
+      card.url = payload.url;
+      card.loading = true;
+      if (card.kind === 'start') card.kind = 'web';
+      invoke('view_go', { label: card.view, url: payload.url }).catch((error) => say(`go failed ${error}`));
+      return render();
+    case 'press': {
+      if (!f) return;
+      // Where the press was in the window: the head is drawn at its card's scale.
+      const hs = f.head / HEAD;
+      const x = f.x + payload.lx * hs, y = TOP + f.y + payload.ly * hs;
+      headDrag?.watch && clearInterval(headDrag.watch);
+      const it = { x, y, drag: beginDrag(t, card, x, y) };
+      // The pointer itself is followed too, while the real button is held: the head can lose the
+      // pointer (it's hidden once the card turns into its face, or moves from under it as the
+      // card shrinks), and the drag carries on without it (the user's choice, 2026-12-13); let
+      // go, the drag ends, whatever the head heard.
+      let seen = null;
+      it.watch = setInterval(async () => {
+        const at = await invoke('pointer_at').catch(() => null);
+        if (!at || headDrag !== it) return;
+        if (!at[2]) return endHeadDrag();
+        if (seen && (seen[0] !== at[0] || seen[1] !== at[1])) it.drag.move(at[0], at[1]);
+        seen = at;
+      }, 16);
+      headDrag = it;
+      return;
+    }
+    case 'move': return headDrag?.drag.move(headDrag.x + payload.dx, headDrag.y + payload.dy);
+    // (The head let go of the pointer: the drag ends only if the button is up.)
+    case 'release': return invoke('pointer_at').then((at) => { if (!at?.[2]) endHeadDrag(); }, endHeadDrag);
+  }
+});
+
+// Double-clicking a head fills the focus area with the card, and again puts it back, as a Mac
+// window's title bar zooms it.
+function fillOrRestore(t, id) {
+  glide(t, () => fillOrRestoreNow(t, id));
+}
+function fillOrRestoreNow(t, id) {
+  const box = t.boxes[id];
+  if (box.snap && slotOf(box.snap)[1] === 1 && box.was) { Object.assign(box, box.was, { was: null }); bringBack(t, id); }
+  else { box.was = { cx: box.cx, cy: box.cy, w: box.w, h: box.h, snap: box.snap }; box.snap = '0/1'; sendAside(t, id, [id]); }
+  toFront(t, id);
+  render();
+}
+
+// Whether a point is under a card in front of the card `id`.
+function covered(id, x, y) {
+  const at = lastFrames.findIndex((f) => f.card.id === id);
+  if (at < 0) return false;
+  return lastFrames.slice(at + 1).some((f) => x >= f.x && x < f.x + f.w && y - TOP >= f.y && y - TOP < f.y + f.h);
+}
+addEventListener('pointermove', (e) => {
+  if (dragging) return document.body.classList.remove('covered');
+  const of = e.target.closest?.('[data-of]')?.dataset.of;
+  document.body.classList.toggle('covered', !!of && covered(of, e.clientX, e.clientY));
+});
+
+// --- Pointer -------------------------------------------------------------------------------
+// The page holds the pointer while something is dragged: what's drawn is drawn again each frame.
+// It ends when the button is let go: told by the page's pointerup, or, as a let-go over the title
+// bar's strip (the tabs) never reaches the page, found by asking the app while it's held.
+let holding = null; // the hold going on: { end }
+function hold(event, move, up) {
+  const holder = document.documentElement;
+  try { holder.setPointerCapture(event.pointerId); } catch {}
+  let last = event;
+  const onMove = (e) => { last = e; move(e); };
+  const onUp = (e) => {
+    if (holding !== it) return;
+    holding = null;
+    clearInterval(watch);
+    holder.removeEventListener('pointermove', onMove);
+    holder.removeEventListener('pointerup', onUp);
+    holder.removeEventListener('pointercancel', onUp);
+    try { holder.releasePointerCapture(event.pointerId); } catch {}
+    up(e ?? last);
+  };
+  const it = { end: onUp };
+  holding?.end();
+  holding = it;
+  holder.addEventListener('pointermove', onMove);
+  holder.addEventListener('pointerup', onUp);
+  holder.addEventListener('pointercancel', onUp);
+  const watch = setInterval(async () => {
+    const at = await invoke('pointer_at').catch(() => null);
+    if (at && !at[2] && holding === it) onUp(new PointerEvent('pointerup', { clientX: at[0], clientY: at[1] }));
+  }, 100);
+}
+
+// The overlay (a clear window over the board, over the cards' pages) draws outlines: where a card
+// dragged to the top would go, or, while a focus bar is dragged, the focus area and the sides
+// (fainter). Each rect is the board's: { x, y, w, h, faint }.
+let overlaid = 'none', overlayRects = [], overlayLine = null;
+function showOverlay(rects) {
+  rects = (Array.isArray(rects) ? rects : rects ? [rects] : []).filter((r) => r.w >= 4 && r.h >= 4);
+  const { W } = board();
+  // Square, as cards are, but for a bottom corner by the window's, which follows its curve.
+  const round = Math.max(windowRadius - GAP, 4);
+  overlayRects = rects.map((r) => ({ ...r, round: [r.x <= GAP + 0.5 ? round : 0, r.x + r.w >= W - GAP - 0.5 ? round : 0] }));
+  syncOverlay();
+}
+// A column gap's line, lit: drawn over the cards (its glow too), the cards dimmed under it.
+let overlayEdge = null;
+function showLine(line) {
+  overlayLine = line;
+  syncOverlay();
+}
+function showEdge(lines) {
+  overlayEdge = lines;
+  syncOverlay();
+}
+function syncOverlay() {
+  const r = (v) => Math.round(v);
+  // The lines lit: the column gap's (2 wide, down its middle) or an edge's.
+  const lines = [...(overlayLine ? [{ x: overlayLine.x - EDGE_T / 2, y: overlayLine.y, w: EDGE_T, h: overlayLine.h }] : []), ...(overlayEdge ?? [])];
+  const { W, H } = board();
+  const key = JSON.stringify([W, H, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
+  if (key === overlaid) return;
+  overlaid = key;
+  // The overlay reaches OVER_PAST past the board every way, over the tab bar and off the window's
+  // edges, so the lines can run past them (the user's choice); its dimming is the board's alone.
+  // Always shown (nothing drawn is see-through), so what it draws fades in and out as it should:
+  // shown only as it was needed, its dimming appeared at once.
+  const M = OVER_PAST, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
+  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
+  invoke('handles_place', { places: [{ label: 'overlay', x: -M, y: TOP - M, w: W + 2 * M, h: H + 2 * M, shown: true }] });
+}
+// The focus area and the two sides, as the zone is dragged.
+function zoneRects(t) {
+  const { W, H } = board();
+  const from = fullFrom(t) * W, y = GAP, h = H - 2 * GAP;
+  return [snapRect(t, 'whole'), { x: GAP, y, w: from - 2 * GAP, h, faint: true }, { x: W - from + GAP, y, w: from - 2 * GAP, h, faint: true }];
+}
+
+// A card moves anywhere, the point it was picked up by staying under the pointer as it shrinks
+// towards a side. Let go with the pointer at the board's top, it fills the focus area (from its
+// middle third) or half of it (from either outer third); dragged away again, it takes back the
+// size it had.
+let dragging = null;
+// A press on a card (`sx`, `sy`, in the window) that may become a drag: { move(x, y), end() }.
+function beginDrag(t, card, sx, sy) {
+  const box = t.boxes[card.id];
+  focusedCard = card.id;
+  toFront(t, card.id);
+  render();
+  if (t.full || t.mode !== 'focus') return { move() {}, end() {} };
+  // (Where it's drawn, which keeping cards apart on a side may have moved.)
+  const drawn = lastFrames.find((f) => f.card.id === card.id);
+  if (drawn && !box.snap && !box.off) box.cy = (drawn.y + drawn.h / 2) / board().H;
+  const start = shown(t, box);
+  const fx = (sx - start.x) / start.w, fy = (sy - TOP - start.y) / start.h;
+  // What's grabbed stays under the pointer as the card scales (the user's choice, 2026-12-13): a
+  // point of its head stays that point of its head, a point of its page that point of its page.
+  // (Its head doesn't scale as its page does, so a point of the whole card drifted from one to the
+  // other: grabbed by its head, it ended up held by its page.)
+  const g0 = frameGeom(t, card, box);
+  const gy = sy - TOP - g0.top, inHead = gy < g0.head;
+  const fHead = gy / g0.head, fPage = (gy - g0.head) / Math.max(g0.page, 1);
+  let moved = false, target = null, lastX = null;
+  return {
+    move(x, y) {
+      if (!moved && Math.hypot(x - sx, y - sy) < 4) return;
+      if (!moved) {
+        moved = true;
+        dragging = card.id;
+        cancelLight();
+        edgeLit = null;
+        if (box.snap) glide(t, () => { Object.assign(box, box.restore ?? { w: 0.5, h: 0.8 }, { snap: null, was: null }); bringBack(t, card.id); });
+        // From now its scale goes by where the point it's held by is: put where it shows the
+        // scale it has now, so nothing jumps as it's picked up (`shift`, let go of once it's at
+        // full size or its least, where it makes no difference).
+        else if (!box.off) {
+          const before = shown(t, box);
+          box.grab = clamp(fx, 0, 1);
+          keepScale(t, box, before.s);
+        }
+      }
+      // What it was put at to keep its scale fades as it's moved, so it's soon where its place
+      // alone says (else a card grown by a resize stayed large all the way into a side, and
+      // reached out of it); slowly, so its scale never jumps.
+      if (box.shift) box.shift *= Math.exp(-Math.abs(x - (lastX ?? x)) / SHIFT_FADE);
+      lastX = x;
+      if (box.shift) {
+        const { W } = board(), r = shown(t, box), g = sideGeom(t, box), sd = Math.min(box.cx, 1 - box.cx) * W;
+        const a = sd - r.w / 2 + g.u * r.w - box.shift, b = a + box.shift;
+        if ((a >= g.P0 && b >= g.P0) || (a <= g.P2 && b <= g.P2)) delete box.shift;
+      }
+      const { W, H } = board();
+      const px = x, py = y - TOP;
+      for (let i = 0; i < 6; i++) {
+        const s = shown(t, box).s;
+        box.cx = px / W + box.w * s * (0.5 - fx);
+        box.cy = py / H + box.h * s * (0.5 - fy);
+        const g = frameGeom(t, card, box);
+        const top = inHead ? py - fHead * g.head : py - g.head - fPage * g.page;
+        box.cy = (top + (g.head + g.page) / 2) / H;
+      }
+      // (With the sides hidden, it goes past the window's edge into them, shrinking.) A card just
+      // pulled from the dock is let be until it's wholly in.
+      if (box.loose) {
+        const r = shown(t, box);
+        if (r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H) delete box.loose;
+      }
+      if (!box.loose) keepInside(t, box, { across: sidesOpen(t) });
+      target = py < SNAP_TOP ? snapTarget(t, px, card.id) : null;
+      showOverlay(target && targetRect(t, target));
+      soon();
+    },
+    end() {
+      dragging = null;
+      showOverlay(null);
+      // (Settling into a side, wholly in it: glided there.)
+      if (box.loose) { delete box.loose; if (!target) return glide(t, () => keepInside(t, box)); }
+      if (target) return glide(t, () => snapTo(t, card.id, target));
+      // Let go in a hidden side: there, out of sight, if it had shrunk well into it; else back in.
+      const r = shown(t, box);
+      if (!sidesOpen(t) && r.s < 1) {
+        if (r.s < SEND_HIDDEN) return glide(t, () => Object.assign(box, { off: box.cx < 0.5 ? 'left' : 'right' }));
+        return glide(t, () => keepInside(t, box));
+      }
+      render();
+    },
+  };
+}
+// A press in the window's page: a card's template.
+function pressCard(event, t, f) {
+  if (event.button !== 0 || event.detail > 1) return;
+  const drag = beginDrag(t, f.card, event.clientX, event.clientY);
+  hold(event, (e) => drag.move(e.clientX, e.clientY), () => drag.end());
+}
+
+// A card at full size is resized from its edges and corners; one filling the focus area, resized,
+// keeps the size it's given.
+const DIRS = { n: 'ns', s: 'ns', e: 'ew', w: 'ew', ne: 'nesw', sw: 'nesw', nw: 'nwse', se: 'nwse' };
+let edgeLit = null, resizing = false; // the edge or corner lit: { card, dir }
+const SEND_HIDDEN = 0.85; // let go smaller than this in a hidden side, a card goes into it
+const HIDDEN_SIDE = 0.15; // how far past the window's edge a card dragged into a hidden side is at its smallest
+const SIDE_LEAST = 80; // the narrowest a side is open
+const LIGHT_AFTER = 150; // ms the pointer stays on an edge before it lights
+let litSoon = null; // an edge about to light: { key, timer }
+function cancelLight() { if (litSoon) clearTimeout(litSoon.timer); litSoon = null; }
+// Over the dock (its window, over the cards' bottom edges): no edge lights there.
+const overDock = (x, y) => {
+  const dx = innerWidth / 2 - DOCK.w / 2, dy = innerHeight - DOCK.h - DOCK.below;
+  return x >= dx && x < dx + DOCK.w && y >= dy && y < dy + DOCK.h;
+};
+const overGrip = (g, [x, y]) => { if (overDock(x, y)) return false; const r = g.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+// (Over the grip of that card and side, drawn again since.)
+const overGrips = (lit, at) => [...document.querySelectorAll('.grip')].some((g) => g.dataset.of === lit.card && g.style.cursor === `${DIRS[lit.dir]}-resize` && overGrip(g, at));
+// What of the outline shows for each edge or corner: the side or corner lit, 16px round the corners
+// at its ends, with room past the outline for its glow.
+const GLOW = 10;
+const LIT_CLIP = Object.fromEntries(['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'].map((dir) => {
+  const side = (it, opposite) => (dir.includes(opposite) && !dir.includes(it) ? 'calc(100% - 16px)' : '0px');
+  return [dir, `inset(${side('n', 's')} ${side('e', 'w')} ${side('s', 'n')} ${side('w', 'e')})`];
+}));
+// Gone as soon as the pointer is anywhere but a grip (the tabs, a card, the window's edge): a
+// grip's own leave can be missed, as grips are drawn again while the pointer moves fast.
+function unlight(e) {
+  if (resizing) return;
+  if (e?.type === 'pointermove' && e.target.closest?.('.grip')) return;
+  cancelLight();
+  if (!edgeLit) return;
+  edgeLit = null;
+  soon();
+}
+document.addEventListener('pointermove', unlight);
+// And asked of the app while lit, as moves over the title bar's strip (the tabs) often never reach
+// this page: off every grip of the card lit, it goes.
+setInterval(async () => {
+  if (resizing || !edgeLit) return;
+  const at = await invoke('pointer_at').catch(() => null);
+  if (!at || resizing || !edgeLit) return;
+  const [x, y] = at;
+  const over = !overDock(x, y) && [...document.querySelectorAll('.grip')].some((g) => {
+    if (g.dataset.of !== edgeLit.card) return false;
+    const r = g.getBoundingClientRect();
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  });
+  if (!over) { edgeLit = null; soon(); }
+}, 100);
+document.documentElement.addEventListener('pointerleave', unlight);
+addEventListener('blur', unlight);
+// An edge or corner lit, as the column gap's line (`showLine`): thin lines over the cards, the
+// cards dimmed under them, reaching past where they're dragged (LINE_PAST). An edge's line runs
+// along it and past both its corners; a corner's are two short lines crossing at it. In the
+// board's points.
+const EDGE_T = 2, CORNER_ARM = 28;
+function edgeLines(f, dir) {
+  const o = OUTLINE + 1, P = LINE_PAST, T = EDGE_T, A = CORNER_ARM;
+  const X0 = f.x - o, X1 = f.x + f.w + o, Y0 = f.y - o, Y1 = f.y + f.h + o;
+  const across = (y) => ({ x: X0 - P, y: y - T / 2, w: X1 - X0 + 2 * P, h: T });
+  const down = (x) => ({ x: x - T / 2, y: Y0 - P, w: T, h: Y1 - Y0 + 2 * P });
+  // A corner: a short line each way, crossing there (the user's choice: both directions drawn).
+  const corner = (c) => {
+    const x = c.includes('w') ? X0 : X1, y = c.includes('n') ? Y0 : Y1;
+    const span = (at, inward) => (inward ? [at - P, A + P] : [at - A, A + P]);
+    const [hx, hw] = span(x, c.includes('w')), [vy, vh] = span(y, c.includes('n'));
+    return [{ x: hx, y: y - T / 2, w: hw, h: T }, { x: x - T / 2, y: vy, w: T, h: vh }];
+  };
+  // An edge: its line, past both ends, and its two corners crossed.
+  if (dir === 'n') return [across(Y0), ...corner('nw'), ...corner('ne')];
+  if (dir === 's') return [across(Y1), ...corner('sw'), ...corner('se')];
+  if (dir === 'w') return [down(X0), ...corner('nw'), ...corner('sw')];
+  if (dir === 'e') return [down(X1), ...corner('ne'), ...corner('se')];
+  return corner(dir);
+}
+function litEdge(f) {
+  document.body.classList.add('lighting-edge');
+  const glow = el('div', 'edge-glow');
+  const node = el('div', 'edge-lit');
+  glow.append(node);
+  const o = OUTLINE + 1; // (a pixel wider, out from the card)
+  // Square, as the card is, but for bottom corners it rounds to follow the window's.
+  const [bl, br] = cornersOf(tab(), f);
+  Object.assign(glow.style, { left: `${f.x - o}px`, top: `${f.y - o}px`, width: `${f.w + 2 * o}px`, height: `${f.h + 2 * o}px` });
+  Object.assign(node.style, { clipPath: LIT_CLIP[edgeLit.dir],
+    borderBottomLeftRadius: bl ? `${bl + o}px` : '0', borderBottomRightRadius: br ? `${br + o}px` : '0' });
+  return glow;
+}
+function grips(t, f) {
+  const out = [];
+  // Each grip reaches GRIP_OUT past the card's edge, easy to get to, and only GRIP / 2 into it,
+  // which the card's page gives up (its scrollbar is by its edge).
+  // Past a side, never more than half way to a card beside it, so the gap between two is split
+  // down its middle (the grips overlapped there, and the card drawn later took all of it).
+  const i = GRIP / 2, c = 20;
+  const others = lastFrames.filter((o) => o.card.id !== f.card.id && !o.template && o.alpha > 0.5);
+  const across = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
+  const reach = (gaps) => Math.max(0, Math.min(GRIP_OUT, ...gaps.filter((d) => d >= -0.5).map((d) => d / 2)));
+  const R = {
+    e: reach(others.filter((o) => across(f.y, f.y + f.h, o.y, o.y + o.h)).map((o) => o.x - (f.x + f.w))),
+    w: reach(others.filter((o) => across(f.y, f.y + f.h, o.y, o.y + o.h)).map((o) => f.x - (o.x + o.w))),
+    s: reach(others.filter((o) => across(f.x, f.x + f.w, o.x, o.x + o.w)).map((o) => o.y - (f.y + f.h))),
+    n: reach(others.filter((o) => across(f.x, f.x + f.w, o.x, o.x + o.w)).map((o) => f.y - (o.y + o.h))),
+  };
+  const at = { n: [f.x + c - GRIP_OUT, f.y - R.n, f.w - 2 * (c - GRIP_OUT), i + R.n], s: [f.x + c - GRIP_OUT, f.y + f.h - i, f.w - 2 * (c - GRIP_OUT), i + R.s],
+    w: [f.x - R.w, f.y + c - GRIP_OUT, i + R.w, f.h - 2 * (c - GRIP_OUT)], e: [f.x + f.w - i, f.y + c - GRIP_OUT, i + R.e, f.h - 2 * (c - GRIP_OUT)],
+    nw: [f.x - R.w, f.y - R.n, c - GRIP_OUT + R.w, c - GRIP_OUT + R.n], ne: [f.x + f.w - (c - GRIP_OUT), f.y - R.n, c - GRIP_OUT + R.e, c - GRIP_OUT + R.n],
+    sw: [f.x - R.w, f.y + f.h - (c - GRIP_OUT), c - GRIP_OUT + R.w, c - GRIP_OUT + R.s], se: [f.x + f.w - (c - GRIP_OUT), f.y + f.h - (c - GRIP_OUT), c - GRIP_OUT + R.e, c - GRIP_OUT + R.s] };
+  for (const [dir, [x, y, w, h]] of Object.entries(at)) {
+    const node = el('div', 'grip');
+    node.dataset.of = f.card.id;
+    Object.assign(node.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, cursor: `${DIRS[dir]}-resize` });
+    const light = (on, e) => {
+      if (resizing) return;
+      // (Nothing lights while a card is dragged over edges.)
+      if (dragging || holding || onBar() || dockHover || (on && overDock(e.clientX, e.clientY))) { cancelLight(); if (edgeLit) { edgeLit = null; soon(); } return; }
+      // (Not an edge under a card in front.)
+      const next = on && !covered(f.card.id, e.clientX, e.clientY) ? { card: f.card.id, dir } : null;
+      if (JSON.stringify(next) === JSON.stringify(edgeLit)) { if (next) clearTimeout(litSoon?.timer), (litSoon = null); return; }
+      if (!next) { cancelLight(); edgeLit = null; return soon(); }
+      // Lit only once the pointer has stayed on it a moment, so passing over an edge lights nothing.
+      if (litSoon?.key === JSON.stringify(next)) return;
+      cancelLight();
+      litSoon = { key: JSON.stringify(next), timer: setTimeout(async () => {
+        const at = await invoke('pointer_at').catch(() => null);
+        const still = litSoon?.key === JSON.stringify(next) && at && node.isConnected ? overGrip(node, at) : litSoon?.key === JSON.stringify(next) && at && overGrips(next, at);
+        litSoon = null;
+        if (still && !resizing && !dragging && !holding && !onBar()) { edgeLit = next; soon(); }
+      }, LIGHT_AFTER) };
+    };
+    node.addEventListener('pointerenter', (e) => light(true, e));
+    node.addEventListener('pointermove', (e) => light(true, e));
+    node.addEventListener('pointerleave', (e) => light(false, e));
+    node.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const box = t.boxes[f.card.id], sx = event.clientX, sy = event.clientY;
+      // From where it's drawn: a card on a side may be drawn moved, kept apart from others there.
+      const drawn = lastFrames.find((o) => o.card.id === f.card.id), was = shown(t, box);
+      if (drawn) box.cy += (drawn.y + drawn.h / 2 - (was.y + was.h / 2)) / board().H;
+      const r0 = shown(t, box);
+      // A card scaled down at a side is resized at the scale it shows at: its page's own size
+      // grows or shrinks by what the pointer moves over that scale.
+      let s0 = r0.s;
+      if (s0 < 0.999) box.held = s0;
+      toFront(t, f.card.id);
+      dragging = f.card.id;
+      cancelLight();
+      edgeLit = { card: f.card.id, dir };
+      resizing = true;
+      // Resized out of the focus area into a side (where it would start to shrink), its edge holds
+      // at the focus area's edge, giving a little more and more stiffly as the pointer goes on
+      // (rubber banding), until the pointer is RESIST_BREAK past it: then it goes through and
+      // follows, until brought back inside. Let go while held, it springs back to that edge.
+      // (Only resizing: a card dragged moves freely. The user's choice, 2026-12-13.)
+      const through = { e: false, w: false };
+      let held = false;
+      // Rubber banding: it gives with the pull, less and less (as a scroll view pulled past its end).
+      const resist = (d) => RESIST_GIVE * (1 - 1 / (1 + (0.55 * d) / RESIST_GIVE));
+      // Whether it started (or has since come) wholly inside the focus area, on each side.
+      const inside = { e: null, w: null };
+      const edgeAt = (raw, side) => {
+        const { W } = board();
+        const from = fullFrom(t) * W;
+        if (from < 1) return raw;
+        const bound = side === 'e' ? W - from : from;
+        inside[side] ??= side === 'e' ? r0.x + r0.w <= bound + 0.5 : r0.x >= bound - 0.5;
+        if (!inside[side]) return raw;
+        const d = side === 'e' ? raw - bound : bound - raw;
+        if (d <= 0) { through[side] = false; inside[side] = true; return raw; }
+        const at = (gone) => (side === 'e' ? bound + gone : bound - gone);
+        // Through, it catches up with the pointer, eased, rather than jumping to it.
+        if (!through[side] && d >= RESIST_BREAK) {
+          through[side] = { since: performance.now(), from: at(resist(d)) };
+          const tick = () => {
+            if (!resizing || !last) return;
+            place(last);
+            soon();
+            if (through[side] && performance.now() - through[side].since < CATCH_UP) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+        if (through[side]) {
+          const k = Math.min(1, (performance.now() - through[side].since) / CATCH_UP);
+          const ease = 1 - (1 - k) ** 3;
+          return through[side].from + (raw - through[side].from) * ease;
+        }
+        held = true;
+        return at(resist(d));
+      };
+      let sNow = s0; // the scale it shows at
+      const place = (e, settle) => {
+        const { W, H } = board();
+        const dx = e.clientX - sx, dy = e.clientY - sy;
+        const least = { w: leastOf(f.card).w * sNow, h: leastOf(f.card).h * sNow };
+        let { x, y, w, h } = r0;
+        held = false;
+        if (dir.includes('e')) {
+          let right = edgeAt(r0.x + r0.w + dx, 'e');
+          if (settle && held) right = W - fullFrom(t) * W;
+          w = clamp(right - r0.x, least.w, W - x);
+        }
+        if (dir.includes('s')) h = clamp(r0.h + dy, least.h, H - y);
+        if (dir.includes('w')) {
+          let left = edgeAt(r0.x + dx, 'w');
+          if (settle && held) left = fullFrom(t) * W;
+          w = clamp(r0.x + r0.w - left, least.w, r0.x + r0.w); x = r0.x + r0.w - w;
+        }
+        if (dir.includes('n')) { h = clamp(r0.h - dy, least.h, r0.y + r0.h); y = r0.y + r0.h - h; }
+        // Drawn at the scale its place gives it then and there (the user's choice: the card itself
+        // scales as it's resized into the focus area or out to a side, not only once let go, and
+        // not only what's in it): along what's dragged, its edges where the pointer puts them (its
+        // page laid out to fit); across it, its page keeps its size and the card grows or shrinks
+        // with the scale, about its middle. Held at the focus area's edge, it keeps the scale it
+        // has (shrunk, the give was lost).
+        const alongX = dir.includes('e') || dir.includes('w'), alongY = dir.includes('n') || dir.includes('s');
+        const set = (k) => {
+          const dw = alongX ? w : (r0.w / s0) * k, dh = alongY ? h : (r0.h / s0) * k;
+          // (Grown about its middle, but never past the board's top or bottom.)
+          const left = alongX ? x : r0.x + r0.w / 2 - dw / 2, top = alongY ? y : clamp(r0.y + r0.h / 2 - dh / 2, 0, Math.max(0, H - dh));
+          Object.assign(box, { cx: (left + dw / 2) / W, cy: (top + dh / 2) / H, w: dw / W / k, h: dh / H / k, snap: null, was: null });
+        };
+        // With the sides open, its scale while it's resized comes from the edge being dragged and
+        // the scale it started at, never from the size the drag is giving it (which fed back: the
+        // wider, the smaller it fits a side, so the smaller, the wider, until it was a flat strip;
+        // the user's choice, 2026-12-13: no shape or size it wasn't asked for). An edge taken
+        // deeper into a side than it started shrinks it, towards its least at the window's edge;
+        // one taken back towards the middle grows it, to full size a side's width on. Its height
+        // (across a side-to-side drag) goes with the scale about its middle; up and down drags
+        // leave the scale be.
+        if (held) { box.held = sNow; set(sNow); return; }
+        if (fullFrom(t) > SMALLEST_BY + 0.005) {
+          let k = s0;
+          if (alongX) {
+            const F = fullFrom(t) * W, onLeft = r0.x + r0.w / 2 < W / 2;
+            const at = dir.includes('e') ? x + w : x, at0 = dir.includes('e') ? r0.x + r0.w : r0.x;
+            const depth = (p) => Math.max(0, F - p, p - (W - F)), d = depth(at), d0 = depth(at0);
+            const towards = onLeft ? at - at0 : at0 - at;
+            const L = leastFor(box);
+            if (d > d0 + 0.5) k = s0 - (s0 - L) * Math.min(1, (d - d0) / Math.max(F - d0, 1));
+            else if (towards > 0) k = s0 + (1 - s0) * Math.min(1, towards / F);
+          }
+          if (!alongY) k = Math.min(k, H / (r0.h / s0)); // as tall as the board at most
+          box.held = k;
+          set(k);
+          sNow = k;
+          return;
+        }
+        delete box.held;
+        let k = sNow;
+        for (let i = 0; i < 6; i++) { set(k); k = shown(t, box).s; }
+        set(k);
+        sNow = k;
+      };
+      let last = null;
+      hold(event, (e) => {
+        last = { clientX: e.clientX, clientY: e.clientY };
+        place(e);
+        soon();
+      }, (e) => {
+        // Let go held at the focus area's edge: back to it.
+        if (held && last) glide(t, () => place(last, true));
+        dragging = null;
+        resizing = false;
+        // Still lit if let go over the same grip; let go over a bar, the bar lights instead.
+        const under = document.elementFromPoint(e?.clientX ?? -1, e?.clientY ?? -1);
+        if (!under?.classList.contains('grip') || onBar()) edgeLit = null;
+        lightBars();
+        // Let go, it keeps the scale it shows at, which its place goes on from (the sides
+        // closed, its scale is its place's again: it glides there).
+        if (box.held && fullFrom(t) > SMALLEST_BY + 0.005) { keepScale(t, box, box.held); return render(); }
+        if (box.held) return glide(t, () => { delete box.held; });
+        render();
+      });
+    });
+    out.push(node);
+  }
+  return out;
+}
+
+// Whether either bar is pointed at or dragged: both light.
+// Only one thing at a time is lit to drag: a card's edge or the bars. The bars' windows are over
+// the cards' edges, so the pointer on a bar is on the bar: no edge lights then, and one lit goes.
+// While a card is resized, the bars stay unlit as the pointer passes over them.
+const zoneState = { hover: false, active: false, open: null };
+const onBar = () => zoneState.hover || zoneState.active;
+const lightBars = () => {
+  const shown = { hover: zoneState.hover && !resizing && !holding, active: zoneState.active, open: !!zoneState.open };
+  for (const label of ['handle-left', 'handle-right']) window.__TAURI__.event.emitTo(label, 'zone-state', shown);
+};
+// A bar's page, started after the state was sent: told again.
+listen('handle-ready', () => lightBars());
+
+// The focus zone's bars, half over its edges (half off the window's, at full width): small windows
+// of their own (handle.html), as a card's page would cover anything this page drew there. Either
+// one dragged widens or narrows the zone from both sides, centred; double-clicked, it goes back to
+// the whole width, or from there to 60%.
+function placeHandles(t, extras) {
+  const edges = t.mode === 'focus' && !t.full && extras.find((x) => x.kind === 'zone-edges');
+  const at = (x) => ({ x: x - HANDLE.w / 2, y: TOP + edges.middle - HANDLE.h / 2, w: HANDLE.w, h: HANDLE.h, shown: true });
+  const dock = { label: 'dock', ...dockRest(), shown: true };
+  invoke('handles_place', { places: [...(edges
+    ? [{ label: 'handle-left', ...at(edges.left + 1) }, { label: 'handle-right', ...at(edges.right - 1) }]
+    : [{ label: 'handle-left', shown: false }, { label: 'handle-right', shown: false }]), dock] });
+  // Whether the sides show: the bars faint only then (over the window's edge, its line showed
+  // through them).
+  const open = sidesOpen(t);
+  if (open !== zoneState.open) { zoneState.open = open; lightBars(); }
+}
+// The dock (dock.html): its window, room round its bar for the shadow, and how far its bottom
+// is above the window's (the bar itself about 14pt up).
+const DOCK = { w: 200, h: 64, below: 0 };
+// The pointer on the dock: nothing under it stays lit (`dock-hover`, from the dock's tracking area).
+let dockHover = false;
+// Where the pointer is over the dock, asked of the app each frame while it's there: the dock's
+// own tracking area stopped hearing moves once the pointer was over its small card (it leant
+// left from beside it, then never right as the pointer crossed it). Also looked for 4 times a
+// second, in case its coming in wasn't heard.
+let dockWatch = false;
+async function watchDock() {
+  if (dockWatch) return;
+  dockWatch = true;
+  let was = false;
+  for (;;) {
+    const at = await invoke('pointer_at').catch(() => null);
+    const r = dockRest();
+    const inside = at && !pull && at[0] >= r.x && at[0] < r.x + r.w && at[1] >= r.y && at[1] < r.y + r.h;
+    if (!inside) { if (was) emitDock('dock-pointer', { out: true }); break; }
+    emitDock('dock-pointer', { x: at[0] - r.x, y: at[1] - r.y });
+    was = true;
+    await new Promise((done) => setTimeout(done, 16));
+  }
+  dockWatch = false;
+}
+setInterval(async () => {
+  if (dockWatch || pull) return;
+  const at = await invoke('pointer_at').catch(() => null), r = dockRest();
+  if (at && at[0] >= r.x && at[0] < r.x + r.w && at[1] >= r.y && at[1] < r.y + r.h) watchDock();
+}, 250);
+listen('dock-hover', ({ payload }) => {
+  dockHover = payload.on;
+  if (payload.on) watchDock();
+  if (!payload.on) return;
+  unlightDivider();
+  cancelLight();
+  if (edgeLit && !resizing) { edgeLit = null; soon(); }
+});
+window.__TAURI__.event.listen('dock', ({ payload }) => {
+  if (payload.act === 'new-card') addCard(tab());
+});
+// A new card pulled up out of the dock (the user's design, 2026-12-13): a real card from the
+// press, made over the dock's small card at its size (the small one hidden then), growing as it's
+// pulled up, the point pressed staying under the pointer, taking nothing meanwhile (`pulling`).
+// Pulled far enough (RISE) it's made: full size, dragged on as any card is, landing wherever it's
+// let go (the top's offers included), and the dock's next small card slides up from below. Let go
+// sooner, it shrinks back into the dock and goes. A press alone makes nothing: the dock bobs.
+// (Made 450 × 360: no smaller than a web card's least, so it shows made as it was pulled, laid
+// out alike; at 360 × 288 it was then laid out again larger, drawn scaled down.)
+const DOCK_CARD = { w: 150, h: 120 }, GROW = 3, RISE = 180;
+// (Its full size: the small card's, GROW times over.)
+const PULLED = { w: DOCK_CARD.w * GROW, h: DOCK_CARD.h * GROW };
+let pull = null; // { x, y (the press, in the window), fx, fy (where on the card), s0, last, s, card, made, released }
+function dockRest() { return { x: innerWidth / 2 - DOCK.w / 2, y: innerHeight - DOCK.h - DOCK.below, w: DOCK.w, h: DOCK.h }; }
+const emitDock = (event, payload = {}) => window.__TAURI__.event.emitTo('dock', event, payload);
+// The pulled card's box: scale `s`, the point pressed at the pointer.
+function pullBox(it) {
+  const { W, H } = board();
+  const [px, py] = it.last ?? [it.x, it.y];
+  const w = PULLED.w * it.s, h = PULLED.h * it.s;
+  // Grown about the point pressed, which stays under the pointer (what's grabbed stays grabbed).
+  const x = px - it.fx * w, y = py - TOP - it.fy * h;
+  return { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: PULLED.w / W, h: PULLED.h / H, held: it.s, pulling: true, snap: null };
+}
+// The next pulled card, made ahead, its page loaded, out of sight: a pull shows it at once (made on
+// the press, its page showed blank a moment, then filled). One at a time; one pulled back is kept.
+let spare = null, sparing = false;
+async function makeSpare() {
+  if (spare || sparing) return;
+  sparing = true;
+  const card = { id: newId('k'), view: newId('v'), kind: 'start', title: 'New card', url: null, world: null };
+  await invoke('view_open', { label: card.view, url: `home.html?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10 });
+  card.head = newId('h');
+  await invoke('view_open', { label: card.head, url: `head.html?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10, clear: true });
+  await invoke('head_attach', { label: card.head });
+  invoke('views_place', { places: [{ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false }] });
+  spare = card;
+  sparing = false;
+}
+function adoptSpare(t, box) {
+  const card = spare;
+  spare = null;
+  t.cards.push(card);
+  t.boxes[card.id] = box;
+  t.order.push(card.id);
+  stacked = '';
+  for (const after of [120, 400]) setTimeout(() => { stacked = ''; render(); }, after);
+  return card;
+}
+// Out of its tab and out of sight again, kept as the spare (or closed, if there is one).
+function putBack(t, card) {
+  if (spare) return removeCard(t, card);
+  t.cards.splice(t.cards.indexOf(card), 1);
+  delete t.boxes[card.id];
+  t.order = t.order.filter((id) => id !== card.id);
+  t.selected.delete(card.id);
+  delete told[card.id];
+  invoke('views_place', { places: [{ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false }] });
+  spare = card;
+  render();
+}
+function pullBack(it) {
+  const t = tab(), card = it.card;
+  if (!t || !card) return;
+  // Back to where the small card rests, at its size, then gone, the small card shown again.
+  const r = dockRest();
+  it.last = [r.x + it.rx + it.fx * it.rw, r.y + it.ry + it.fy * it.rh];
+  it.s = it.s0;
+  glide(t, () => Object.assign(t.boxes[card.id], pullBox(it)));
+  setTimeout(() => { emitDock('dock-rest'); setTimeout(() => putBack(t, card), 30); }, GLIDE);
+}
+listen('dock-pull', async ({ payload }) => {
+  const t = tab();
+  if (!t) return;
+  if (payload.act === 'press') {
+    const r = dockRest();
+    const it = { x: r.x + payload.lx, y: r.y + payload.ly, fx: payload.fx, fy: payload.fy, rx: payload.rx, ry: payload.ry, rw: payload.rw, rh: payload.rh,
+      s0: payload.rw / PULLED.w, last: null, card: null, made: false, released: false };
+    it.s = it.s0;
+    pull = it;
+    t.full = null;
+    if (t.mode !== 'focus') t.mode = 'focus';
+    const card = spare ? adoptSpare(t, pullBox(it)) : await newCard(t, {}, pullBox(it));
+    it.card = card;
+    focusedCard = card.id;
+    Object.assign(t.boxes[card.id], pullBox(it));
+    render();
+    // Once it's drawn in the small card's place, the small card goes.
+    setTimeout(() => emitDock('dock-handoff'), 50);
+    if (it.released) { if (it.pulled) pullBack(it); else { emitDock('dock-rest'); putBack(t, card); } }
+    return;
+  }
+  const it = pull;
+  if (!it) return;
+  if (payload.act === 'move') {
+    it.last = [it.x + payload.dx, it.y + payload.dy];
+    if (it.drag) return it.drag.move(...it.last);
+    if (it.made) return;
+    const p = clamp(-payload.dy / RISE, 0, 1);
+    it.s = it.s0 + (1 - it.s0) * p;
+    if (!it.card) return;
+    Object.assign(t.boxes[it.card.id], pullBox(it));
+    soon();
+    if (p < 1) return;
+    // Pulled far enough: made, full size where it is, and dragged on as any card.
+    it.made = true;
+    const box = t.boxes[it.card.id];
+    delete box.held;
+    delete box.pulling;
+    // Left where it is, past the window's edge if it is, until it's dragged fully in (kept inside
+    // at once, it jumped from under the pointer).
+    box.loose = true;
+    const [sx, sy] = it.last;
+    it.drag = beginDrag(t, it.card, sx, sy);
+    it.drag.move(sx, sy - 5);
+    it.drag.move(...it.last);
+    emitDock('dock-made');
+    setTimeout(makeSpare, 600); // (the next, once this one has settled)
+    return;
+  }
+  if (payload.act === 'release') {
+    pull = null;
+    it.released = true;
+    it.pulled = payload.pulled;
+    if (!it.card) return; // (dealt with once it's made)
+    if (it.drag) { it.drag.end(); render(); return; }
+    if (!payload.pulled) { emitDock('dock-rest'); emitDock('dock-nudge'); return putBack(t, it.card); }
+    pullBack(it);
+  }
+});
+listen('zone-hover', ({ payload }) => {
+  zoneState.hover = payload.on;
+  if (payload.on && !resizing && !holding) { cancelLight(); if (edgeLit) { edgeLit = null; render(); } }
+  lightBars();
+});
+
+let boxesAtStart = {}, zoneAtStart = 1, closingSides = false, zoneMoved = false;
+listen('zone-drag', ({ payload }) => {
+  const t = tab();
+  if (payload.done) {
+    zoneState.active = false;
+    lightBars();
+    showOverlay(null);
+    // Let go with the sides too narrow to hold anything, they close.
+    if (closingSides) { closingSides = false; return glide(t, () => setZone(t, 1)); }
+    return render();
+  }
+  // (The outlines only once it moves: a press, or a double-click, shows none.)
+  if (payload.start) { zoneState.active = true; zoneMoved = false; lightBars(); boxesAtStart = structuredClone(t.boxes); return (zoneAtStart = t.zone); }
+  // The edge dragged, from where it was: the zone the same distance from the middle the other side.
+  const W = innerWidth;
+  if (!zoneMoved && Math.abs(payload.dx) < 3) return;
+  zoneMoved = true;
+  const edge = payload.side === 'left' ? (W - zoneAtStart * W) / 2 + payload.dx : (W + zoneAtStart * W) / 2 + payload.dx;
+  let zone = clamp((Math.abs(edge - W / 2) * 2) / W, 0.3, 1);
+  if (zone > 0.985) zone = 1;
+  // A side too narrow to hold anything closes once let go: meanwhile the bars and cards still
+  // follow the pointer, and only the outline says so, the focus area taking the whole width.
+  closingSides = zone < 1 && ((1 - zone) / 2) * W < SIDE_LEAST;
+  // From the cards as they were when the drag began, so nothing drifts as it goes back and forth.
+  const wasOff = new Set(t.order.filter((id) => t.boxes[id].off));
+  for (const id of t.order) if (boxesAtStart[id]) Object.assign(t.boxes[id], structuredClone(boxesAtStart[id]));
+  setZone(t, zone, boxesAtStart, zoneAtStart);
+  // What went off the screen or came back on glides there by itself, not jumping with the bar.
+  fly(t.order.filter((id) => !!t.boxes[id].off !== wasOff.has(id)));
+  showOverlay(closingSides ? { x: GAP, y: GAP, w: board().W - 2 * GAP, h: board().H - 2 * GAP } : zoneRects(t));
+  soon();
+});
+listen('zone-toggle', () => {
+  const t = tab();
+  glide(t, () => setZone(t, t.zone > 0.99 ? 0.6 : 1));
+});
+
+// --- Apps ----------------------------------------------------------------------------------
+// A board chosen on a new card takes the card's place: its page, with `window.<app>` over HTTP.
+async function openApp(card, { app, request, title }) {
+  const { api, gid } = await invoke('app_tab', { url: app.url, open: request });
+  invoke('view_close', { label: card.view });
+  card.view = newId('v');
+  card.kind = 'app';
+  card.title = title ?? app.name;
+  await invoke('view_open', { label: card.view, url: `${app.url}/page/index.html`, script: appScript(app.url, gid, api), x: 0, y: TOOLS, w: 10, h: 10 });
+  render();
+}
+
+function appScript(base, gid, api) {
+  return `(() => {
+  const BASE = ${JSON.stringify(base)}, GID = ${JSON.stringify(gid)}, API = ${JSON.stringify(api)};
+  if (!location.href.startsWith(BASE)) return;
+  const bytes = (u8) => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return { $bytes: btoa(s) }; };
+  const toWire = (v) => v instanceof ArrayBuffer ? bytes(new Uint8Array(v)) : ArrayBuffer.isView(v) ? bytes(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))
+    : Array.isArray(v) ? v.map(toWire) : v && typeof v === 'object' && v.constructor === Object ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toWire(x)])) : v;
+  const fromWire = (v) => Array.isArray(v) ? v.map(fromWire) : v && typeof v === 'object'
+    ? (typeof v.$bytes === 'string' && Object.keys(v).length === 1 ? Uint8Array.from(atob(v.$bytes), (c) => c.charCodeAt(0)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromWire(x)])))
+    : v;
+  // What the app sends before the page listens waits for the page's first listener on that channel.
+  const listeners = {}, held = {};
+  const events = new EventSource(BASE + '/tabs/' + GID + '/events');
+  events.onmessage = (e) => {
+    const { channel, value } = JSON.parse(e.data);
+    if (!listeners[channel]) return (held[channel] ??= []).push(value);
+    for (const f of listeners[channel]) f(fromWire(value));
+  };
+  const call = async (channel, args) => {
+    const res = await fetch(BASE + '/tabs/' + GID + '/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, args: toWire(args) }) });
+    const out = fromWire(await res.json());
+    if (!out.ok) throw new Error(out.error);
+    return out.value;
+  };
+  const api = { platform: 'darwin', windowId: GID, tabKind: 'document', pathForFile: () => null };
+  for (const [name, channel] of Object.entries(API.calls)) api[name] = (...args) => call(channel, args);
+  for (const [name, channel] of Object.entries(API.events)) api[name] = (f) => {
+    (listeners[channel] ??= []).push(f);
+    for (const value of held[channel]?.splice(0) ?? []) setTimeout(() => f(fromWire(value)));
+  };
+  window[API.id] = api;
+})();`;
+}
+
+listen('open', ({ payload }) => {
+  const card = cardOf(payload.card);
+  if (card && payload.kind === 'app') openApp(card, payload).catch((error) => say(`open failed ${error}`));
+});
+// A press on a card's page (only where it shows) brings the card to the front.
+listen('view-pressed', ({ payload }) => {
+  const t = tab();
+  const card = t?.cards.find((c) => c.view === payload.label);
+  if (!card || (t.order.at(-1) === card.id && focusedCard === card.id)) return;
+  focusedCard = card.id;
+  toFront(t, card.id);
+  render();
+});
+listen('view-loading', ({ payload }) => {
+  for (const t of tabs) for (const card of t.cards) if (card.view === payload.label && !!card.loading !== payload.loading) {
+    card.loading = payload.loading;
+    render();
+  }
+});
+listen('view-url', ({ payload }) => {
+  for (const t of tabs) for (const card of t.cards) if (card.view === payload.label && payload.url.startsWith('http')) {
+    if (card.url && new URL(card.url).origin !== new URL(payload.url).origin) card.icon = undefined;
+    card.url = payload.url;
+    card.back = !!payload.back;
+    card.forward = !!payload.forward;
+    iconFor(card);
+    render();
+  }
+});
+// Each site's icon, downloaded once for the site (its origin) by the app: a data: URL, or null if
+// it has none. A card shows it once it's here; until then, its kind's icon.
+const siteIcons = new Map();
+function iconFor(card) {
+  if (card.kind !== 'web' || !card.url?.startsWith('http')) return;
+  const site = new URL(card.url).origin;
+  if (!siteIcons.has(site)) siteIcons.set(site, invoke('site_icon', { url: card.url }).catch(() => null));
+  siteIcons.get(site).then((icon) => {
+    if (card.url && new URL(card.url).origin === site && card.icon !== icon) { card.icon = icon; render(); }
+  });
+}
+listen('view-title', ({ payload }) => {
+  for (const t of tabs) for (const card of t.cards) {
+    if (card.view !== payload.label || !payload.title || card.kind === 'app') continue;
+    if (payload.title === 'New card' && card.kind === 'start') continue;
+    card.kind = 'web';
+    card.title = payload.title;
+  }
+  render();
+});
+addEventListener('resize', render);
+
+invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`); render(); }).catch(() => {});
+
+// The demo: Hacker News and Wikipedia side by side, each filling half the focus area; and a second
+// tab with a SmartPlan board.
+(async () => {
+  const t = newTab();
+  activeTab = t.id;
+  render();
+  if (!(await invoke('demo'))) {
+    await newCard(t);
+    makeSpare();
+    return render();
+  }
+  // (No video for now: it played as soon as it loaded.)
+  await newCard(t, { kind: 'web', url: 'https://news.ycombinator.com', title: 'Hacker News' }, { cx: 0.3, cy: 0.5, w: 0.5, h: 0.8, snap: 'left' });
+  await newCard(t, { kind: 'web', url: 'https://en.wikipedia.org/wiki/Big_Buck_Bunny', title: 'Wikipedia' }, { cx: 0.7, cy: 0.5, w: 0.5, h: 0.8, snap: 'right' });
+  render();
+  const second = newTab();
+  const plan = (await invoke('family_apps')).find((a) => a.app === 'smartplan');
+  if (plan) {
+    const board = await newCard(second, { title: 'Website relaunch' });
+    await openApp(board, { app: plan, request: { boardId: 'mxks47yq-c2f328', name: 'Website relaunch' }, title: 'Website relaunch' });
+  } else await newCard(second);
+  render();
+  say(`tabs ${tabs.length}; first ${JSON.stringify(t.order.map((id) => cardOf(id).title))}`);
+  makeSpare();
+})();
+// (The overlay placed from the start, and again as the window's size changes.)
+syncOverlay();
+addEventListener('resize', () => { overlaid = ''; syncOverlay(); });
+</script>
+</body>
+</html>

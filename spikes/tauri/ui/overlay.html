@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* Outlines over the board: where a card dragged to the top would go (the focus area, or half of
+   * it), or, while a focus bar is dragged, the focus area and the sides, fainter. */
+  :root { color-scheme: light dark; --accent: light-dark(#2f6fde, #4a86ee); }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  .outline { position: absolute; box-sizing: border-box; border: 2px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .outline.faint { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  /* A column gap's line, lit (pointed at, or dragged): over the cards, glowing, the cards dimmed
+   * under it so it stands out; both fade in quickly. */
+  .dim { position: absolute; background: rgb(0 0 0 / 0.28); }
+  .line { position: absolute; border-radius: 1px; background: var(--accent);
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--accent) 75%, transparent), 0 0 24px 5px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  /* Both fade in, and out. */
+  .dim, .line { opacity: 0; transition: opacity 0.16s ease-out; }
+  .dim.on, .line.on { opacity: 1; }
+</style>
+</head>
+<body>
+<script>
+// The outlines are drawn again each time; the dimming and the lines are kept while they show, so
+// moving them (a gap or edge dragged) doesn't fade them in again. They fade in once added, and
+// out before they go.
+let dim = null, lines = [], going = [];
+const fadeIn = (node) => requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add('on')));
+function fadeOut(node) {
+  node.classList.remove('on');
+  going.push(node);
+  setTimeout(() => { node.remove(); going = going.filter((g) => g !== node); }, 200);
+}
+window.__TAURI__.event.listen('overlay-draw', ({ payload }) => {
+  const outlines = payload.rects.map((r) => {
+    const node = document.createElement('div');
+    node.className = r.faint ? 'outline faint' : 'outline';
+    const [bl, br] = r.round ?? [0, 0];
+    Object.assign(node.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, borderBottomLeftRadius: `${bl}px`, borderBottomRightRadius: `${br}px` });
+    return node;
+  });
+  const want = payload.lines ?? [];
+  if (!want.length) {
+    if (dim) fadeOut(dim);
+    lines.forEach(fadeOut);
+    dim = null;
+    lines = [];
+  } else {
+    if (!dim) { dim = Object.assign(document.createElement('div'), { className: 'dim' }); fadeIn(dim); }
+    const b = payload.board;
+    Object.assign(dim.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, borderBottomLeftRadius: `${b.round}px`, borderBottomRightRadius: `${b.round}px` });
+    for (const extra of lines.slice(want.length)) fadeOut(extra);
+    lines = want.map((l, i) => {
+      let node = lines[i];
+      if (!node) { node = Object.assign(document.createElement('div'), { className: 'line' }); fadeIn(node); }
+      Object.assign(node.style, { left: `${l.x}px`, top: `${l.y}px`, width: `${l.w}px`, height: `${l.h}px` });
+      return node;
+    });
+  }
+  document.body.replaceChildren(...going.filter((g) => g.classList.contains('dim')), ...(dim ? [dim] : []), ...outlines, ...going.filter((g) => !g.classList.contains('dim')), ...lines);
+});
+</script>
+</body>
+</html>
