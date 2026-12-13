@@ -4,7 +4,8 @@ name: Prerequisites
 # when something outside apps/ changes, such as packages/ or this workflow), each from its own
 # folder: its tests, its interface built, and its website's demo where it has one. An app's Release
 # workflow waited for this workflow's run on the commit being released; openp41ge's (the Tauri app,
-# openp41ge/) doesn't, and changes outside the apps and their shared packages don't run it.
+# apps/openp41ge) doesn't, and changes outside the apps and their shared packages don't run it. Only
+# the Electron apps (an app folder with a package.json) are tested here.
 on:
   push:
     paths:
@@ -25,7 +26,7 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          all=$(ls apps | jq -R . | jq -sc .)
+          all=$(for app in apps/*/; do [ -f "$app/package.json" ] && basename "$app"; done | jq -R . | jq -sc .)
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "apps=$all" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -33,7 +34,7 @@ jobs:
           if grep -qv '^apps/' <<<"$changed"; then
             echo "apps=$all" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          apps=$(grep '^apps/' <<<"$changed" | cut -d/ -f2 | sort -u | jq -R . | jq -sc .)
+          apps=$(grep '^apps/' <<<"$changed" | cut -d/ -f2 | sort -u | while read -r app; do [ -f "apps/$app/package.json" ] && echo "$app"; done | jq -R . | jq -sc .)
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
 
   packages:
@@ -78,11 +79,6 @@ jobs:
       run:
         working-directory: apps/${{ matrix.app }}
     steps:
-      - name: Skip Electron's download for openp41ge
-        # Its tests never start Electron; the other apps' setups are as they were.
-        if: matrix.app == 'openp41ge'
-        run: echo ELECTRON_SKIP_BINARY_DOWNLOAD=1 >> "$GITHUB_ENV"
-        working-directory: .
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

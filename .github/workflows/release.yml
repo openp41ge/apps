@@ -1,7 +1,7 @@
 name: Release
 
-# Releases openp41ge: the Tauri app in openp41ge/ (the user's choice, 2026-12-13: the other apps
-# are no longer built or released here; what they do comes into openp41ge as cards). Run by hand
+# Releases openp41ge: the Tauri app in apps/openp41ge (the user's choice, 2026-12-13: the Electron
+# apps beside it are no longer built or released; each moves into openp41ge, then goes). Run by hand
 # (Actions → Release → Run workflow, or `gh workflow run release.yml -f publish=true`); without
 # "publish" ticked it's a dry run: it builds and reports, but creates no tag or release. Publishing
 # refuses to run unless the app is signed and notarised.
@@ -41,13 +41,13 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
         run: |
-          version=$(jq -r .version openp41ge/tauri.conf.json)
+          version=$(jq -r .version apps/openp41ge/tauri.conf.json)
           tag="v$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "previous=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -1)" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "::error::Tag $tag already exists: set a new version in openp41ge/tauri.conf.json."
+            echo "::error::Tag $tag already exists: set a new version in apps/openp41ge/tauri.conf.json."
             [ "$PUBLISH" = true ] && exit 1
           fi
           echo "Releasing openp41ge $version as $tag"
@@ -60,7 +60,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     defaults:
       run:
-        working-directory: openp41ge
+        working-directory: apps/openp41ge
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,7 +70,7 @@ jobs:
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: openp41ge
+          workspaces: apps/openp41ge
 
       - name: Check signing
         id: signing
@@ -152,8 +152,8 @@ jobs:
         with:
           name: release-openp41ge
           path: |
-            openp41ge/dist/openp41ge-*-mac-*.zip
-            openp41ge/dist/openp41ge-mac-*.dmg
+            apps/openp41ge/dist/openp41ge-*-mac-*.zip
+            apps/openp41ge/dist/openp41ge-mac-*.dmg
           if-no-files-found: error
 
 
