@@ -1,4 +1,4 @@
-// openp41ge on Tauri, a spike: one window, its bar a page of our own (bar.html) under every other
+// openp41ge, on Tauri: one window, its bar a page of our own (bar.html) under every other
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a family app's page served by that app (its guest server),
 // given `window.<app>` over HTTP by a script run before the page's own.
@@ -640,13 +640,13 @@ mod holder {
   }
 }
 
-/// What the bar wants said (the spike's log, as this terminal can't see the window).
+/// What the bar wants said (the app's log, as a terminal can't see the window).
 #[tauri::command]
 fn log(line: String) { eprintln!("bar: {line}"); }
 
-/// SPIKE_DEMO: the bar opens a site and a board by itself.
+/// OPENP41GE_DEMO: the bar opens a site and a board by itself.
 #[tauri::command]
-fn demo() -> bool { std::env::var("SPIKE_DEMO").is_ok() }
+fn demo() -> bool { std::env::var("OPENP41GE_DEMO").is_ok() }
 
 /// The focus zone's bars: small windows of their own (`handle-left`, `handle-right`), attached to the
 /// main window, placed by the bar's page in its own points (the main window's content), here put on
@@ -872,7 +872,7 @@ fn view_go(app: tauri::AppHandle, label: String, url: String) -> Result<(), Stri
 fn main() {
   tauri::Builder::default()
     .invoke_handler(tauri::generate_handler![family_apps, app_tab, log, demo, handles_place, app_call, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, site_icon, pointer_at])
-    // The spike has one window: closing it (⌘W too) quits, rather than leaving it running unseen.
+    // openp41ge has one window: closing it (⌘W too) quits, rather than leaving it running unseen.
     .on_window_event(|window, event| {
       if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) { window.app_handle().exit(0); }
     })
@@ -930,10 +930,10 @@ fn main() {
       clear(&overlay, true);
       let _ = overlay.show();
       let _ = main.set_focus();
-      // SPIKE_EVAL=<file>: each time the file appears, "<label>\t<script>" is run in that view and
+      // OPENP41GE_EVAL=<file>: each time the file appears, "<label>\t<script>" is run in that view and
       // its result logged (this terminal can't see the window), then the file is removed. Only in
       // a development build: a released copy runs no script it's handed.
-      if let Some(file) = std::env::var("SPIKE_EVAL").ok().filter(|_| cfg!(debug_assertions)) {
+      if let Some(file) = std::env::var("OPENP41GE_EVAL").ok().filter(|_| cfg!(debug_assertions)) {
         let handle = app.handle().clone();
         std::thread::spawn(move || loop {
           std::thread::sleep(std::time::Duration::from_millis(300));

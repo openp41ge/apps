@@ -4,7 +4,7 @@ name: Prerequisites
 # when something outside apps/ changes, such as packages/ or this workflow), each from its own
 # folder: its tests, its interface built, and its website's demo where it has one. An app's Release
 # workflow waited for this workflow's run on the commit being released; openp41ge's (the Tauri app,
-# spikes/tauri) doesn't, and changes outside the apps and their shared packages don't run it.
+# openp41ge/) doesn't, and changes outside the apps and their shared packages don't run it.
 on:
   push:
     paths:

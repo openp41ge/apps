@@ -1,5 +1,5 @@
 [package]
-name = "openp41ge-spike"
+name = "openp41ge"
 version = "0.0.1"
 edition = "2021"
 
