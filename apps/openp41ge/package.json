@@ -1,6 +1,6 @@
 {
   "name": "openp41ge",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "The AI chat for SmartDoc and SmartSpec, run with your own AI.",
   "license": "MIT",
   "private": true,

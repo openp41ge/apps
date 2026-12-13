@@ -1,6 +1,6 @@
 {
   "name": "smartplan",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Plan work on boards of lists and cards, with your own AI.",
   "license": "MIT",
   "private": true,

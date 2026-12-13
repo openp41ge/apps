@@ -1,6 +1,6 @@
 {
   "name": "smartspec",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Plan systems and define the contracts between them, with your own AI.",
   "license": "MIT",
   "private": true,

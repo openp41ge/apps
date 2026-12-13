@@ -24,5 +24,5 @@
     ],
     "security": { "csp": null }
   },
-  "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.png"] }
+  "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.icns", "icons/icon.png"] }
 }

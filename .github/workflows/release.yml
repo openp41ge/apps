@@ -8,14 +8,15 @@ name: Release
 # everything and reports what it would release, but creates no tag, release or npm version;
 # publishing refuses to run unless the apps are signed and notarised.
 #
-# The version is released as the tag v<version>, the repository's latest release, holding for each
-# app (built side by side, one Mac runner each):
+# The version is released as the tag v<version>, the repository's latest release, holding openp41ge
+# (the Tauri app in spikes/tauri, its own job below: a zip and a disk image per architecture, no
+# update file yet) and for each other app (built side by side, one Mac runner each):
 #   - the macOS app, signed and notarised: a disk image per architecture (<Name>-mac-<arch>.dmg) and a
 #     zip per architecture with its blockmap (<app>-<version>-mac-<arch>.zip)
 #   - its update file, which its updater and its CLI's install read in the latest release: its
-#     channel's, <app>-mac.yml (openp41ge's latest-mac.yml, as copies of it from before read)
+#     channel's, <app>-mac.yml
 #   - its installer ("Install <Name>.app", packages/installer), signed, notarised and stapled, zipped
-#     as Install-<Name>.zip (every app but openp41ge, which they install): the websites link to
+#     as Install-<Name>.zip (each installs openp41ge too): the websites link to
 #     …/releases/latest/download/Install-<Name>.zip
 # and SHA256SUMS.txt for them all. Then each app's npm packages already on npm (its CLI, SmartDoc's
 # PDF converter) are staged on npm for a maintainer to approve: npm trusts this workflow (trusted
@@ -84,7 +85,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        app: [smartdoc, smartspec, smartad, smartprep, smartplan, smartstudio, openp41ge]
+        app: [smartdoc, smartspec, smartad, smartprep, smartplan, smartstudio]
     env:
       APP: ${{ matrix.app }}
     steps:
@@ -149,9 +150,8 @@ jobs:
             xcrun stapler validate "$dir/$NAME.app"
           done
 
-      # The installer the app's website offers (every app but openp41ge, which they install).
+      # The installer the app's website offers.
       - name: Build the installer
-        if: matrix.app != 'openp41ge'
         env:
           NAME: ${{ steps.about.outputs.name }}
         run: packages/installer/build.sh "$APP" "$NAME" "apps/$APP/dist/installer"
@@ -159,7 +159,7 @@ jobs:
       # Signed with the same certificate as the app (from CSC_LINK, in a keychain of its own),
       # notarised and stapled, so it opens with no warning.
       - name: Sign and notarise the installer
-        if: matrix.app != 'openp41ge' && steps.signing.outputs.signed == 'true'
+        if: steps.signing.outputs.signed == 'true'
         working-directory: apps/${{ matrix.app }}/dist/installer
         env:
           NAME: ${{ steps.about.outputs.name }}
@@ -190,7 +190,6 @@ jobs:
           security delete-keychain "$keychain"
 
       - name: Zip the installer
-        if: matrix.app != 'openp41ge'
         working-directory: apps/${{ matrix.app }}/dist
         env:
           NAME: ${{ steps.about.outputs.name }}
@@ -207,9 +206,120 @@ jobs:
             apps/${{ matrix.app }}/dist/Install-*.zip
           if-no-files-found: error
 
+  # openp41ge itself is the Tauri app (spikes/tauri; the user's choice, 2026-12-13: it replaces the
+  # Electron one, which nobody has installed), built for Apple silicon and Intel, signed with the
+  # same certificate as the apps (in a keychain of its own), notarised and stapled by Tauri's
+  # bundler. Released as the Electron one was named, so the apps' installers and Reinstall find it:
+  # openp41ge-<version>-mac-<arch>.zip and openp41ge-mac-<arch>.dmg. No update file yet: the Tauri
+  # app has no updater of its own.
+  build-openp41ge:
+    name: Build openp41ge (macOS)
+    needs: prerequisites
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.prerequisites.outputs.version }}
+    defaults:
+      run:
+        working-directory: spikes/tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust for both architectures
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/tauri
+
+      - name: Check signing
+        id: signing
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$APPLE_ID" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::Publishing needs openp41ge signed and notarised: set the signing and notarising secrets first (scripts/set-release-secrets.sh)."
+              exit 1
+            fi
+            echo "::warning::Signing secrets aren't set, so this dry run builds unsigned."
+          fi
+
+      - name: The signing certificate, in a keychain of its own
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/openp41ge.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$CSC_LINK" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" | head -1 | awk '{print $2}')
+          [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in CSC_LINK"; exit 1; }
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      # Released as openp41ge (the spike's own name and id stay for development copies, so they
+      # keep their own data). Tauri signs with APPLE_SIGNING_IDENTITY and notarises with APPLE_ID,
+      # APPLE_PASSWORD and APPLE_TEAM_ID.
+      - name: Build the app
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # (Unsigned, the notarising settings go: Tauri would try to notarise with them, empty.)
+          if [ "$SIGNED" != true ]; then unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
+          config=$(printf '{"productName":"openp41ge","mainBinaryName":"openp41ge","identifier":"com.tw050x.openp41ge","version":"%s"}' "$VERSION")
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            npx --yes @tauri-apps/cli@^2 build --target "$target" --bundles app --config "$config"
+          done
+
+      - name: Check, zip and make the disk images
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          mkdir -p dist
+          for pair in aarch64-apple-darwin:arm64 x86_64-apple-darwin:x64; do
+            target=${pair%%:*}; arch=${pair##*:}
+            app="target/$target/release/bundle/macos/openp41ge.app"
+            [ -d "$app" ] || { echo "::error::No $app"; exit 1; }
+            if [ "$SIGNED" = true ]; then
+              codesign --verify --deep --strict --verbose=2 "$app"
+              spctl --assess --type execute --verbose "$app"
+              xcrun stapler validate "$app"
+            fi
+            ditto -c -k --keepParent "$app" "dist/openp41ge-$VERSION-mac-$arch.zip"
+            stage=$(mktemp -d)
+            ditto "$app" "$stage/openp41ge.app"
+            ln -s /Applications "$stage/Applications"
+            hdiutil create -volname openp41ge -srcfolder "$stage" -ov -format UDZO "dist/openp41ge-mac-$arch.dmg"
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-openp41ge
+          path: |
+            spikes/tauri/dist/openp41ge-*-mac-*.zip
+            spikes/tauri/dist/openp41ge-mac-*.dmg
+          if-no-files-found: error
+
   release:
     name: ${{ inputs.publish && 'Publish' || 'Dry run (no release)' }}
-    needs: [prerequisites, build]
+    needs: [prerequisites, build, build-openp41ge]
     runs-on: ubuntu-latest
     permissions:
       contents: write

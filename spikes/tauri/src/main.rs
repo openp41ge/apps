@@ -978,6 +978,7 @@ fn main() {
             continue;
           }
           if js == "devtools" {
+            #[cfg(debug_assertions)]
             if let Some(view) = handle.get_webview(label) { view.open_devtools(); eprintln!("devtools {name}"); }
             continue;
           }
