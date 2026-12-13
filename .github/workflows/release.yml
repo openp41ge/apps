@@ -110,8 +110,9 @@ jobs:
           [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in CSC_LINK"; exit 1; }
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
-      # Released as openp41ge (the spike's own name and id stay for development copies, so they
-      # keep their own data). Tauri signs with APPLE_SIGNING_IDENTITY and notarises with APPLE_ID,
+      # Released as openp41ge, net.tw050x.openp41ge (the user's choice, 2026-12-13: tw050x.net is
+      # theirs; it was com.tw050x.openp41ge until 0.32.0). The spike's own name and id stay for
+      # development copies, so they keep their own data. Tauri signs with APPLE_SIGNING_IDENTITY and notarises with APPLE_ID,
       # APPLE_PASSWORD and APPLE_TEAM_ID.
       - name: Build the app
         env:
@@ -122,7 +123,7 @@ jobs:
         run: |
           # (Unsigned, the notarising settings go: Tauri would try to notarise with them, empty.)
           if [ "$SIGNED" != true ]; then unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
-          config=$(printf '{"productName":"openp41ge","mainBinaryName":"openp41ge","identifier":"com.tw050x.openp41ge","version":"%s"}' "$VERSION")
+          config=$(printf '{"productName":"openp41ge","mainBinaryName":"openp41ge","identifier":"net.tw050x.openp41ge","version":"%s"}' "$VERSION")
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             npx --yes @tauri-apps/cli@^2 build --target "$target" --bundles app --config "$config"
           done
