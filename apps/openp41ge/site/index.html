@@ -4,25 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>openp41ge</title>
-  <meta name="description" content="openp41ge is a browser for your AI’s intellectual and creative potential: apps made for working with an AI, open as tabs, with your own Claude or ChatGPT working in them while you decide.">
+  <meta name="description" content="openp41ge is a free, open-source web browser for the Mac. Each tab is a space of cards: websites and PDFs side by side, in columns you arrange.">
   <!-- What other apps show for a link to this page (LinkedIn, Slack, Messages…): share.png is made by scripts/share-image.mjs. -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="openp41ge">
-  <meta property="og:title" content="openp41ge: a browser for your AI’s intellectual and creative potential">
-  <meta property="og:description" content="openp41ge is a browser for your AI’s intellectual and creative potential: apps made for working with an AI, open as tabs, with your own Claude or ChatGPT working in them while you decide.">
+  <meta property="og:title" content="openp41ge: a web browser for the Mac">
+  <meta property="og:description" content="openp41ge is a free, open-source web browser for the Mac. Each tab is a space of cards: websites and PDFs side by side, in columns you arrange.">
   <meta property="og:url" content="https://openp41ge.dev/">
-  <meta property="og:image" content="https://openp41ge.dev/share.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="openp41ge beside the words “One chat with your own AI, across your apps”: two chats side by side, Claude planning a checkout and ChatGPT reviewing a CV.">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824"%3E%3Crect x="100" y="100" width="824" height="824" rx="185" fill="%232b2d42"/%3E%3Cpath fill="%23fffaf0" d="M444.2 682.8V613.5H276.3V541.3L394.4 341.2H506.6V557.9H563.2V613.5H506.6V682.8ZM335.8 557.9H444.2V381.2H435.4L335.8 550.1Z M685.2 682.8V387.1H676.5L630.6 495.4H565.2L635 341.2H747.7V682.8Z"/%3E%3C/svg%3E">
   <link rel="stylesheet" href="site.css">
   <style>
-    /* This page's own: the still of the chat window under the hero, and the points beside it. */
-    .still { margin: 8px auto 0; max-width: 1000px; padding: 0 16px; }
-    .still img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--window-border); box-shadow: var(--shadow); }
-    .still figcaption { margin: 14px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
     /* Four points: two by two, not three and one left over. */
     #what .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
     /* GitHub as its mark, not a word. */
@@ -37,7 +29,7 @@
         openp41ge
       </a>
       <nav aria-label="Sections">
-        <a href="#what">What it is</a>
+        <a href="#what">Features</a>
         <a class="keep" href="#install">Install</a>
         <a class="keep github" href="https://github.com/openp41ge/apps" aria-label="openp41ge on GitHub" title="GitHub"><svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
       </nav>
@@ -47,48 +39,40 @@
   <main>
     <div class="hero">
       <div class="wrap">
-        <p class="eyebrow"><span class="beta">Beta</span>Works with Claude and ChatGPT</p>
+        <p class="eyebrow"><span class="beta">Alpha</span>A web browser for macOS</p>
         <h1>A <span class="blue">browser</span> for your AI’s intellectual and <span class="brown">creative</span> potential.</h1>
-        <p class="lede">A web browser opens sites in tabs. openp41ge opens apps made for working with an AI: documents, system designs, plans, study boards. Your own Claude or ChatGPT does the work in them, and you see it happen and decide what stays.</p>
+        <p class="lede">A web browser for the way thoughts actually arrive: not one page at a time, but several at once. Lay them side by side like papers on a desk, let one take the light while the others wait at the edges, and keep the whole idea in view.</p>
         <div class="actions">
           <a class="button" href="https://github.com/openp41ge/apps/releases/latest/download/openp41ge-mac-arm64.dmg">Download for Apple silicon</a>
           <a class="button secondary" href="https://github.com/openp41ge/apps/releases/latest/download/openp41ge-mac-x64.dmg">Download for Intel Mac</a>
         </div>
-        <p class="beta-note">openp41ge is in beta, so it may change significantly from one version to the next.</p>
+        <p class="beta-note">openp41ge is in alpha: early, unfinished, and likely to change significantly from one version to the next.</p>
       </div>
     </div>
-
-    <figure class="still">
-      <picture>
-        <source srcset="shots/window-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="shots/window-light.webp" width="1280" height="820" alt="An openp41ge window with four apps open as tabs: a SmartPlan board for a website relaunch in front, its cards in Ideas, To do, Doing and Done, and beside it a SmartPrep topic on heat pumps, a SmartSpec schematic for trip booking and a CV in SmartDoc.">
-      </picture>
-      <figcaption>One window, four apps as tabs: a plan, a study topic, a system design and a CV, each worked on by your AI.</figcaption>
-    </figure>
 
     <section id="what">
       <div class="wrap">
         <div class="section-head">
-          <p class="kicker">What it is</p>
-          <h2>Tabs for what your AI can do.</h2>
-          <p>A chat shows what your AI says. openp41ge shows what it makes: each app is a place built for one kind of work, and your AI works in it with you.</p>
+          <p class="kicker">Features</p>
+          <h2>Tabs of cards, side by side.</h2>
+          <p>A tab in openp41ge isn’t one page: it’s a space where several open side by side, so what you’re comparing, reading and writing stays in view together.</p>
         </div>
         <div class="grid">
           <article class="card">
-            <h3>Apps, as a browser has sites</h3>
-            <p><a href="https://smartdoc.tw050x.net">SmartDoc</a> for documents, <a href="https://smartspec.tw050x.net">SmartSpec</a> for system design, <a href="https://smartplan.tw050x.net">SmartPlan</a> for planning, <a href="https://smartprep.tw050x.net">SmartPrep</a> for learning: each opens as tabs in openp41ge’s windows, side by side and dragged between them.</p>
+            <h3>A web browser</h3>
+            <p>Search with the engine you choose (DuckDuckGo, Google, Bing, Brave, Kagi, Ecosia and more) or type an address. Make openp41ge your default browser, and links from other apps open in it, each in a new tab.</p>
           </article>
           <article class="card">
-            <h3>Your AI does the work, you decide</h3>
-            <p>Your AI writes the drafts, designs and cards. What it proposes waits for you to accept or discard, so nothing changes without you.</p>
+            <h3>Cards, in columns you arrange</h3>
+            <p>Each tab holds cards: sites and PDFs. Put them in columns and resize them, drag a link to the top of a tab to open it beside the others, and move cards between tabs.</p>
           </article>
           <article class="card">
-            <h3>One chat, across every tab</h3>
-            <p>Ask in the chat and your AI works in whichever app the job needs, knowing what each tab shows. Start as many chats as you like, each with tabs of its own.</p>
+            <h3>Home, always first</h3>
+            <p>Home is the tab that never closes: a search and your favourite sites, each opening in a tab of its own.</p>
           </article>
           <article class="card">
-            <h3>Your own AI and account</h3>
-            <p>Claude (Claude Code) or ChatGPT (Codex), set up for you with each maker’s own installer. openp41ge never sees your sign-in.</p>
+            <h3>Signed, and up to date</h3>
+            <p>Signed and notarised by Apple, and it updates itself: a new version downloads in the background, ready when you restart.</p>
           </article>
         </div>
       </div>
@@ -98,14 +82,14 @@
       <div class="wrap">
         <div class="section-head">
           <p class="kicker">Install</p>
-          <h2>Install it, then choose your AI.</h2>
-          <p>Three steps, and nothing to type in Terminal.</p>
+          <h2>Install it in a minute.</h2>
+          <p>Two steps, and nothing to type in Terminal.</p>
         </div>
         <ol class="install-steps grid">
           <li class="card">
             <span class="install-number" aria-hidden="true">1</span>
             <h3>Download openp41ge</h3>
-            <p>Open the download and drag openp41ge into your <strong>Applications</strong> folder. Its icon in the Dock opens the chat.</p>
+            <p>Open the download and drag openp41ge into your <strong>Applications</strong> folder, then open it.</p>
             <div class="actions">
               <a class="button" href="https://github.com/openp41ge/apps/releases/latest/download/openp41ge-mac-arm64.dmg">Apple silicon</a>
               <a class="button secondary" href="https://github.com/openp41ge/apps/releases/latest/download/openp41ge-mac-x64.dmg">Intel Mac</a>
@@ -113,13 +97,8 @@
           </li>
           <li class="card">
             <span class="install-number" aria-hidden="true">2</span>
-            <h3>Set up your AI</h3>
-            <p>The first time openp41ge opens, choose Claude or ChatGPT. It installs your AI with its maker’s own installer and opens their sign-in page.</p>
-          </li>
-          <li class="card">
-            <span class="install-number" aria-hidden="true">3</span>
-            <h3>Open an app</h3>
-            <p>Choose <strong>File › Open an App</strong>, or ask your AI in the chat to open one. Each app’s site has its installer, and openp41ge keeps them all up to date together.</p>
+            <h3>Make it your browser, if you like</h3>
+            <p>In <strong>System Settings › Desktop &amp; Dock</strong>, choose openp41ge as your <strong>Default web browser</strong>, and links you open anywhere open in it.</p>
           </li>
         </ol>
       </div>
@@ -128,7 +107,7 @@
     <div class="closing">
       <div class="wrap">
         <h2>Free, and open source.</h2>
-        <p>No account, no trial, no paid plan: openp41ge is released under the MIT licence. In beta, and still changing significantly.</p>
+        <p>No account, no trial, no paid plan: openp41ge is released under the MIT licence. In alpha, and still changing significantly.</p>
         <div class="actions">
           <a class="button" href="https://github.com/openp41ge/apps/releases/latest/download/openp41ge-mac-arm64.dmg">Download for Apple silicon</a>
           <a class="button secondary" href="https://github.com/openp41ge/apps/releases/latest/download/openp41ge-mac-x64.dmg">Download for Intel Mac</a>
@@ -143,7 +122,7 @@
         <svg width="20" height="20" viewBox="100 100 824 824" aria-hidden="true"><rect x="100" y="100" width="824" height="824" rx="185" fill="#2b2d42"/><path fill="#fffaf0" d="M444.2 682.8V613.5H276.3V541.3L394.4 341.2H506.6V557.9H563.2V613.5H506.6V682.8ZM335.8 557.9H444.2V381.2H435.4L335.8 550.1Z M685.2 682.8V387.1H676.5L630.6 495.4H565.2L635 341.2H747.7V682.8Z"/></svg>
         openp41ge
       </a>
-      <span>A browser for your AI’s intellectual and creative potential.</span>
+      <span>A web browser for the Mac. Free and open source.</span>
       <a class="end" href="https://github.com/openp41ge/apps">Source on GitHub</a>
     </div>
   </footer>

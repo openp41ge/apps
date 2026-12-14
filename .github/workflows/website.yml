@@ -1,0 +1,35 @@
+name: Website
+
+# Publishes openp41ge's website (apps/openp41ge/site, openp41ge.dev) to GitHub Pages whenever it
+# changes on master, or by hand. A plain page, with nothing to build. Pages takes its source from
+# GitHub Actions (Settings → Pages), its custom domain set there.
+on:
+  push:
+    branches: [master]
+    paths: [apps/openp41ge/site/**, .github/workflows/website.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/openp41ge/site
+      - id: deployment
+        uses: actions/deploy-pages@v4
