@@ -47,6 +47,9 @@
   .tab.active .close:hover { background: var(--button-active); }
   .new-tab { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
   .new-tab:hover { background: var(--button-hover); color: var(--text); }
+  /* A new version installed: Restart to Update, at the tab bar's right end. */
+  .update { flex: none; height: 26px; padding: 0 12px; border-radius: 13px; display: grid; place-items: center; background: var(--accent); color: #fff; font-weight: 500; white-space: nowrap; }
+  .update:hover { filter: brightness(1.08); }
   /* A card dragged over a tab (it goes into it) or a new tab's place (+, or the bar's empty part). */
   .tab.drop, .new-tab.drop { background: color-mix(in srgb, var(--accent) 18%, var(--button-hover)); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }
   /* The focus zone's whole bars, in the middle of its edges: this page's, under every card, so a
@@ -752,6 +755,14 @@ function drawTabs() {
     render();
   });
   row.append(plus, fill);
+  // A new version in place of this one (the updater's): restarting opens it.
+  if (updateReady) {
+    const update = el('div', 'update');
+    update.textContent = 'Restart to Update';
+    update.title = `openp41ge ${updateReady} is installed. Restarting opens it (your tabs and cards close).`;
+    update.addEventListener('click', () => invoke('update_restart'));
+    row.append(update);
+  }
   // The pill along the top of the tab showing (as a focused card's line is along its top), its
   // ends 10px in from the tab's.
   const active = row.querySelector('.tab.active');
@@ -783,6 +794,9 @@ function closeActive() {
   }
   render();
 }
+
+let updateReady = null; // the version installed, waiting for a restart
+listen('update-ready', ({ payload }) => { updateReady = payload.version; render(); });
 
 function closeTab(t) {
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }

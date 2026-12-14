@@ -1,9 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "openp41ge",
-  "version": "0.34.0",
+  "version": "0.35.0-dev.1",
   "identifier": "net.tw050x.openp41ge",
-  "build": { "frontendDist": "ui" },
+  "build": {
+    "frontendDist": "ui"
+  },
   "app": {
     "macOSPrivateApi": true,
     "withGlobalTauri": true,
@@ -18,11 +20,34 @@
         "minHeight": 400,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 14, "y": 22 },
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 22
+        },
         "dragDropEnabled": false
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
-  "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.icns", "icons/icon.png"] }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYwNjRFNzA0Qzk2QUMyNzAKUldSd3dtckpCT2RrWUx4L1BkQk9jd2E0Vkh6bllMNkU1blYwR0U4Nkw2aTdrK1dJcWdSY0lCQ1kK",
+      "endpoints": [
+        "https://github.com/openp41ge/apps/releases/download/updates/stable.json"
+      ]
+    }
+  }
 }

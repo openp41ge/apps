@@ -975,15 +975,195 @@ fn ask_quit(app: tauri::AppHandle) {
   });
 }
 
+/// A message in a box of its own, with OK.
+fn tell(app: &tauri::AppHandle, title: String, text: String) {
+  let _ = app.run_on_main_thread(move || {
+    use objc2_app_kit::NSAlert;
+    use objc2_foundation::{MainThreadMarker, NSString};
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(&title));
+    alert.setInformativeText(&NSString::from_str(&text));
+    alert.runModal();
+  });
+}
+
+// --- Updates -------------------------------------------------------------------------------
+// Tauri's updater, against the repository's GitHub releases, on one of three tracks (the user's
+// choice, 2026-12-14): Stable, Beta (versions 0.35.0-beta.1…) and Dev (0.35.0-dev.1…). Each track's
+// manifest (stable.json, beta.json, dev.json, written by the Release workflow onto the release
+// tagged `updates`) names its newest version and each Mac's signed archive of the app; a Dev
+// release reaches only Dev, a Beta one Beta and Dev, a Stable one all three, whichever's newest. An
+// installed copy looks at launch and every 4 hours (and from Check for Updates…), downloads a newer
+// version and puts it in place of itself, then the window offers Restart to Update; quit instead,
+// the new version opens next time. The track is chosen in Settings (a card, not built yet:
+// `update_track`, `set_update_track`, `update_go_back`), kept in the app's config folder; until one
+// is chosen, a copy is on its own version's track (a Dev release's on Dev). Moving
+// to a track whose version is older than this one's, the user is offered it; refused, they stay
+// on this one until that track passes it, and can go back later. Only a released copy updates (a
+// development build has no app to replace).
+
+const TRACKS: [&str; 3] = ["stable", "beta", "dev"];
+
+fn track_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+  app.path().app_config_dir().ok().map(|d| d.join("update-track"))
+}
+/// The track chosen, else this copy's own (the user's choice, 2026-12-14: a copy installed from a
+/// Dev release is on Dev, and so on).
+fn update_track_of(app: &tauri::AppHandle) -> String {
+  let own = match app.package_info().version.pre.as_str().split('.').next() {
+    Some("dev") => "dev",
+    Some("beta") => "beta",
+    _ => "stable",
+  };
+  track_file(app).and_then(|f| fs::read_to_string(f).ok()).map(|t| t.trim().to_string()).filter(|t| TRACKS.contains(&t.as_str())).unwrap_or_else(|| own.into())
+}
+
+/// How versions compare across tracks: by their number, then Dev before Beta before Stable for the
+/// same number, then by the release's own number (0.35.0-dev.3 < 0.35.0-beta.1 < 0.35.0). (Semver
+/// alone puts "dev" after "beta".)
+fn rank(v: &semver::Version) -> (u64, u64, u64, u8, u64) {
+  let pre = v.pre.as_str();
+  let (kind, n) = match pre.split_once('.') {
+    _ if pre.is_empty() => (3, 0),
+    Some(("beta", n)) => (2, n.parse().unwrap_or(0)),
+    Some(("dev", n)) => (1, n.parse().unwrap_or(0)),
+    _ => (0, 0),
+  };
+  (v.major, v.minor, v.patch, kind, n)
+}
+
+/// The updater for a track: its manifest, and which of its versions it takes: a newer one, or with
+/// `back`, any other (going back to an older one, as the user asked).
+fn updater_for(app: &tauri::AppHandle, track: &str, back: bool) -> Result<tauri_plugin_updater::Updater, tauri_plugin_updater::Error> {
+  use tauri_plugin_updater::UpdaterExt;
+  let url = format!("https://github.com/openp41ge/apps/releases/download/updates/{track}.json");
+  app.updater_builder()
+    .endpoints(vec![Url::parse(&url).expect("the manifest's address")])?
+    .version_comparator(move |current, update| if back { update.version != current } else { rank(&update.version) > rank(&current) })
+    .build()
+}
+
+/// The version downloaded and in place, waiting for a restart.
+static UPDATE_READY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Looks for a newer version on the track and installs it (`back`: the track's version, older or
+/// not); `asked` (Check for Updates…, Settings) says how it went. Gives the version installed.
+async fn update_once(app: &tauri::AppHandle, asked: bool, back: bool) -> Option<String> {
+  if !back {
+    if let Some(version) = UPDATE_READY.lock().unwrap().clone() {
+      let _ = app.emit_to("main", "update-ready", json!({ "version": version }));
+      return Some(version);
+    }
+  }
+  let track = update_track_of(app);
+  let found = match updater_for(app, &track, back) {
+    Ok(updater) => updater.check().await,
+    Err(e) => Err(e),
+  };
+  match found {
+    Ok(Some(update)) => {
+      let version = update.version.clone();
+      match update.download_and_install(|_, _| {}, || {}).await {
+        Ok(()) => {
+          eprintln!("update {version} ({track}) installed");
+          *UPDATE_READY.lock().unwrap() = Some(version.clone());
+          let _ = app.emit_to("main", "update-ready", json!({ "version": version }));
+          Some(version)
+        }
+        Err(e) => {
+          eprintln!("update {version} not installed: {e}");
+          if asked { tell(app, "The update couldn't be installed".into(), format!("openp41ge {version} is out, but installing it failed: {e}")); }
+          None
+        }
+      }
+    }
+    Ok(None) => {
+      if asked { tell(app, "openp41ge is up to date".into(), format!("You have the latest {track} version, {}.", app.package_info().version)); }
+      None
+    }
+    Err(e) => {
+      eprintln!("update check failed: {e}");
+      if asked { tell(app, "Couldn't check for updates".into(), e.to_string()); }
+      None
+    }
+  }
+}
+
+/// The track, this copy's version and the track's newest (for Settings).
+#[tauri::command]
+async fn update_track(app: tauri::AppHandle) -> Value {
+  let track = update_track_of(&app);
+  let newest = match updater_for(&app, &track, true) {
+    Ok(updater) => updater.check().await.ok().flatten().map(|u| u.version),
+    Err(_) => None,
+  };
+  json!({ "track": track, "version": app.package_info().version.to_string(), "newest": newest.unwrap_or_else(|| app.package_info().version.to_string()) })
+}
+
+/// Moves to a track. A newer version there is installed as any update is; an older one isn't, and
+/// is given back (`older`) for Settings to offer (`update_go_back`).
+#[tauri::command]
+async fn set_update_track(app: tauri::AppHandle, track: String) -> Result<Value, String> {
+  if !TRACKS.contains(&track.as_str()) { return Err(format!("no track {track}")); }
+  let file = track_file(&app).ok_or("no config folder")?;
+  if let Some(dir) = file.parent() { fs::create_dir_all(dir).map_err(|e| e.to_string())?; }
+  fs::write(&file, &track).map_err(|e| e.to_string())?;
+  let current = app.package_info().version.clone();
+  let there = match updater_for(&app, &track, true) {
+    Ok(updater) => updater.check().await.map_err(|e| e.to_string())?.map(|u| u.version),
+    Err(e) => return Err(e.to_string()),
+  };
+  let Some(there) = there else { return Ok(json!({ "track": track })) };
+  let older = semver::Version::parse(&there).map(|v| rank(&v) < rank(&current)).unwrap_or(false);
+  if older { return Ok(json!({ "track": track, "older": there })); }
+  if cfg!(debug_assertions) { return Ok(json!({ "track": track, "newer": there })); }
+  Ok(json!({ "track": track, "installed": update_once(&app, false, false).await }))
+}
+
+/// Goes back to the track's version, older than this one (the user agreed, or asked later).
+#[tauri::command]
+async fn update_go_back(app: tauri::AppHandle) -> Result<Option<String>, String> {
+  if cfg!(debug_assertions) { return Err("a development build doesn't update itself".into()); }
+  Ok(update_once(&app, true, true).await)
+}
+
+/// Check for Updates… (the app menu).
+fn check_for_updates(app: &tauri::AppHandle) {
+  if cfg!(debug_assertions) {
+    return tell(app, "Updates come to an installed copy".into(), "This is a development build, which doesn't update itself.".into());
+  }
+  let app = app.clone();
+  std::thread::spawn(move || { tauri::async_runtime::block_on(update_once(&app, true, false)); });
+}
+
+/// An installed copy looks for updates a little after it opens, then every 4 hours.
+fn watch_updates(app: &tauri::AppHandle) {
+  if cfg!(debug_assertions) { return; }
+  let app = app.clone();
+  std::thread::spawn(move || loop {
+    std::thread::sleep(std::time::Duration::from_secs(10));
+    tauri::async_runtime::block_on(update_once(&app, false, false));
+    std::thread::sleep(std::time::Duration::from_secs(4 * 60 * 60 - 10));
+  });
+}
+
+/// Restart to Update (the window's button): the new version, already in place, opened.
+#[tauri::command]
+fn update_restart(app: tauri::AppHandle) {
+  app.restart();
+}
+
 /// The app's menu: its own Close Card (⌘W), which the bar's page does (a card, then its tab, then
 /// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
 fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
   let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
   let quit = MenuItem::with_id(app, "quit", "Quit openp41ge", true, Some("CmdOrCtrl+Q"))?;
+  let updates = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;
   let sep = || PredefinedMenuItem::separator(app);
   let app_menu = Submenu::with_items(app, "openp41ge", true, &[
-    &PredefinedMenuItem::about(app, None, None)?, &sep()?,
+    &PredefinedMenuItem::about(app, None, None)?, &updates, &sep()?,
     &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
@@ -997,6 +1177,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   app.on_menu_event(|app, event| match event.id().as_ref() {
     "close-card" => { let _ = app.emit_to("main", "close-card", ()); }
     "quit" => ask_quit(app.clone()),
+    "check-updates" => check_for_updates(app),
     _ => {}
   });
   Ok(())
@@ -1004,7 +1185,8 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
   tauri::Builder::default()
-    .invoke_handler(tauri::generate_handler![ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at])
+    .plugin(tauri_plugin_updater::Builder::new().build())
+    .invoke_handler(tauri::generate_handler![update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -1014,6 +1196,7 @@ fn main() {
       let main = app.get_webview_window("main").expect("the main window, before it holds other views");
       let _ = holder::APP.set(app.handle().clone());
       make_menu(app)?;
+      watch_updates(app.handle());
       // The focus zone's half bars, at the top and bottom of each of its edges, over the cards (its
       // whole bars, in the middle, are the bar's page's, under them).
       // And whole bars of their own (`middle`), only while the sides are closed: the edge is then
@@ -1140,4 +1323,16 @@ fn main() {
     })
     .run(tauri::generate_context!())
     .expect("openp41ge failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+  use super::rank;
+  fn v(s: &str) -> semver::Version { semver::Version::parse(s).unwrap() }
+  #[test]
+  fn tracks_rank_dev_then_beta_then_stable() {
+    let order = ["0.34.0", "0.35.0-dev.1", "0.35.0-dev.3", "0.35.0-beta.1", "0.35.0-beta.2", "0.35.0", "0.35.1-dev.1", "0.36.0"];
+    for pair in order.windows(2) { assert!(rank(&v(pair[0])) < rank(&v(pair[1])), "{} < {}", pair[0], pair[1]); }
+    assert!(rank(&v("0.35.0-dev.10")) > rank(&v("0.35.0-dev.9")));
+  }
 }

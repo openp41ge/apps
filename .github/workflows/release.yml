@@ -6,9 +6,21 @@ name: Release
 # "publish" ticked it's a dry run: it builds and reports, but creates no tag or release. Publishing
 # refuses to run unless the app is signed and notarised.
 #
-# The version is tauri.conf.json's, released as the tag v<version>, the repository's latest
-# release, holding for Apple silicon and Intel a zip (openp41ge-<version>-mac-<arch>.zip) and a disk
-# image (openp41ge-mac-<arch>.dmg), and SHA256SUMS.txt. No update file yet: the app has no updater.
+# The version is tauri.conf.json's, released as the tag v<version>, holding for Apple silicon and
+# Intel a zip (openp41ge-<version>-mac-<arch>.zip), a disk image (openp41ge-mac-<arch>.dmg) and the
+# updater's signed archive (openp41ge-<version>-mac-<arch>.app.tar.gz and its .sig), and
+# SHA256SUMS.txt.
+#
+# Tracks (the user's choice, 2026-12-14; Dev unless another is chosen): a release is on Stable (version 0.35.0, the repository's
+# latest release, which the website's downloads link to), Beta (0.35.0-beta.1) or Dev (0.35.0-dev.1),
+# both pre-releases. The app's updater reads its track's manifest, stable.json, beta.json or dev.json,
+# on the release tagged `updates` (made by the first release that needs it): a Stable release is
+# written to all three, a Beta one to beta.json and dev.json, a Dev one to dev.json, each only if
+# it's newer there than what the manifest names (by the app's ranking: 0.35.0-dev.3 < 0.35.0-beta.1
+# < 0.35.0).
+#
+# The updates are signed with the key scripts/make-update-key.sh makes (its public half in
+# tauri.conf.json): the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 #
 # Secrets (scripts/set-release-secrets.sh sets them): CSC_LINK (the Developer ID Application
 # certificate as a base64 .p12) and CSC_KEY_PASSWORD; APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and
@@ -20,6 +32,11 @@ on:
         description: Publish the release (unticked is a dry run)
         type: boolean
         default: false
+      track:
+        description: "The track: stable (version 0.35.0), beta (0.35.0-beta.1) or dev (0.35.0-dev.1)"
+        type: choice
+        options: [stable, beta, dev]
+        default: dev
 
 permissions:
   contents: read
@@ -40,8 +57,14 @@ jobs:
         id: version
         env:
           PUBLISH: ${{ inputs.publish }}
+          TRACK: ${{ inputs.track }}
         run: |
           version=$(jq -r .version apps/openp41ge/tauri.conf.json)
+          case "$TRACK:$version" in
+            stable:*-*) echo "::error::A Stable release's version has no suffix ($version): set one such as 0.35.0, or release it on its track."; exit 1 ;;
+            beta:*-beta.[0-9]*|dev:*-dev.[0-9]*|stable:*) ;;
+            *) echo "::error::A $TRACK release's version ends -$TRACK.<n> (0.35.0-$TRACK.1), not $version."; exit 1 ;;
+          esac
           tag="v$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -50,7 +73,7 @@ jobs:
             echo "::error::Tag $tag already exists: set a new version in apps/openp41ge/tauri.conf.json."
             [ "$PUBLISH" = true ] && exit 1
           fi
-          echo "Releasing openp41ge $version as $tag"
+          echo "Releasing openp41ge $version as $tag, on $TRACK"
 
   build:
     name: Build openp41ge (macOS)
@@ -110,6 +133,23 @@ jobs:
           [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in CSC_LINK"; exit 1; }
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
+      - name: Check the update key
+        id: updates
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::Publishing needs the update key: run scripts/make-update-key.sh."
+              exit 1
+            fi
+            echo "::warning::The update key isn't set, so this dry run makes no update archives."
+          fi
+
       # Its bundle id, net.tw050x.openp41ge, is in tauri.conf.json (the user's choice, 2026-12-13:
       # tw050x.net is theirs; it was com.tw050x.openp41ge until 0.32.0). Tauri signs with
       # APPLE_SIGNING_IDENTITY and notarises with APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID.
@@ -119,11 +159,17 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATES: ${{ steps.updates.outputs.signed }}
         run: |
           # (Unsigned, the notarising settings go: Tauri would try to notarise with them, empty.)
           if [ "$SIGNED" != true ]; then unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; fi
+          # (No update key, no update archives: Tauri won't make them unsigned.)
+          extra=()
+          if [ "$UPDATES" != true ]; then extra=(--config '{"bundle":{"createUpdaterArtifacts":false}}'); fi
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            npx --yes @tauri-apps/cli@^2 build --target "$target" --bundles app
+            npx --yes @tauri-apps/cli@^2 build --target "$target" --bundles app "${extra[@]}"
           done
 
       - name: Check, zip and make the disk images
@@ -141,6 +187,12 @@ jobs:
               xcrun stapler validate "$app"
             fi
             ditto -c -k --keepParent "$app" "dist/openp41ge-$VERSION-mac-$arch.zip"
+            # The updater's archive of the app (made from it as notarised) and its signature.
+            update="target/$target/release/bundle/macos/openp41ge.app.tar.gz"
+            if [ -f "$update" ]; then
+              cp "$update" "dist/openp41ge-$VERSION-mac-$arch.app.tar.gz"
+              cp "$update.sig" "dist/openp41ge-$VERSION-mac-$arch.app.tar.gz.sig"
+            fi
             stage=$(mktemp -d)
             ditto "$app" "$stage/openp41ge.app"
             ln -s /Applications "$stage/Applications"
@@ -154,6 +206,8 @@ jobs:
           path: |
             apps/openp41ge/dist/openp41ge-*-mac-*.zip
             apps/openp41ge/dist/openp41ge-mac-*.dmg
+            apps/openp41ge/dist/openp41ge-*-mac-*.app.tar.gz
+            apps/openp41ge/dist/openp41ge-*-mac-*.app.tar.gz.sig
           if-no-files-found: error
 
 
@@ -180,12 +234,13 @@ jobs:
       - name: Report
         env:
           PUBLISH: ${{ inputs.publish }}
+          TRACK: ${{ inputs.track }}
         run: |
           {
             if [ "$PUBLISH" = true ]; then echo "## Releasing openp41ge $VERSION"; else echo "## Dry run: nothing was released"; fi
             echo
             echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- As the tag **$TAG**, the repository's latest release."
+            if [ "$TRACK" = stable ]; then echo "- As the tag **$TAG**, the repository's latest release, on Stable."; else echo "- As the tag **$TAG**, a pre-release, on $TRACK."; fi
             echo "- Files:"
             for f in artifacts/*; do echo "  - $(basename "$f")"; done
           } >> "$GITHUB_STEP_SUMMARY"
@@ -196,6 +251,49 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ needs.version.outputs.previous }}
+          TRACK: ${{ inputs.track }}
         run: |
-          gh release create "$TAG" artifacts/* --target "$GITHUB_SHA" --title "openp41ge $VERSION" --latest \
+          if [ "$TRACK" = stable ]; then kind=(--latest); else kind=(--prerelease --latest=false); fi
+          gh release create "$TAG" artifacts/* --target "$GITHUB_SHA" --title "openp41ge $VERSION" "${kind[@]}" \
             --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+
+      # The tracks' manifests, for the app's updater: this release's, on its track and the earlier
+      # ones it reaches, where it's newer than what each names.
+      - name: Update the tracks' manifests
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRACK: ${{ inputs.track }}
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg base "$base" \
+            --arg notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
+            --rawfile arm "artifacts/openp41ge-$VERSION-mac-arm64.app.tar.gz.sig" \
+            --rawfile x64 "artifacts/openp41ge-$VERSION-mac-x64.app.tar.gz.sig" \
+            '{ version: $v, notes: $notes, pub_date: $date, platforms: {
+                "darwin-aarch64": { url: "\($base)/openp41ge-\($v)-mac-arm64.app.tar.gz", signature: $arm },
+                "darwin-x86_64": { url: "\($base)/openp41ge-\($v)-mac-x64.app.tar.gz", signature: $x64 } } }' > manifest.json
+          cat manifest.json
+          gh release view updates >/dev/null 2>&1 || gh release create updates --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Update manifests" --notes "The app's updater reads its track's manifest here (stable.json, beta.json, dev.json), written by the Release workflow. Not a release to download."
+          case "$TRACK" in stable) tracks="stable beta dev" ;; beta) tracks="beta dev" ;; dev) tracks="dev" ;; esac
+          for t in $tracks; do
+            rm -f "old-$t.json"
+            gh release download updates -p "$t.json" -O "old-$t.json" 2>/dev/null || true
+            if [ -s "old-$t.json" ]; then
+              newer=$(python3 - "$(jq -r .version "old-$t.json")" "$VERSION" <<'PY'
+          import re, sys
+          def rank(v):
+              m = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-(beta|dev)\.(\d+))?', v)
+              if not m: return (0, 0, 0, 0, 0)
+              kind = {None: 3, 'beta': 2, 'dev': 1}[m.group(4)]
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3)), kind, int(m.group(5) or 0))
+          print('yes' if rank(sys.argv[2]) > rank(sys.argv[1]) else 'no')
+          PY
+              )
+              [ "$newer" = yes ] || { echo "$t.json stays on $(jq -r .version "old-$t.json")"; continue; }
+            fi
+            cp manifest.json "$t.json"
+            gh release upload updates "$t.json" --clobber
+            echo "$t.json now names $VERSION"
+          done
