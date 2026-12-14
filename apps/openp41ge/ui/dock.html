@@ -21,6 +21,10 @@
     transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s; }
   .card.near { --dy: -12px; transition: transform 0.18s ease-out, opacity 0.2s; }
   .card.pressed { --dy: -16px; }
+  /* The pointer over the dock: all three rise a little, the one it's near further (the user's
+     choice, 2026-12-14). */
+  body.warm .card:not(.near):not(.pressed) { --dy: 4px; transition: transform 0.22s ease-out, opacity 0.2s; }
+  body.open.warm .card:not(.near):not(.pressed) { --dy: -110px; }
   /* In an empty tab, all three show whole, standing 20pt off the window's bottom (the user's
      choice, 2026-12-14), the dock's window taller to hold them; one pulled, the others slide back
      down to peeking as the tab has a card. (Anchored to the window's bottom, so its height
@@ -39,7 +43,9 @@
   .card.below { --dy: 110px; transition: none; }
   .head { height: 13px; /* a card's head at this scale (39pt over 450 × 360) */ display: flex; align-items: center; gap: 4px; padding: 0 6px; background: var(--head); border-bottom: 1px solid var(--border); font-size: 7.5px; color: var(--text); }
   .head svg { width: 8px; height: 8px; stroke: currentColor; fill: none; stroke-width: 2.2; }
-  .head .x { margin-left: auto; color: var(--muted); }
+  /* Where a card's close button is, a dot standing in for it (the user's choice, 2026-12-14: a
+     likeness, not a button). */
+  .head .x { margin-left: auto; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); opacity: 0.45; }
   .body { padding: 9px 14px 0; }
   .pill { height: 11px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); display: flex; align-items: center; gap: 3px; padding: 0 4px; }
   .pill i { width: 5px; height: 5px; border-radius: 1.5px; background: #de5833; }
@@ -65,7 +71,7 @@
 </head>
 <body>
 <div class="card" id="web" data-type="web">
-  <div class="head"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>New web card<span class="x">✕</span></div>
+  <div class="head"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>New web card<span class="x"></span></div>
   <div class="body">
     <div class="pill"><i></i><b></b></div>
     <div class="label"></div>
@@ -76,7 +82,7 @@
   </div>
 </div>
 <div class="card" id="app" data-type="app">
-  <div class="head"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>New app card<span class="x">✕</span></div>
+  <div class="head"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>New app card<span class="x"></span></div>
   <div class="body">
     <div class="tiles">
       <div class="tile"><img src="icons/smartdoc.svg" alt=""><b style="width:22px"></b></div><div class="tile"><img src="icons/smartplan.svg" alt=""><b style="width:24px"></b></div>
@@ -87,7 +93,7 @@
   </div>
 </div>
 <div class="card" id="thread" data-type="thread">
-  <div class="head"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>New thread card<span class="x">✕</span></div>
+  <div class="head"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>New thread card<span class="x"></span></div>
   <div class="body">
     <div class="ask"><b></b><i></i></div>
     <div class="label"></div>
@@ -113,6 +119,7 @@ listen('dock-open', ({ payload }) => document.body.classList.toggle('open', payl
 listen('dock-pointer', ({ payload }) => {
   if (pressed) return;
   const near = payload.out ? null : nearOne(payload);
+  document.body.classList.toggle('warm', !payload.out);
   for (const card of cards) card.classList.toggle('near', card === near);
 });
 // Pressed, nothing happens yet (the user's choice, 2026-12-14: a press alone isn't choosing).

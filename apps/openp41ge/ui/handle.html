@@ -31,15 +31,37 @@
   .bar { border-radius: 2px; }
   body.top .bar { margin-top: 4px; }
   body.bottom .bar { margin-bottom: 4px; }
+  /* On the window's edge at its bottom (the sides closed), it follows the window's rounded corner
+     round, the same length (the user's choice, 2026-12-14: straight, it stuck out past the corner). */
+  .round { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: none; }
+  .round path { fill: none; stroke: var(--bar); stroke-width: 4; stroke-linecap: round; transition: stroke 0.15s; }
+  body.lit .round path { stroke: var(--accent); }
+  body.closed.bottom.curved .bar { display: none; }
+  body.closed.bottom.curved .round { display: block; }
+  body.left .round { scale: -1 1; }
 </style>
 </head>
-<body><div class="bar"></div>
+<body><div class="bar"></div><svg class="round"><path/></svg>
 <script>
 const { emitTo, listen } = window.__TAURI__.event;
 listen('zone-state', ({ payload }) => {
   document.body.classList.toggle('lit', payload.hover || payload.active);
   document.body.classList.toggle('closed', !payload.open);
+  curve(payload.radius);
 });
+// The curved bar, drawn for the right edge (the left's is its mirror): down the edge's line, half a
+// point in, then round the corner on it, 22pt in all, as the straight bar is.
+const LENGTH = 22, ROUND = 12;
+function curve(radius) {
+  const ok = radius >= 8;
+  document.body.classList.toggle('curved', ok);
+  if (!ok) return;
+  const w = innerWidth, h = innerHeight, x = w / 2 - 0.5, r = radius - 0.5;
+  const cy = h - r, cx = x - r, a = ROUND / r;
+  const top = cy - (LENGTH - ROUND);
+  const ex = cx + r * Math.cos(a), ey = cy + r * Math.sin(a);
+  document.querySelector('.round path').setAttribute('d', `M${x} ${top} V${cy} A${r} ${r} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`);
+}
 emitTo('main', 'handle-ready', {});
 // Its moves are sent to the main window as how far the pointer has gone since it was pressed (the
 // main window works out the zone): where it is on the screen isn't known reliably in a web view.

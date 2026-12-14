@@ -998,6 +998,18 @@ fn view_focus(app: tauri::AppHandle, label: String) {
   if let Some(view) = app.get_webview(&label) { let _ = view.set_focus(); }
 }
 
+/// A card's page's zoom (the card's menu): WebKit's page zoom, apart from the card's scale.
+#[tauri::command]
+fn view_zoom(app: tauri::AppHandle, label: String, zoom: f64) {
+  let zoom = zoom.clamp(0.25, 5.0);
+  if let Some(view) = app.get_webview(&label) { let _ = view.with_webview(move |page| holder::page_zoom(page.inner(), zoom)); }
+}
+/// Gives a window of the app's the keys (the card's menu, once it's shown).
+#[tauri::command]
+fn window_focus(app: tauri::AppHandle, label: String) {
+  if let Some(window) = app.get_webview_window(&label) { let _ = window.set_focus(); }
+}
+
 /// A card's head's web view, made with view_open, known by its label for its card to take in.
 #[tauri::command]
 fn head_attach(app: tauri::AppHandle, label: String) {
@@ -1070,6 +1082,87 @@ fn view_go(app: tauri::AppHandle, label: String, url: String) -> Result<(), Stri
   view.navigate(Url::parse(&url).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
   let _ = view.set_focus();
   Ok(())
+}
+
+/// Where the tabs and their pages' snapshots are kept on this Mac (a development build's apart, so
+/// it never touches the installed copy's).
+fn store_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+  let dir = app.path().app_data_dir().ok()?;
+  Some(if cfg!(debug_assertions) { dir.join("Development") } else { dir })
+}
+/// A card's key, as a file's name: letters, digits and dashes only.
+fn plain_key(key: &str) -> bool { !key.is_empty() && key.len() <= 64 && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') }
+
+/// The tabs, kept as the bar's page gives them (the user's choice, 2026-12-14: as Chrome keeps
+/// them, but put on Home after a restart for the user to reopen, not reopened). Written whole and
+/// swapped in, so a quit mid-write never leaves half a file.
+#[tauri::command]
+fn session_save(app: tauri::AppHandle, text: String) -> Result<(), String> {
+  let dir = store_dir(&app).ok_or("no data folder")?;
+  fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+  let part = dir.join("session.json.part");
+  fs::write(&part, text).map_err(|e| e.to_string())?;
+  fs::rename(&part, dir.join("session.json")).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn session_load(app: tauri::AppHandle) -> Option<String> {
+  fs::read_to_string(store_dir(&app)?.join("session.json")).ok()
+}
+
+/// A picture of a card's page as it shows (WKWebView's own snapshot, 360pt wide, as JPEG), kept as
+/// snapshots/<key>.jpg for Home's overview of the tabs; `snapshot-taken` says it's there.
+#[tauri::command]
+fn snapshot_take(app: tauri::AppHandle, label: String, key: String) -> Result<(), String> {
+  if !plain_key(&key) { return Err("bad key".into()); }
+  let view = app.get_webview(&label).ok_or("no view")?;
+  let dir = store_dir(&app).ok_or("no data folder")?.join("snapshots");
+  fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+  let file = dir.join(format!("{key}.jpg"));
+  view.with_webview(move |web| {
+    #[cfg(target_os = "macos")]
+    unsafe {
+      use objc2::{msg_send, rc::Retained, runtime::{AnyClass, AnyObject}};
+      use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+      use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString};
+      let web = web.inner() as *mut AnyObject;
+      let Some(class) = AnyClass::get(c"WKSnapshotConfiguration") else { return };
+      let config: Retained<AnyObject> = msg_send![class, new];
+      let width = NSNumber::new_f64(360.0);
+      let _: () = msg_send![&*config, setSnapshotWidth: &*width];
+      let done = block2::RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+        let Some(image) = image.as_ref() else { return };
+        let Some(tiff) = image.TIFFRepresentation() else { return };
+        let Some(rep) = NSBitmapImageRep::imageRepWithData(&tiff) else { return };
+        let quality = NSNumber::new_f64(0.7);
+        let props = NSDictionary::<NSString, AnyObject>::from_slices(&[&*NSString::from_str("NSImageCompressionFactor")], &[&*quality as &AnyObject]);
+        let Some(jpeg) = rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) else { return };
+        if fs::write(&file, jpeg.to_vec()).is_ok() {
+          if let Some(app) = holder::APP.get() { let _ = app.emit_to("main", "snapshot-taken", json!({ "key": key })); }
+        }
+      });
+      let _: () = msg_send![web, takeSnapshotWithConfiguration: &*config, completionHandler: &*done];
+    }
+  }).map_err(|e| e.to_string())
+}
+/// A card's snapshot, as a data: URL (null if there's none).
+#[tauri::command]
+fn snapshot_read(app: tauri::AppHandle, key: String) -> Option<String> {
+  use base64::Engine;
+  if !plain_key(&key) { return None; }
+  let bytes = fs::read(store_dir(&app)?.join("snapshots").join(format!("{key}.jpg"))).ok()?;
+  Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+/// Snapshots gone with their cards (a tab or card closed by the user); with `keep`, every one but those.
+#[tauri::command]
+fn snapshots_drop(app: tauri::AppHandle, keys: Option<Vec<String>>, keep: Option<Vec<String>>) {
+  let Some(dir) = store_dir(&app).map(|d| d.join("snapshots")) else { return };
+  if let Some(keys) = keys { for key in keys.iter().filter(|k| plain_key(k)) { let _ = fs::remove_file(dir.join(format!("{key}.jpg"))); } }
+  if let (Some(keep), Ok(list)) = (keep, fs::read_dir(&dir)) {
+    for entry in list.flatten() {
+      let name = entry.file_name().to_string_lossy().into_owned();
+      if !keep.iter().any(|k| name == format!("{k}.jpg")) { let _ = fs::remove_file(entry.path()); }
+    }
+  }
 }
 
 /// Asks before quitting (⌘Q, or ⌘W with nothing left to close), and quits if the user says so.
@@ -1337,7 +1430,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at])
+    .invoke_handler(tauri::generate_handler![links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -1394,6 +1487,22 @@ fn main() {
         .inner_size(200.0, 64.0)
         .build()?;
       let dock = app.get_webview_window("dock").expect("the dock just made");
+      // A card's menu (menu.html, the user's choice, 2026-12-14: as Chrome's ⋯ menu, a page of
+      // our own, so it can hold controls of any kind): a window of its own over the cards, shown
+      // under a card's ⋯ button, taking the keys while it's open (it closes as it loses them).
+      tauri::WebviewWindowBuilder::new(app, "menu", WebviewUrl::App("menu.html".into()))
+        .parent(&main)?
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .accept_first_mouse(true)
+        .visible(false)
+        .inner_size(260.0, 160.0)
+        .build()?;
+      if let Some(menu) = app.get_webview_window("menu") { transient(&menu); }
       if let Ok(ns_window) = dock.ns_window() { hover::watch_dock(app.handle(), ns_window); }
       // Where a card dragged to the board's top would go, drawn over the pages, which cover this page.
       // Not attached to the main window, as the bars are: Mission Control frames a window with the

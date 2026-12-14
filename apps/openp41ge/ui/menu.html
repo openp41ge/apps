@@ -1,0 +1,82 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card menu</title>
+<style>
+  /* A card's menu (the user's choice, 2026-12-14: as Chrome's ⋯ menu, a page of our own, so it can
+   * hold controls of any kind): shown under the card's ⋯ button, in a window of its own over the
+   * cards (the window clear, the menu inside it with room for its shadow). Closes as it loses the
+   * keys (a click anywhere else), on Escape, or on its ⋯ again. */
+  :root { color-scheme: light dark; --bg: light-dark(#fff, #2a2a2e); --border: light-dark(#d9d9df, #3d3d43); --text: light-dark(#1d1d1f, #f2f2f4);
+    --muted: light-dark(#6e6e73, #a1a1a8); --hover: light-dark(#f0f0f3, #36363b); --press: light-dark(#e4e4e9, #414147); --accent: light-dark(#2f6fde, #4a86ee); }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px -apple-system, system-ui, sans-serif; color: var(--text);
+    user-select: none; -webkit-user-select: none; cursor: default; }
+  .menu { position: absolute; top: 6px; left: 12px; right: 12px; box-sizing: border-box; padding: 5px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.12); opacity: 0; transform: translateY(-4px); transition: opacity 0.12s, transform 0.12s; }
+  body.shown .menu { opacity: 1; transform: none; }
+  .row { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border-radius: 6px; }
+  .row.item:hover { background: var(--hover); }
+  .row.item:active { background: var(--press); }
+  .row svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+  .row .label { flex: 1; white-space: nowrap; }
+  .sep { height: 1px; margin: 4px 6px; background: var(--border); }
+  /* A toggle, as macOS's small switch. */
+  .switch { flex: none; width: 26px; height: 16px; border-radius: 8px; background: var(--press); position: relative; transition: background-color 0.15s; }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: left 0.15s; }
+  .on .switch { background: var(--accent); }
+  .on .switch::after { left: 12px; }
+  .on svg { color: var(--accent); }
+  /* Zoom: −, the zoom (back to 100% when clicked), + in one group, as Chrome's. */
+  .zoom { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .zoom button { all: unset; height: 24px; display: grid; place-items: center; color: var(--text); }
+  .zoom button:hover { background: var(--hover); }
+  .zoom button:active { background: var(--press); }
+  .zoom .step { width: 28px; font-size: 15px; }
+  .zoom .level { min-width: 46px; padding: 0 2px; font-size: 12px; font-variant-numeric: tabular-nums; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .zoom button[disabled] { opacity: 0.35; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="menu" id="menu">
+  <div class="row item" id="pin"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span class="label">Keep in front</span><span class="switch"></span></div>
+  <div class="sep"></div>
+  <div class="row"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg><span class="label">Zoom</span>
+    <div class="zoom"><button class="step" id="out" title="Zoom out">−</button><button class="level" id="level" title="Back to 100%">100%</button><button class="step" id="in" title="Zoom in">+</button></div></div>
+</div>
+<script>
+const { emitTo, listen } = window.__TAURI__.event;
+let state = null; // { card, pinned, zoom, least, most }
+const act = (action) => state && emitTo('main', 'menu-act', { card: state.card, action });
+const close = () => { document.body.classList.remove('shown'); emitTo('main', 'menu-close', {}); };
+// The window's height follows the menu's (asked of the bar, which places it).
+const tellSize = () => emitTo('main', 'menu-size', { h: Math.ceil(document.getElementById('menu').getBoundingClientRect().bottom + 18) });
+listen('menu-state', ({ payload }) => {
+  const opening = !state || payload.card !== state.card || payload.opening;
+  state = payload;
+  document.getElementById('pin').classList.toggle('on', !!state.pinned);
+  document.getElementById('level').textContent = `${Math.round(state.zoom * 100)}%`;
+  document.getElementById('out').disabled = state.zoom <= state.least + 1e-6;
+  document.getElementById('in').disabled = state.zoom >= state.most - 1e-6;
+  if (opening) { document.body.classList.remove('shown'); requestAnimationFrame(() => document.body.classList.add('shown')); }
+  tellSize();
+});
+document.getElementById('pin').addEventListener('click', () => act('pin'));
+document.getElementById('out').addEventListener('click', () => act('zoom-out'));
+document.getElementById('in').addEventListener('click', () => act('zoom-in'));
+document.getElementById('level').addEventListener('click', () => act('zoom-reset'));
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') close();
+  // ⌘+ / ⌘− / ⌘0 here too, as in Chrome's menu.
+  if (event.metaKey && (event.key === '=' || event.key === '+')) { event.preventDefault(); act('zoom-in'); }
+  if (event.metaKey && event.key === '-') { event.preventDefault(); act('zoom-out'); }
+  if (event.metaKey && event.key === '0') { event.preventDefault(); act('zoom-reset'); }
+});
+// A click anywhere else takes the keys: closed.
+addEventListener('blur', close);
+// Outside the menu itself (its window's clear margin): closed too.
+addEventListener('pointerdown', (event) => { if (!event.target.closest('.menu')) close(); });
+emitTo('main', 'menu-ready', {});
+</script>
+</body>
+</html>

@@ -176,10 +176,13 @@ let activeTab = null;
 let focusedCard = null;
 const tab = () => tabs.find((t) => t.id === activeTab);
 
-function newTab({ home = false } = {}) {
+// A tab's and a card's lasting key (kept with the tabs on this Mac, and naming a card's snapshot),
+// apart from their ids, which are new each launch.
+const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+function newTab({ home = false, key = newKey() } = {}) {
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
-  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home };
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, key };
   tabs.push(t);
   return t;
 }
@@ -217,8 +220,8 @@ const EMPTY = {
   thread: { kind: 'thread', page: 'thread.html', title: 'New thread card' },
 };
 const emptyPage = (kind) => Object.values(EMPTY).find((e) => e.kind === kind)?.page;
-async function newCard(t, { kind = 'start', url, script = null, title = 'New web card', doc = null } = {}, box = null) {
-  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, world: null };
+async function newCard(t, { kind = 'start', url, script = null, title = 'New web card', doc = null, key = newKey() } = {}, box = null) {
+  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, world: null, key };
   t.cards.push(card);
   t.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: t.cards.length === 1 ? 'whole' : null };
   t.order.push(card.id);
@@ -237,6 +240,7 @@ async function newCard(t, { kind = 'start', url, script = null, title = 'New web
 const cardOf = (id) => tabs.flatMap((t) => t.cards).find((c) => c.id === id);
 
 function removeCard(t, card) {
+  invoke('snapshots_drop', { keys: [card.key] });
   invoke('view_close', { label: card.view });
   invoke('view_close', { label: card.head });
   if (card.doc) invoke('doc_forget', { id: card.doc });
@@ -250,19 +254,18 @@ function detachCard(t, card) {
   t.order = t.order.filter((id) => id !== card.id);
   if (t.full === card.id) t.full = null;
   t.selected.delete(card.id);
-  // Closed from a column, the columns left close up and share its room, gliding there, each
-  // keeping its share of what's left. (A card dragged out of a column leaves it empty instead,
-  // to be filled again.)
+  // Closed from a column, the columns left close up and share its room at once, each keeping its
+  // share of what's left: not gliding there (the user's choice, 2026-12-14: their pages are laid
+  // out at their new width straight away, so a site jumped while its card was still moving). (A
+  // card dragged out of a column leaves it empty instead, to be filled again.)
   if (snap) {
     const [gone, n] = slotOf(snap);
     const left = columnsOf(t).filter((c) => c.n === n);
     if (left.length) {
       const shares = colShares(t, n);
-      return glide(t, () => {
-        const kept = left.map((c) => shares[c.i]), sum = kept.reduce((a, b) => a + b, 0);
-        left.forEach((c, k) => { t.boxes[c.id].snap = `${k}/${left.length}`; });
-        t.colW = left.length > 1 && t.colW?.n === n ? { n: left.length, w: kept.map((w) => w / sum) } : null;
-      });
+      const kept = left.map((c) => shares[c.i]), sum = kept.reduce((a, b) => a + b, 0);
+      left.forEach((c, k) => { t.boxes[c.id].snap = `${k}/${left.length}`; });
+      t.colW = left.length > 1 && t.colW?.n === n ? { n: left.length, w: kept.map((w) => w / sum) } : null;
     }
   }
   render();
@@ -278,7 +281,18 @@ function fillColour() {
   edgeColour();
   return getComputedStyle(edgeProbe).backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
 }
-const toFront = (t, id) => { t.order = [...t.order.filter((o) => o !== id), id]; };
+const toFront = (t, id) => { t.order = [...t.order.filter((o) => o !== id), id]; pinsOnTop(t); };
+// Pinned cards (the user's choice, 2026-12-14: a pin beside a card's close button) are always in
+// front of the rest, whichever is focused, as a stack of their own: the one pinned last on top.
+// Unpinned and pinned again, a card goes to the top of the stack. (`pinned` is when it was pinned.)
+function pinsOnTop(t) {
+  const pinned = (id) => cardOf(id)?.pinned;
+  if (!t.order.some(pinned)) return;
+  const rest = t.order.filter((id) => !pinned(id));
+  const stack = t.order.filter(pinned).sort((a, b) => cardOf(a).pinned - cardOf(b).pinned);
+  const next = [...rest, ...stack];
+  if (next.some((id, i) => id !== t.order[i])) t.order = next;
+}
 
 // --- Focus --------------------------------------------------------------------------------
 // The window's size: its page's, except while the bar resizes the window itself (`zoomWindow`),
@@ -628,6 +642,8 @@ function between(a, f, p) {
 
 function render() {
   const t = tab();
+  if (t) pinsOnTop(t);
+  if (menuOf && !t?.cards.some((c) => c.id === menuOf)) closeMenu();
   // The active card, noted in its tab's history as it changes.
   if (t && focusedCard && t.history.at(-1) !== focusedCard && t.cards.some((c) => c.id === focusedCard)) {
     t.history = [...t.history.filter((id) => id !== focusedCard), focusedCard];
@@ -787,7 +803,144 @@ function drawHome() {
   invoke('handles_place', { places: [...BAR_WINDOWS.map((label) => ({ label, shown: false })), { label: 'dock', shown: false }] });
 }
 
+// Home's overview of the tabs (the user's choice, 2026-12-14: Home shows every tab in one place,
+// a click switching to it): each tab as its cards are laid out on its board, in fractions of it,
+// sent to Home's page when it changes (at most every 150 ms, as render runs every frame of a drag).
+const GLYPH = { start: 'web', web: 'web', pdf: 'pdf', app: 'app', thread: 'thread' };
+let overviewSent = '', overviewTimer = null, lastTab = null;
+function tabOverview(t) {
+  const { W, H } = board();
+  let frames = [];
+  try {
+    frames = t.mode === 'focus' ? focusLayout(t).frames : t.order.map((id) => {
+      const b = t.boxes[id];
+      return { card: cardOf(id), x: (b.cx - b.w / 2) * W, y: (b.cy - b.h / 2) * H, w: b.w * W, h: b.h * H };
+    });
+  } catch { frames = []; }
+  const r = (v) => Math.round(v * 1000) / 1000;
+  return {
+    id: t.id,
+    last: t.id === lastTab,
+    index: tabs.filter((o) => !o.home).indexOf(t),
+    cards: frames.filter((f) => f.card).map((f) => ({ id: f.card.id, key: keyOf(f.card), kind: f.card.kind, title: f.card.title, url: f.card.url, icon: f.card.icon ?? null,
+      glyph: ICONS[GLYPH[f.card.kind] ?? 'card'], snap: snapped.get(f.card.key) ?? null, x: r(f.x / W), y: r(f.y / H), w: r(f.w / W), h: r(f.h / H),
+      // (Its bottom corners rounded as the real card's, in shares of the board's width.)
+      round: (() => { try { return cornersOf(t, f).map((c) => r(c / W)); } catch { return [0, 0]; } })() })),
+  };
+}
+
+// --- Snapshots of the cards' pages, for Home (the user's choice, 2026-12-14: pictures of the
+// pages, not icons), kept on this Mac by their cards' keys; gone when the user closes the card or
+// its tab. Taken while a page shows: as it finishes loading, every 15 s in the tab showing, and
+// as the user leaves a tab. (A page not showing may draw nothing.)
+const snapped = new Map(); // card key → when its snapshot was last taken (Home reads it again then)
+const keyOf = (card) => card.key ??= newKey();
+const snapCard = (card) => card && invoke('snapshot_take', { label: card.view, key: keyOf(card) }).catch(() => {});
+const snapTab = (t) => { if (t && !t.home) for (const card of t.cards) snapCard(card); };
+listen('snapshot-taken', ({ payload }) => { snapped.set(payload.key, Date.now()); sendOverview(); });
+setInterval(() => { if (document.visibilityState === 'visible') snapTab(tab()); }, 15000);
+listen('view-loading', ({ payload }) => {
+  if (payload.loading) return;
+  const card = tab()?.cards.find((c) => c.view === payload.label);
+  if (card) setTimeout(() => { if (tab()?.cards.includes(card)) snapCard(card); }, 700);
+});
+
+// --- The tabs, kept on this Mac (the user's choice, 2026-12-14): as Chrome keeps them, but after
+// a restart they aren't reopened, nor offered all at once: they wait on Home, as From last time,
+// for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
+// closing, quitting, or anything else ending the app keeps them all. PDF cards aren't kept (their
+// file is held only while the app runs).
+let saved = []; // the tabs from last time, not reopened yet
+const keepable = (card) => card.kind !== 'pdf' && !(card.kind === 'web' && !card.url?.startsWith('http'));
+function recordOf(t) {
+  for (const c of t.cards) keyOf(c);
+  const at = new Map(tabOverview(t).cards.map((c) => [c.key, c]));
+  const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
+    const { pulling, ...box } = t.boxes[c.id] ?? {};
+    const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
+    return { key: c.key, kind: c.kind, url: c.url, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0] } };
+  });
+  return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
+}
+let sessionSent = '', sessionTimer = null;
+function saveSession() {
+  if (sessionTimer || !sessionLoaded) return;
+  sessionTimer = setTimeout(() => {
+    sessionTimer = null;
+    const text = JSON.stringify({ version: 1, tabs: [...tabs.filter((t) => !t.home).map(recordOf).filter(Boolean), ...saved] });
+    if (text === sessionSent) return;
+    sessionSent = text;
+    invoke('session_save', { text }).catch((e) => say(`tabs not kept: ${e}`));
+  }, 500);
+}
+let sessionLoaded = false;
+async function loadSession() {
+  try {
+    const kept = JSON.parse((await invoke('session_load')) ?? 'null');
+    saved = Array.isArray(kept?.tabs) ? kept.tabs.filter((r) => r?.key && Array.isArray(r.cards) && r.cards.length) : [];
+  } catch { saved = []; }
+  for (const r of saved) for (const c of r.cards) snapped.set(c.key, 0);
+  // Snapshots of nothing kept (cards closed while it wasn't told, say) go.
+  invoke('snapshots_drop', { keep: saved.flatMap((r) => r.cards.map((c) => c.key)) });
+  sessionLoaded = true;
+  sendOverview();
+}
+const savedOverview = (r) => ({ key: r.key, cards: r.cards.map((c) => ({ key: c.key, kind: c.kind, title: c.title, url: c.url, icon: null,
+  glyph: ICONS[GLYPH[c.kind] ?? 'card'], snap: snapped.get(c.key) ?? null, ...c.at, round: c.at?.round ?? roundOfSlot(c.box?.snap) })) });
+// (Kept before their corners were: worked out from the column each was in, as cornersOf does.)
+function roundOfSlot(snap) {
+  if (!snap) return [0, 0];
+  try { const [i, n] = slotOf(snap); return [i === 0 ? 1 : 0, i === n - 1 ? 1 : 0]; } catch { return [0, 0]; }
+}
+// Reopened from Home: a tab of its own again, its cards as they were laid out, shown.
+async function reopenSaved(key) {
+  const r = saved.find((o) => o.key === key);
+  if (!r) return;
+  saved = saved.filter((o) => o !== r);
+  const t = newTab({ key: r.key });
+  t.mode = r.mode === 'canvas' ? 'canvas' : 'focus';
+  if (typeof r.zone === 'number') t.zone = r.zone;
+  activeTab = t.id;
+  focusedCard = null;
+  render();
+  for (const c of r.cards) {
+    const web = c.kind === 'web' && c.url;
+    const card = await newCard(t, { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, key: c.key }, { ...c.box });
+    if (c.pinned) card.pinned = c.pinned;
+    if (c.zoom && c.zoom !== 1) { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
+    focusedCard = card.id;
+  }
+  render();
+  if (focusedCard) invoke('view_focus', { label: cardOf(focusedCard).view });
+}
+listen('home-reopen', ({ payload }) => reopenSaved(payload.key));
+listen('home-forget', ({ payload }) => {
+  const r = saved.find((o) => o.key === payload.key);
+  if (!r) return;
+  saved = saved.filter((o) => o !== r);
+  invoke('snapshots_drop', { keys: r.cards.map((c) => c.key) });
+  sendOverview();
+});
+function sendOverview() {
+  if (overviewTimer) return;
+  overviewTimer = setTimeout(() => {
+    overviewTimer = null;
+    const { W, H } = board();
+    saveSession();
+    // (The window's shape and its top bar's share of its height: Home draws each tab as the window.)
+    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.home).length, tabs: tabs.filter((t) => !t.home).map(tabOverview), saved: saved.map(savedOverview) });
+    if (data === overviewSent) return;
+    overviewSent = data;
+    window.__TAURI__.event.emitTo(HOME_VIEW, 'tabs-overview', JSON.parse(data));
+  }, 150);
+}
+listen('home-ready', () => { overviewSent = ''; sendOverview(); });
+listen('home-show-tab', ({ payload }) => { const t = tabs.find((o) => o.id === payload.id); if (t) showTab(t); });
+listen('home-close-tab', ({ payload }) => { const t = tabs.find((o) => o.id === payload.id); if (t) closeTab(t); });
+listen('home-new-tab', () => { const t = newTab(); activeTab = t.id; focusedCard = null; render(); });
+
 function drawTabs() {
+  sendOverview();
   const row = document.getElementById('tabs');
   row.replaceChildren();
   for (const t of tabs) {
@@ -872,6 +1025,8 @@ listen('update-ready', ({ payload }) => { updateReady = payload.version; render(
 
 function closeTab(t) {
   if (t.home) return;
+  // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots gone with it.
+  invoke('snapshots_drop', { keys: t.cards.map((c) => c.key) });
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
@@ -881,6 +1036,10 @@ function closeTab(t) {
 }
 // A tab shown: the card last active there is active again.
 function showTab(t) {
+  // (The tab left for Home: marked on Home's overview, as where the user was.)
+  if (t.home && !tab()?.home) lastTab = activeTab;
+  // The tab left: its pages pictured as they were, for Home.
+  if (tab() && tab() !== t) snapTab(tab());
   activeTab = t.id;
   focusedCard = t.history.filter((id) => t.cards.some((c) => c.id === id)).at(-1) ?? null;
   render();
@@ -1029,7 +1188,8 @@ const SPRING_OPEN = 1000;
 // bar's empty part for a new tab; its own tab offers nothing (the top's places for it, as below).
 function tabDropAt(t, x, y) {
   if (y >= TOP) return null;
-  const node = document.elementFromPoint(x, y)?.closest('.tab, .new-tab, .fill');
+  // Only on a tab or the + (the user's choice, 2026-12-14: the bar's empty space lit the +).
+  const node = document.elementFromPoint(x, y)?.closest('.tab, .new-tab');
   if (!node) return null;
   if (node.classList.contains('tab')) {
     const to = tabs.find((o) => o.id === node.dataset.tab);
@@ -1308,12 +1468,65 @@ function tellHead(t, f) {
   // right edge, which takes in the corners at its ends.)
   const LIT_TOP = { n: 'n', nw: 'nw', w: 'nw', ne: 'ne', e: 'ne' };
   const lit = null; // (the lit edge is the overlay's now, over the head too)
-  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, buttons: f.w > 120, back: !!card.back, forward: !!card.forward, loading: !!card.loading };
+  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, menu: menuOf === card.id, buttons: f.w > 120, back: !!card.back, forward: !!card.forward, loading: !!card.loading };
   const key = JSON.stringify(state);
   if (told[card.id] === key) return;
   told[card.id] = key;
   window.__TAURI__.event.emitTo(card.head, 'head-state', state);
 }
+// --- A card's menu (the user's choice, 2026-12-14: its ⋯ button, as Chrome's menu): Keep in
+// front (pinned), and its page's zoom; menu.html, in a window of its own under the button.
+const MENU = { w: 260, h: 160 };
+const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+let menuOf = null, menuAt = null, menuClosed = { card: null, at: 0 };
+const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), opening });
+function toggleMenu(t, card, f, payload) {
+  // (Its ⋯ pressed again while it's open: the menu closed as the press took the keys, so not again.)
+  if (menuOf === card.id || (menuClosed.card === card.id && performance.now() - menuClosed.at < 300)) return closeMenu();
+  if (!f) return;
+  const hs = f.head / HEAD;
+  // Its right edge under the button's, inside the window.
+  const right = f.x + payload.rx * hs, below = TOP + f.y + payload.by * hs;
+  menuAt = { x: clamp(right - MENU.w + 12, 0, viewW() - MENU.w), y: Math.min(below, viewH() - MENU.h) };
+  menuOf = card.id;
+  focusedCard = card.id;
+  toFront(t, card.id);
+  render();
+  placeMenu();
+  window.__TAURI__.event.emitTo('menu', 'menu-state', menuState(card, true));
+  setTimeout(() => invoke('window_focus', { label: 'menu' }), 30);
+}
+const placeMenu = () => menuAt && invoke('handles_place', { places: [{ label: 'menu', x: menuAt.x, y: menuAt.y, w: MENU.w, h: MENU.h, shown: true }] });
+function closeMenu() {
+  if (!menuOf) return;
+  menuClosed = { card: menuOf, at: performance.now() };
+  menuOf = menuAt = null;
+  invoke('handles_place', { places: [{ label: 'menu', shown: false }] });
+}
+listen('menu-close', closeMenu);
+listen('menu-size', ({ payload }) => { if (Math.abs(payload.h - MENU.h) > 1) { MENU.h = payload.h; placeMenu(); } });
+listen('menu-act', ({ payload }) => {
+  const t = tabs.find((o) => o.cards.some((c) => c.id === payload.card));
+  const card = t && cardOf(payload.card);
+  if (!card) return closeMenu();
+  switch (payload.action) {
+    case 'pin':
+      card.pinned = card.pinned ? null : Date.now();
+      if (!card.pinned) toFront(t, card.id);
+      render();
+      break;
+    case 'zoom-in': case 'zoom-out': case 'zoom-reset': {
+      const now = card.zoom ?? 1;
+      card.zoom = payload.action === 'zoom-reset' ? 1
+        : payload.action === 'zoom-in' ? ZOOMS.find((z) => z > now + 1e-6) ?? now : [...ZOOMS].reverse().find((z) => z < now - 1e-6) ?? now;
+      invoke('view_zoom', { label: card.view, zoom: card.zoom });
+      render();
+      break;
+    }
+  }
+  window.__TAURI__.event.emitTo('menu', 'menu-state', menuState(card));
+});
+
 // What's done in a head: its buttons, an address typed, and the card dragged by it.
 let headDrag = null;
 function endHeadDrag() {
@@ -1341,6 +1554,7 @@ listen('head', ({ payload }) => {
       return setTimeout(() => invoke('view_focus', { label: card.head }), 60);
     case 'full': t.full = t.full === card.id ? null : card.id; return render();
     case 'close': return removeCard(t, card);
+    case 'menu': return toggleMenu(t, card, f, payload);
     case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
     case 'dblclick': return t.full ? ((t.full = null), render()) : fillOrRestore(t, card.id);
     case 'go':
@@ -1918,7 +2132,7 @@ function grips(t, f) {
 const zoneState = { hover: false, active: false, open: null };
 const onBar = () => zoneState.hover || zoneState.active;
 const lightBars = () => {
-  const shown = { hover: zoneState.hover && !resizing && !holding, active: zoneState.active, open: !!zoneState.open };
+  const shown = { hover: zoneState.hover && !resizing && !holding, active: zoneState.active, open: !!zoneState.open, radius: windowRadius };
   for (const label of BAR_WINDOWS) window.__TAURI__.event.emitTo(label, 'zone-state', shown);
   for (const bar of zoneBars) {
     bar.classList.toggle('lit', shown.hover || shown.active);
@@ -2105,7 +2319,7 @@ async function makeSpare(type = null) {
   if (spares[type] || sparing[type]) return;
   sparing[type] = true;
   const { kind, page, title } = EMPTY[type];
-  const card = { id: newId('k'), view: newId('v'), kind, title, url: null, world: null };
+  const card = { id: newId('k'), view: newId('v'), kind, title, url: null, world: null, key: newKey() };
   await invoke('view_open', { label: card.view, url: `${page}?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10 });
   card.head = newId('h');
   await invoke('view_open', { label: card.head, url: `head.html?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10, clear: true });
@@ -2331,7 +2545,7 @@ listen('view-title', ({ payload }) => {
 addEventListener('resize', render);
 zoomOnDoubleClick(document.getElementById('strip'));
 
-invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`); render(); }).catch(() => {});
+invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`); render(); lightBars(); }).catch(() => {});
 
 // The demo: Hacker News and Wikipedia side by side, each filling half the focus area; and a second
 // tab with a new card.
@@ -2341,6 +2555,7 @@ invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`
   const home = newTab({ home: true });
   await invoke('view_open', { label: HOME_VIEW, url: 'home.html?home', script: null, x: 0, y: TOP, w: 10, h: 10 });
   showTab(home);
+  await loadSession();
   if (!(await invoke('demo'))) {
     for (const url of await invoke('links_ready')) await openLink(url);
     makeSpare();
