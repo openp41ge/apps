@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>New app card</title>
+<style>
+  /* A new app card's page (the user's choice, 2026-12-14: the apps to choose from, then what was
+   * open in them lately). The family's apps don't run in openp41ge yet: choosing one says so, and
+   * the recents wait for them. Styled as a new web card's page (home.html). */
+  :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
+    --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
+    --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
+  html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; }
+  img { -webkit-user-drag: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 36px 24px 32px; }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 30px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  /* The apps: a tile each, as wide as the card allows, two or more to a row. */
+  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .app { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); text-align: left; font: inherit; color: inherit; }
+  .app:hover { background: var(--hover); }
+  .app.chosen { border-color: var(--accent); }
+  .app img { flex: none; width: 40px; height: 40px; }
+  .app .name { font-weight: 600; font-size: 13.5px; }
+  .app .line { margin-top: 2px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+  .note { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); min-height: 1.4em; }
+  /* Recents: rows, newest first; stand-ins while there are none. */
+  .recent { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--tile); }
+  .row.skeleton { opacity: 0.45; }
+  .row.skeleton i { width: 22px; height: 22px; border-radius: 6px; background: var(--hover); }
+  .row.skeleton b { height: 8px; border-radius: 4px; background: var(--hover); }
+  .empty { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h2>Apps</h2>
+  <div class="apps" id="apps"></div>
+  <p class="note" id="note"></p>
+  <h2>Recent</h2>
+  <div class="recent" id="recent"></div>
+  <p class="empty">What you open in apps shows here, newest first, to pick up where you left off.</p>
+</main>
+<script>
+const APPS = [
+  { id: 'smartdoc', name: 'SmartDoc', line: 'Review and redraft documents with your AI' },
+  { id: 'smartplan', name: 'SmartPlan', line: 'Boards of lists and cards for planning work' },
+  { id: 'smartprep', name: 'SmartPrep', line: 'Learn anything, one question at a time' },
+  { id: 'smartspec', name: 'SmartSpec', line: 'Design systems and test their contracts' },
+];
+const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
+const apps = document.getElementById('apps'), note = document.getElementById('note');
+for (const app of APPS) {
+  const tile = el('button', 'app');
+  const img = Object.assign(el('img'), { src: `icons/${app.id}.svg`, alt: '' });
+  const words = el('div');
+  words.append(el('div', 'name', app.name), el('div', 'line', app.line));
+  tile.append(img, words);
+  // (Apps don't open in a card yet: said, rather than doing nothing.)
+  tile.addEventListener('click', () => {
+    for (const other of apps.children) other.classList.toggle('chosen', other === tile);
+    note.textContent = `${app.name} can’t open in a card yet: apps are coming to openp41ge soon.`;
+  });
+  apps.append(tile);
+}
+const recent = document.getElementById('recent');
+for (const width of [52, 38, 46]) {
+  const row = el('div', 'row skeleton');
+  const bar = el('b');
+  bar.style.width = `${width}%`;
+  row.append(el('i'), bar);
+  recent.append(row);
+}
+</script>
+</body>
+</html>

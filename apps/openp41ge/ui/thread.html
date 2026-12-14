@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>New thread card</title>
+<style>
+  /* A new thread card's page (the user's choice, 2026-12-14: a box to start a new thread, then the
+   * threads before it to pick up). A thread is a conversation with the user's AI; the chat isn't
+   * in openp41ge yet, so starting one says so, keeping what was typed. Styled as home.html. */
+  :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
+    --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
+    --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
+  html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 36px 24px 32px; }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 30px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  /* The new thread: what to ask, then which AI, and Start. */
+  .compose { border-radius: 12px; border: 1px solid var(--border); background: var(--bg); }
+  .compose:focus-within { border-color: var(--accent); }
+  textarea { display: block; width: 100%; box-sizing: border-box; min-height: 76px; max-height: 240px; padding: 12px 14px 4px; border: 0; outline: 0; resize: none; background: none;
+    color: var(--text); font: inherit; line-height: 1.45; -webkit-user-select: text; user-select: text; }
+  textarea::placeholder { color: var(--muted); }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
+  .ai { display: flex; padding: 2px; border-radius: 8px; background: var(--tile); }
+  .ai button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; }
+  .ai button.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+  .start { margin-left: auto; height: 30px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 500; }
+  .start:disabled { opacity: 0.4; }
+  .note { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); min-height: 1.4em; }
+  /* Earlier threads: rows, the latest first; stand-ins while there are none. */
+  .threads { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; flex-direction: column; justify-content: center; gap: 6px; height: 50px; padding: 0 14px; border-radius: 10px; background: var(--tile); }
+  .row.skeleton { opacity: 0.45; }
+  .row.skeleton b { height: 8px; border-radius: 4px; background: var(--hover); }
+  .row.skeleton b + b { height: 6px; opacity: 0.7; }
+  .empty { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h2>New thread</h2>
+  <form class="compose" id="compose">
+    <textarea id="ask" placeholder="Ask your AI anything…" spellcheck="true"></textarea>
+    <div class="bar">
+      <div class="ai" id="ai"><button type="button" data-ai="claude">Claude</button><button type="button" data-ai="chatgpt">ChatGPT</button></div>
+      <button class="start" id="start" disabled>Start</button>
+    </div>
+  </form>
+  <p class="note" id="note"></p>
+  <h2>Recent threads</h2>
+  <div class="threads" id="threads"></div>
+  <p class="empty">Your threads show here, the latest first, to pick up where you left off.</p>
+</main>
+<script>
+const el = (tag, className) => Object.assign(document.createElement(tag), className ? { className } : {});
+const ask = document.getElementById('ask'), start = document.getElementById('start'), note = document.getElementById('note');
+// Which AI: the one chosen last, kept on this Mac for every new thread.
+let ai = localStorage.getItem('thread-ai') || 'claude';
+const aiButtons = document.querySelectorAll('#ai button');
+const showAi = () => aiButtons.forEach((b) => b.classList.toggle('on', b.dataset.ai === ai));
+aiButtons.forEach((b) => b.addEventListener('click', () => { ai = b.dataset.ai; localStorage.setItem('thread-ai', ai); showAi(); ask.focus(); }));
+showAi();
+// The box grows with what's typed; Return starts (Shift-Return a new line).
+ask.addEventListener('input', () => {
+  start.disabled = !ask.value.trim();
+  ask.style.height = 'auto';
+  ask.style.height = `${ask.scrollHeight}px`;
+});
+ask.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!start.disabled) document.getElementById('compose').requestSubmit(); }
+});
+document.getElementById('compose').addEventListener('submit', (event) => {
+  event.preventDefault();
+  note.textContent = 'Threads aren’t connected to your AI in openp41ge yet: what you typed is kept here.';
+});
+addEventListener('focus', () => { if (document.activeElement === document.body) ask.focus(); });
+const threads = document.getElementById('threads');
+for (const width of [58, 44, 50]) {
+  const row = el('div', 'row skeleton');
+  const title = el('b'), line = el('b');
+  title.style.width = `${width}%`;
+  line.style.width = `${width + 22}%`;
+  row.append(title, line);
+  threads.append(row);
+}
+</script>
+</body>
+</html>

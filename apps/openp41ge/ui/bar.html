@@ -148,6 +148,8 @@ const ICONS = {
   card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
   web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   pdf: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
+  app: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
+  thread: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
@@ -203,14 +205,24 @@ async function openLink(url) {
 }
 listen('open-link', ({ payload }) => openLink(payload.url));
 
-// A card: { id, view (its native view's label), kind: start | web | pdf, title, url, doc (a PDF's,
-// kept by the app while the card shows it) }.
-async function newCard(t, { kind = 'start', url, script = null, title = 'New card', doc = null } = {}, box = null) {
+// A card: { id, view (its native view's label), kind: start | web | pdf | app | thread, title, url,
+// doc (a PDF's, kept by the app while the card shows it) }.
+// The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
+// home.html: a search and favourites, becoming `web` once it goes to a site), an app card
+// (app.html: the apps, then recents) and a thread card (thread.html: a new thread, then recent
+// ones). The dock offers one of each.
+const EMPTY = {
+  web: { kind: 'start', page: 'home.html', title: 'New web card' },
+  app: { kind: 'app', page: 'app.html', title: 'New app card' },
+  thread: { kind: 'thread', page: 'thread.html', title: 'New thread card' },
+};
+const emptyPage = (kind) => Object.values(EMPTY).find((e) => e.kind === kind)?.page;
+async function newCard(t, { kind = 'start', url, script = null, title = 'New web card', doc = null } = {}, box = null) {
   const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, world: null };
   t.cards.push(card);
   t.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: t.cards.length === 1 ? 'whole' : null };
   t.order.push(card.id);
-  const page = kind === 'start' ? `home.html?card=${card.id}` : url;
+  const page = !url && emptyPage(kind) ? `${emptyPage(kind)}?card=${card.id}` : url;
   await invoke('view_open', { label: card.view, url: page, script, x: 0, y: TOP, w: 10, h: 10 });
   // Its head: a small page of its own, held natively above the card's page (head.html).
   card.head = newId('h');
@@ -771,6 +783,7 @@ function drawHome() {
   const first = !pendingPlaces;
   pendingPlaces = places;
   if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
+  dockState(null);
   invoke('handles_place', { places: [...BAR_WINDOWS.map((label) => ({ label, shown: false })), { label: 'dock', shown: false }] });
 }
 
@@ -801,13 +814,14 @@ function drawTabs() {
   const fill = el('div', 'fill');
   fill.setAttribute('data-tauri-drag-region', '');
   zoomOnDoubleClick(fill);
-  // New tab: just after the last tab (the user's choice), with one new card in it.
+  // New tab: just after the last tab (the user's choice), empty (the user's choice, 2026-12-14):
+  // its cards are pulled up from the dock.
   const plus = el('div', `new-tab${tabDrop?.fresh ? ' drop' : ''}`, ICONS.plus);
   plus.title = 'New tab';
-  plus.addEventListener('click', async () => {
+  plus.addEventListener('click', () => {
     const t = newTab();
     activeTab = t.id;
-    await newCard(t);
+    focusedCard = null;
     render();
   });
   row.append(plus, fill);
@@ -1031,7 +1045,7 @@ function drawStage(t, { frames }) {
   if (!frames.length) {
     const empty = el('div', 'empty');
     Object.assign(empty.style, { left: '0', top: '0', right: '0', bottom: '0' });
-    empty.textContent = 'Open a new card with + on the tab bar';
+    empty.textContent = 'Pull a web, app or thread card up from the bottom of the window';
     stage.append(empty);
   }
   let litOn = null;
@@ -1973,6 +1987,7 @@ function placeHandles(t, extras) {
   });
   // The half bars: one hanging from the board's top, one standing on the window's bottom.
   const half = (label, x, top) => ({ label, x: x - HALF_BAR.w / 2, y: top ? TOP : viewH() - HALF_BAR.h, w: HALF_BAR.w, h: HALF_BAR.h, shown: true });
+  dockState(t);
   const dock = { label: 'dock', ...dockRest(), shown: true };
   invoke('handles_place', { places: [...(edges
     ? [half('handle-left-top', xs[0], true), half('handle-left-bottom', xs[0], false), half('handle-right-top', xs[1], true), half('handle-right-bottom', xs[1], false),
@@ -1985,7 +2000,34 @@ function placeHandles(t, extras) {
 }
 // The dock (dock.html): its window, room round its bar for the shadow, and how far its bottom
 // is above the window's (the bar itself about 14pt up).
-const DOCK = { w: 200, h: 64, below: 0 };
+// (Three small cards side by side, a web, an app and a thread card: 3 × 150 and two 12pt gaps,
+// with room round them.)
+// Taller (`tall`) while it's open, in an empty tab: the three cards shown whole, with room above
+// them to be dragged up into before one is pulled out.
+const DOCK = { w: 500, h: 64, tall: 200, below: 0 };
+// Open in an empty tab (the user's choice, 2026-12-14): its window grown first, then the cards
+// rise; closing, they slide down first, then it shrinks back once they're there.
+let dockOpen = false, dockTall = false, dockTimer = 0;
+function dockState(t) {
+  const open = !!t && !t.home && !t.cards.length;
+  if (open === dockOpen) return;
+  dockOpen = open;
+  clearTimeout(dockTimer);
+  if (open) {
+    dockTall = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => emitDock('dock-open', { on: true })));
+  } else {
+    emitDock('dock-open', { on: false });
+    // (Not while a card is still being pulled out of it: its window resized under the pointer,
+    // macOS ended the drag it held, and the card stopped following the pointer.)
+    const shrink = () => {
+      if (pull) { dockTimer = setTimeout(shrink, 150); return; }
+      dockTall = false;
+      render();
+    };
+    dockTimer = setTimeout(shrink, 520);
+  }
+}
 // The pointer on the dock: nothing under it stays lit (`dock-hover`, from the dock's tracking area).
 let dockHover = false;
 // Where the pointer is over the dock, asked of the app each frame while it's there: the dock's
@@ -2024,8 +2066,10 @@ listen('dock-hover', ({ payload }) => {
 window.__TAURI__.event.listen('dock', ({ payload }) => {
   if (payload.act === 'new-card') addCard(tab());
 });
-// A new card pulled up out of the dock (the user's design, 2026-12-13): a real card from the
-// press, made over the dock's small card at its size (the small one hidden then), growing as it's
+// A new card pulled up out of the dock (the user's design, 2026-12-13): a real card from when it's
+// pulled out (dragged up past a threshold in the dock, against its resistance: the user's choice,
+// 2026-12-14; a press alone isn't choosing), made over the dock's small card at its size (the
+// small one hidden then), growing as it's
 // pulled up, the point pressed staying under the pointer, taking nothing meanwhile (`pulling`).
 // Pulled far enough (RISE) it's made: full size, dragged on as any card is, landing wherever it's
 // let go (the top's offers included), and the dock's next small card slides up from below. Let go
@@ -2036,35 +2080,43 @@ const DOCK_CARD = { w: 150, h: 120 }, GROW = 3, RISE = 180;
 // (Its full size: the small card's, GROW times over.)
 const PULLED = { w: DOCK_CARD.w * GROW, h: DOCK_CARD.h * GROW };
 let pull = null; // { x, y (the press, in the window), fx, fy (where on the card), s0, last, s, card, made, released }
-function dockRest() { return { x: viewW() / 2 - DOCK.w / 2, y: viewH() - DOCK.h - DOCK.below, w: DOCK.w, h: DOCK.h }; }
+function dockRest() { const h = dockTall ? DOCK.tall : DOCK.h; return { x: viewW() / 2 - DOCK.w / 2, y: viewH() - h - DOCK.below, w: DOCK.w, h }; }
 const emitDock = (event, payload = {}) => window.__TAURI__.event.emitTo('dock', event, payload);
 // The pulled card's box: scale `s`, the point pressed at the pointer.
+const PULL_CATCH_UP = 160;
 function pullBox(it) {
   const { W, H } = board();
   const [px, py] = it.last ?? [it.x, it.y];
   const w = PULLED.w * it.s, h = PULLED.h * it.s;
-  // Grown about the point pressed, which stays under the pointer (what's grabbed stays grabbed).
-  const x = px - it.fx * w, y = py - TOP - it.fy * h;
+  // Grown about the point pressed, which stays under the pointer (what's grabbed stays grabbed),
+  // once it has caught up: pulled out, it was behind the pointer, held back by the dock's
+  // resistance (`lag`), and closes the gap quickly, easing in (PULL_CATCH_UP ms).
+  const k = it.lag ? (1 - clamp((performance.now() - it.lag.at) / PULL_CATCH_UP, 0, 1)) ** 3 : 0;
+  const x = px - it.fx * w - (it.lag?.x ?? 0) * k, y = py - TOP - it.fy * h - (it.lag?.y ?? 0) * k;
   return { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: PULLED.w / W, h: PULLED.h / H, held: it.s, pulling: true, snap: null };
 }
-// The next pulled card, made ahead, its page loaded, out of sight: a pull shows it at once (made on
-// the press, its page showed blank a moment, then filled). One at a time; one pulled back is kept.
-let spare = null, sparing = false;
-async function makeSpare() {
-  if (spare || sparing) return;
-  sparing = true;
-  const card = { id: newId('k'), view: newId('v'), kind: 'start', title: 'New card', url: null, world: null };
-  await invoke('view_open', { label: card.view, url: `home.html?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10 });
+// The next pulled card of each kind the dock offers, made ahead, its page loaded, out of sight: a
+// pull shows it at once (made on the press, its page showed blank a moment, then filled). One of
+// each at a time; one pulled back is kept.
+const spares = {}, sparing = {};
+const typeOf = (card) => Object.keys(EMPTY).find((type) => EMPTY[type].kind === card.kind) ?? 'web';
+async function makeSpare(type = null) {
+  if (!type) return Promise.all(Object.keys(EMPTY).map(makeSpare));
+  if (spares[type] || sparing[type]) return;
+  sparing[type] = true;
+  const { kind, page, title } = EMPTY[type];
+  const card = { id: newId('k'), view: newId('v'), kind, title, url: null, world: null };
+  await invoke('view_open', { label: card.view, url: `${page}?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10 });
   card.head = newId('h');
   await invoke('view_open', { label: card.head, url: `head.html?card=${card.id}`, script: null, x: 0, y: TOP, w: 10, h: 10, clear: true });
   await invoke('head_attach', { label: card.head });
   invoke('views_place', { places: [{ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false }] });
-  spare = card;
-  sparing = false;
+  spares[type] = card;
+  sparing[type] = false;
 }
-function adoptSpare(t, box) {
-  const card = spare;
-  spare = null;
+function adoptSpare(t, box, type) {
+  const card = spares[type];
+  spares[type] = null;
   t.cards.push(card);
   t.boxes[card.id] = box;
   t.order.push(card.id);
@@ -2074,22 +2126,25 @@ function adoptSpare(t, box) {
 }
 // Out of its tab and out of sight again, kept as the spare (or closed, if there is one).
 function putBack(t, card) {
-  if (spare) return removeCard(t, card);
+  const type = typeOf(card);
+  if (spares[type]) return removeCard(t, card);
   t.cards.splice(t.cards.indexOf(card), 1);
   delete t.boxes[card.id];
   t.order = t.order.filter((id) => id !== card.id);
   t.selected.delete(card.id);
   delete told[card.id];
   invoke('views_place', { places: [{ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false }] });
-  spare = card;
+  spares[type] = card;
   render();
 }
 function pullBack(it) {
   const t = tab(), card = it.card;
   if (!t || !card) return;
-  // Back to where the small card rests, at its size, then gone, the small card shown again.
-  const r = dockRest();
-  it.last = [r.x + it.rx + it.fx * it.rw, r.y + it.ry + it.fy * it.rh];
+  // Back to where the small card rests, at its size, then gone, the small card shown again. (Where
+  // it was pressed: the dock's window may have shrunk since, the tab no longer empty.)
+  // (Where it rests, `bx`, `by`: it was pulled out from where it had been dragged to.)
+  const r = it.rest ?? dockRest();
+  it.last = [r.x + (it.bx ?? it.rx) + it.fx * it.rw, r.y + (it.by ?? it.ry) + it.fy * it.rh];
   it.s = it.s0;
   glide(t, () => Object.assign(t.boxes[card.id], pullBox(it)));
   setTimeout(() => { emitDock('dock-rest'); setTimeout(() => putBack(t, card), 30); }, GLIDE);
@@ -2099,17 +2154,31 @@ listen('dock-pull', async ({ payload }) => {
   if (!t) return;
   if (payload.act === 'press') {
     const r = dockRest();
-    const it = { x: r.x + payload.lx, y: r.y + payload.ly, fx: payload.fx, fy: payload.fy, rx: payload.rx, ry: payload.ry, rw: payload.rw, rh: payload.rh,
+    const it = { x: r.x + payload.lx, y: r.y + payload.ly, fx: payload.fx, fy: payload.fy, rx: payload.rx, ry: payload.ry, rw: payload.rw, rh: payload.rh, bx: payload.bx, by: payload.by,
       s0: payload.rw / PULLED.w, last: null, card: null, made: false, released: false };
     it.s = it.s0;
+    it.rest = r;
+    // How far behind the pointer the point grabbed is, as it's pulled out (the dock held it back).
+    it.lag = { x: it.x - (r.x + it.rx + it.fx * it.rw), y: it.y - (r.y + it.ry + it.fy * it.rh), at: performance.now() };
     pull = it;
     t.full = null;
     if (t.mode !== 'focus') t.mode = 'focus';
-    const card = spare ? adoptSpare(t, pullBox(it)) : await newCard(t, {}, pullBox(it));
+    // (Which of the dock's cards: web, app or thread.)
+    const type = EMPTY[payload.type] ? payload.type : 'web';
+    it.type = type;
+    const card = spares[type] ? adoptSpare(t, pullBox(it), type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, pullBox(it));
     it.card = card;
     focusedCard = card.id;
     Object.assign(t.boxes[card.id], pullBox(it));
     render();
+    // Catching up with the pointer, a frame at a time (the pointer may not move meanwhile).
+    const catchUp = () => {
+      if (it.made || it.released || !t.boxes[card.id] || performance.now() - it.lag.at > PULL_CATCH_UP + 20) return;
+      Object.assign(t.boxes[card.id], pullBox(it));
+      soon();
+      requestAnimationFrame(catchUp);
+    };
+    requestAnimationFrame(catchUp);
     // Once it's drawn in the small card's place, the small card goes.
     setTimeout(() => emitDock('dock-handoff'), 50);
     if (it.released) { if (it.pulled) pullBack(it); else { emitDock('dock-rest'); putBack(t, card); } }
@@ -2140,7 +2209,7 @@ listen('dock-pull', async ({ payload }) => {
     it.drag.move(sx, sy - 5);
     it.drag.move(...it.last);
     emitDock('dock-made');
-    setTimeout(makeSpare, 600); // (the next, once this one has settled)
+    setTimeout(() => makeSpare(it.type), 600); // (the next, once this one has settled)
     return;
   }
   if (payload.act === 'release') {
@@ -2152,6 +2221,20 @@ listen('dock-pull', async ({ payload }) => {
     if (!payload.pulled) { emitDock('dock-rest'); emitDock('dock-nudge'); return putBack(t, it.card); }
     pullBack(it);
   }
+});
+// A card of the dock's clicked in an empty tab: that card, filling the tab (the user's choice,
+// 2026-12-14), as a new card is placed, its spare used if it's ready.
+listen('dock-open-card', async ({ payload }) => {
+  const t = tab(), type = EMPTY[payload.type] ? payload.type : 'web';
+  if (!t || t.home || t.cards.length) return;
+  const target = placeFor(t, { kind: EMPTY[type].kind });
+  const box = { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: target.slot ?? `${target.m}/${target.m + 1}` };
+  const card = spares[type] ? adoptSpare(t, box, type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, box);
+  t.full = null;
+  focusedCard = card.id;
+  glide(t, () => snapTo(t, card.id, target));
+  invoke('view_focus', { label: card.view });
+  setTimeout(() => makeSpare(type), 600);
 });
 listen('zone-hover', ({ payload }) => zoneHover(payload.on));
 function zoneHover(on) {
@@ -2238,7 +2321,7 @@ function iconFor(card) {
 listen('view-title', ({ payload }) => {
   for (const t of tabs) for (const card of t.cards) {
     if (card.view !== payload.label || !payload.title) continue;
-    if (payload.title === 'New card' && card.kind === 'start') continue;
+    if (payload.title === 'New web card' && card.kind === 'start') continue;
     if (card.kind !== 'start' && card.kind !== 'web') continue;
     card.kind = 'web';
     card.title = payload.title;
