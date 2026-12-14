@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+  <!-- openp41ge's favicon: the app icon's tile and 41, edge to edge. -->
+  <defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4e69"/><stop offset="1" stop-color="#2b2d42"/></linearGradient></defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#t)"/>
+  <path fill="#fffaf0" d="M444.2 682.8V613.5H276.3V541.3L394.4 341.2H506.6V557.9H563.2V613.5H506.6V682.8ZM335.8 557.9H444.2V381.2H435.4L335.8 550.1Z M685.2 682.8V387.1H676.5L630.6 495.4H565.2L635 341.2H747.7V682.8Z"/>
+</svg>
