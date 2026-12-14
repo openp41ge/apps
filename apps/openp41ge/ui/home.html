@@ -5,7 +5,7 @@
 <title>New card</title>
 <style>
   /* A new card's page (the user's design, 2026-12-13): the search with its engine picked by icon,
-   * sites as cards with their icons in a row scrolled sideways, and the family's apps as icons. */
+   * sites as cards with their icons in a row scrolled sideways. */
   :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
     --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
     --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
@@ -78,14 +78,6 @@
   .site.add .ico { background: none; font-size: 26px; font-weight: 300; }
   .site.add input { width: 100%; box-sizing: border-box; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 12px; text-align: center; padding: 0; -webkit-user-select: text; user-select: text; }
   .site.add input::placeholder { color: var(--muted); }
-
-  /* Apps: the family's, each its icon and name; chosen, the card becomes its home. */
-  .apps { display: flex; flex-wrap: wrap; gap: 6px; }
-  .app { width: 84px; padding: 8px 0 6px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .app:hover { background: var(--hover); }
-  .app img { width: 52px; height: 52px; }
-  .app span { font-size: 12px; }
-  .none { color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -97,16 +89,11 @@
   </form>
   <h2 class="with-add">Favourites<button class="add-fav" id="add-fav" title="Add a favourite" aria-label="Add a favourite"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></h2>
   <div class="strip" id="strip"><div class="track"></div></div>
-  <h2>Apps</h2>
-  <div class="apps" id="apps"></div>
 </main>
 <script>
 const { invoke } = window.__TAURI__.core;
-const { emitTo } = window.__TAURI__.event;
-// What's chosen here becomes the card: a site or a search goes there in place; an app's home
-// takes the card's place, made by the window with its app's script.
-const card = new URLSearchParams(location.search).get('card');
-const open = (what) => (what.kind === 'web' ? location.assign(what.url) : emitTo('main', 'open', { card, ...what }));
+// What's chosen here becomes the card: a site or a search goes there in place.
+const open = (what) => location.assign(what.url);
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
 
 // Each site's icon, downloaded by the app once and kept on this Mac (every new card shares them).
@@ -393,24 +380,6 @@ function addFavourite(text) {
   strip.scrollLeft = strip.scrollWidth;
   return true;
 }
-
-// --- Apps: each family app running, its icon; chosen, the card becomes its home ----------------
-(async () => {
-  const holder = document.getElementById('apps');
-  const apps = await invoke('family_apps').catch(() => []);
-  if (!apps.length) holder.append(el('div', 'none', 'No apps running'));
-  for (const app of apps.sort((a, b) => a.name.localeCompare(b.name))) {
-    const node = el('div', 'app');
-    const img = el('img');
-    img.src = `icons/${app.app}.svg`;
-    img.alt = '';
-    img.onerror = () => { img.src = 'icons/openp41ge.svg'; };
-    node.append(img, el('span', '', app.name));
-    node.title = `${app.name} Home`;
-    node.addEventListener('click', () => open({ kind: 'app', app, request: null, title: app.name }));
-    holder.append(node);
-  }
-})();
 </script>
 </body>
 </html>

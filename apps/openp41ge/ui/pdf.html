@@ -1,0 +1,167 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PDF</title>
+<style>
+  /* A PDF card's page: the document's pages one under another, each as wide as the card leaves
+   * room for, drawn by SmartDoc's reader (reader/read, @smartdoc/pdf's read/) in a worker, with its
+   * text laid over each page to select. */
+  :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); }
+  html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+  #pages { height: 100%; overflow: auto; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
+  .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .say { margin: auto; color: var(--muted); }
+
+  /* A page's text layer (read/text-layer.js): invisible text over the drawing, to select, each
+     piece placed and sized from the variables the layer sets and the page's --total-scale-factor.
+     SmartDoc's rules (from pdf.js's pdf_viewer.css, Mozilla's, Apache License 2.0; see
+     reader/read/NOTICES.md). */
+  .textLayer {
+    color-scheme: only light; position: absolute; inset: 0; overflow: clip; z-index: 0;
+    text-align: initial; line-height: 1; letter-spacing: normal; word-spacing: normal; opacity: 1;
+    text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText;
+    --min-font-size: 1; --scale-round-x: 1px; --scale-round-y: 1px;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+    mix-blend-mode: multiply;
+  }
+  .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; }
+  .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+    z-index: 1; --font-height: 0; --scale-x: 1; --rotate: 0deg;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  }
+  .textLayer .markedContent { display: contents; }
+  .textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
+  .textLayer ::selection { background: color-mix(in srgb, AccentColor 45%, white); color: transparent; }
+  .textLayer br::selection { background: transparent; }
+  .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
+</style>
+</head>
+<body>
+<div id="pages"></div>
+<script type="module">
+import { getDocument, renderTextLayer } from './reader/read/viewer.js';
+
+const { invoke } = window.__TAURI__.core;
+const params = new URLSearchParams(location.search);
+const holder = document.getElementById('pages');
+const PAD = 16;
+document.title = params.get('name') || 'PDF';
+const say = (text) => holder.replaceChildren(Object.assign(document.createElement('div'), { className: 'say', textContent: text }));
+
+// Fonts a PDF names without embedding them, from SmartDoc's bundled stand-ins.
+const fontFiles = new Map();
+const fonts = (file) => {
+  if (!fontFiles.has(file)) fontFiles.set(file, fetch(`reader/fonts/${file}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+  return fontFiles.get(file);
+};
+
+// Each page: { page, w, h (its size at scale 1), el, canvas, text (laid out yet), drawnAt }.
+let pages = [];
+let width = 0; // the width the pages are fitted to
+
+async function open() {
+  let doc;
+  try {
+    const bytes = await invoke('doc_bytes', { id: params.get('doc') });
+    doc = await getDocument({ data: new Uint8Array(bytes), fonts }).promise;
+  } catch (error) {
+    return say(`This PDF can't be opened: ${error?.message ?? error}`);
+  }
+  holder.replaceChildren();
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const { width: w, height: h } = page.getViewport({ scale: 1 });
+    const el = Object.assign(document.createElement('div'), { className: 'page' });
+    el.dataset.page = n;
+    holder.append(el);
+    pages.push({ n, page, w, h, el, canvas: null, text: false, drawnAt: 0 });
+    if (n === 1) fit();
+  }
+  fit();
+  pages.forEach((p) => seen.observe(p.el));
+}
+
+// Every page as wide as the card leaves room for, the same scale for all (the widest fits).
+function fit() {
+  const room = holder.clientWidth - 2 * PAD;
+  const widest = Math.max(...pages.map((p) => p.w));
+  if (!pages.length || room <= 0) return;
+  width = room;
+  const scale = room / widest;
+  for (const p of pages) {
+    p.scale = scale;
+    p.el.style.width = `${Math.round(p.w * scale)}px`;
+    p.el.style.height = `${Math.round(p.h * scale)}px`;
+    p.el.style.setProperty('--total-scale-factor', String(scale));
+  }
+}
+
+// Pages are drawn as they come near the view, one at a time, at the screen's pixels; a page drawn
+// at another scale is drawn again (meanwhile its picture is stretched).
+const near = new Set();
+const seen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const p = pages.find((x) => x.el === e.target);
+    if (e.isIntersecting) near.add(p); else near.delete(p);
+  }
+  drawNear();
+}, { root: holder, rootMargin: '100% 0px' });
+
+let drawing = false;
+async function drawNear() {
+  if (drawing) return;
+  drawing = true;
+  try {
+    for (;;) {
+      const p = [...near].sort((a, b) => a.n - b.n).find((x) => x.drawnAt !== x.scale * devicePixelRatio);
+      if (!p) break;
+      await draw(p);
+    }
+  } finally {
+    drawing = false;
+  }
+}
+
+async function draw(p) {
+  const ratio = devicePixelRatio || 1, at = p.scale * ratio;
+  const viewport = p.page.getViewport({ scale: p.scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(viewport.width * ratio);
+  canvas.height = Math.floor(viewport.height * ratio);
+  try {
+    await p.page.render({ canvas, viewport, transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0] }).promise;
+  } catch (error) {
+    console.log(`page ${p.n} not drawn: ${error?.message ?? error}`);
+  }
+  p.drawnAt = at;
+  // Swapped in once drawn, so a page never goes blank while it's drawn again.
+  if (p.canvas) p.canvas.replaceWith(canvas); else p.el.prepend(canvas);
+  p.canvas = canvas;
+  if (!p.text) {
+    p.text = true;
+    const layer = Object.assign(document.createElement('div'), { className: 'textLayer' });
+    p.el.append(layer);
+    renderTextLayer({ textContent: await p.page.getTextContent(), container: layer, viewport: p.page.getViewport({ scale: 1 }) });
+  }
+}
+
+// The card resized (by the user, or gliding): fitted again at once, drawn again once it settles,
+// keeping the same place in the document in view.
+let settle = 0;
+new ResizeObserver(() => {
+  if (!pages.length || holder.clientWidth - 2 * PAD === width) return;
+  const at = holder.scrollTop / Math.max(1, holder.scrollHeight);
+  fit();
+  holder.scrollTop = at * holder.scrollHeight;
+  clearTimeout(settle);
+  settle = setTimeout(drawNear, 200);
+}).observe(holder);
+
+open();
+</script>
+</body>
+</html>

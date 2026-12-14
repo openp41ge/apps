@@ -1,47 +1,41 @@
 // openp41ge, on Tauri: one window, its bar a page of our own (bar.html) under every other
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
-// Home (home.html, ours), a web page, or a family app's page served by that app (its guest server),
-// given `window.<app>` over HTTP by a script run before the page's own.
+// Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{collections::HashMap, fs, sync::{LazyLock, Mutex}};
 use tauri::{
   Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewBuilder, WebviewUrl,
 };
 
-fn shared() -> PathBuf {
-  std::env::var("OPENP41GE_SHARED").map(PathBuf::from).unwrap_or_else(|_| {
-    dirs_home().join("Library/Application Support/openp41ge Shared Dev")
-  })
+/// Documents the user has given the window (a PDF dropped on it), kept by an id of their own while
+/// a card shows them: a card's page asks for its document's bytes by that id, never by a path, so
+/// our pages can read only what the user gave them.
+static DOCS: LazyLock<Mutex<(u64, HashMap<String, Vec<u8>>)>> = LazyLock::new(|| Mutex::new((0, HashMap::new())));
+
+/// Keeps a document's bytes (the request's body), giving its id.
+#[tauri::command]
+fn doc_keep(request: tauri::ipc::Request) -> Result<String, String> {
+  let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected the document's bytes".into()) };
+  Ok(keep_doc(bytes.clone()))
 }
-fn dirs_home() -> PathBuf {
-  PathBuf::from(std::env::var("HOME").unwrap_or_default())
+fn keep_doc(bytes: Vec<u8>) -> String {
+  let mut docs = DOCS.lock().unwrap();
+  docs.0 += 1;
+  let id = format!("d{}", docs.0);
+  docs.1.insert(id.clone(), bytes);
+  id
 }
 
-/// The family's apps running now, from the shared folder (as family.js writes it).
+/// A kept document's bytes, as an ArrayBuffer in the page.
 #[tauri::command]
-fn family_apps() -> Vec<Value> {
-  let Ok(dir) = fs::read_dir(shared().join("apps")) else { return vec![] };
-  dir.filter_map(|e| e.ok())
-    .filter_map(|e| fs::read_to_string(e.path()).ok())
-    .filter_map(|s| serde_json::from_str::<Value>(&s).ok())
-    .filter(|v| v["serving"].as_bool().unwrap_or(false))
-    .collect()
+fn doc_bytes(id: String) -> Result<tauri::ipc::Response, String> {
+  DOCS.lock().unwrap().1.get(&id).map(|b| tauri::ipc::Response::new(b.clone())).ok_or_else(|| format!("no document {id}"))
 }
 
-/// Asks an app for a tab (what it's to show, `open`, null for its home): its API as data and the
-/// tab's id.
+/// Lets a document go once no card shows it.
 #[tauri::command]
-fn app_tab(url: String, open: Value) -> Result<Value, String> {
-  let api: Value = ureq::get(&format!("{url}/api")).call().map_err(|e| e.to_string())?.into_json().map_err(|e| e.to_string())?;
-  let tab: Value = ureq::post(&format!("{url}/tabs")).send_json(json!({ "open": open })).map_err(|e| e.to_string())?.into_json().map_err(|e| e.to_string())?;
-  Ok(json!({ "api": api, "gid": tab["id"] }))
-}
-
-/// Runs one of an app's calls for a tab of ours (Home's lists).
-#[tauri::command]
-fn app_call(url: String, gid: String, channel: String, args: Value) -> Result<Value, String> {
-  let out: Value = ureq::post(&format!("{url}/tabs/{gid}/call")).send_json(json!({ "channel": channel, "args": args })).map_err(|e| e.to_string())?.into_json().map_err(|e| e.to_string())?;
-  if out["ok"].as_bool() == Some(true) { Ok(out["value"].clone()) } else { Err(out["error"].as_str().unwrap_or("failed").into()) }
+fn doc_forget(id: String) {
+  DOCS.lock().unwrap().1.remove(&id);
 }
 
 /// Makes a tab's view: `home.html?…` (ours) or a URL, with a script run before the page's own.
@@ -57,7 +51,28 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
     // commits, just before it finishes), until its WKWebView says it isn't loading.
     .on_navigation({
       let (app, label) = (app.clone(), label.clone());
-      move |_url| { watch_loading(&app, &label); true }
+      move |url| {
+        // A PDF dropped on a card's page: WebKit would load it there, in the card's place. It
+        // becomes a PDF card of its own instead, the card dropped on staying as it was.
+        if url.scheme() == "file" {
+          if let Ok(path) = url.to_file_path() {
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+              let app = app.clone();
+              std::thread::spawn(move || match fs::read(&path) {
+                Ok(bytes) => {
+                  let doc = keep_doc(bytes);
+                  let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                  let _ = app.emit_to("main", "doc-dropped", json!({ "doc": doc, "name": name }));
+                }
+                Err(e) => eprintln!("dropped {} not read: {e}", path.display()),
+              });
+              return false;
+            }
+          }
+        }
+        watch_loading(&app, &label);
+        true
+      }
     })
     .on_page_load({
       let bar = app.clone();
@@ -92,7 +107,7 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
 
 /// Where each view goes, and which show: [{ label, x, y, w, h, shown }].
 #[tauri::command]
-fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
+fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>, window: Option<Vec<f64>>) {
   // All at once: every page, frame and cut changed in one transaction, on the main thread, so a
   // card and the cut round it in the page behind are never drawn a frame apart. A page not placed
   // before is first found through its web view (its view's address is then known).
@@ -112,6 +127,9 @@ fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
     let top = place.get("top").and_then(|t| t.as_f64()).unwrap_or(0.0);
     let head = place.get("head").and_then(|t| t.as_str()).map(String::from);
     let head_laid = place.get("headLaid").and_then(|t| t.as_f64()).unwrap_or(39.0);
+    // The page's own size, when the bar sets it apart from what shows (a card gliding: laid out
+    // once, as large as either end, and shown at its top left, cut by the card's edges).
+    let laid = place.get("laid").and_then(|l| l.as_array()).map(|l| (l[0].as_f64().unwrap_or(1.0).max(1.0), l[1].as_f64().unwrap_or(1.0).max(1.0)));
     // Its bottom corners' radii (left, right), following the window's where it sits in them.
     // How far the head reaches past the card's left, right and top (its outline while typing).
     let grow = place.get("grow").and_then(|g| g.as_array()).map(|g| (g[0].as_f64().unwrap_or(0.0), g[1].as_f64().unwrap_or(0.0))).unwrap_or((0.0, 0.0));
@@ -120,7 +138,7 @@ fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
     // The colour of its page's edge, the head's border colour (0–255 each).
     let edge = place.get("edge").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
     let fill = place.get("fill").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
-    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, grow, edge, fill };
+    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, grow, edge, fill, laid };
     match holder::page_of(&label) {
       Some(page) => known.push((page, p)),
       None => {
@@ -128,10 +146,14 @@ fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
       }
     }
   }
-  if known.is_empty() { return; }
+  // The window's own frame with them, when the bar moves it (its zoom, `zoomWindow`): set first, in
+  // the same turn, so its cards are placed for the size it now is, never a frame behind it.
+  let frame = window.filter(|r| r.len() == 4).zip(app.get_window("main").and_then(|w| w.ns_window().ok()).map(|p| p as usize));
+  if known.is_empty() && frame.is_none() { return; }
   let _ = app.run_on_main_thread(move || {
     objc2_quartz_core::CATransaction::begin();
     objc2_quartz_core::CATransaction::setDisableActions(true);
+    if let Some((r, ns)) = &frame { unsafe { set_window_frame(*ns, r[0], r[1], r[2], r[3]); } }
     // (Each still open: one closed since is passed over.)
     for (page, p) in known { if holder::page_of(&p.label) == Some(page) { holder::place(page as *mut std::ffi::c_void, p); } }
     objc2_quartz_core::CATransaction::commit();
@@ -324,7 +346,7 @@ mod holder {
     }
   );
 
-  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)> }
+  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)> }
 
   // Each page sits in two views of ours: a holder, what of it shows (clipped, masked, placed and
   // faded), and in that a scaler, the page's card, whose bounds are the page's own size while its
@@ -398,8 +420,11 @@ mod holder {
       holder.setFrame(NSRect::new(NSPoint::new(hx, flip(hy, hh)), NSSize::new(hw, hh)));
       // The card in the holder (whose origin is its bottom left), and the page's own size in it.
       let scale = p.zoom.max(0.01);
-      let laid = ((p.w / scale).round(), (p.h / scale).round());
-      scaler.setFrame(NSRect::new(NSPoint::new(p.x - hx, hh - (p.y - hy) - p.h), NSSize::new(p.w, p.h)));
+      let laid = p.laid.map(|(w, h)| (w.round(), h.round())).unwrap_or(((p.w / scale).round(), (p.h / scale).round()));
+      // Shown at its scale from the page's top left: the card's size unless laid apart from it, and
+      // then what's past the card is cut off by the holder.
+      let (sw, sh) = if p.laid.is_some() { (laid.0 * scale, laid.1 * scale) } else { (p.w, p.h) };
+      scaler.setFrame(NSRect::new(NSPoint::new(p.x - hx, hh - (p.y - hy) - sh), NSSize::new(sw, sh)));
       scaler.setBounds(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(laid.0, laid.1)));
       // Laid out again only when the page's own size changes (a card resized), never as it scales.
       // Left alone otherwise, so a docked Web Inspector keeps the room it took.
@@ -648,7 +673,7 @@ fn log(line: String) { eprintln!("bar: {line}"); }
 #[tauri::command]
 fn demo() -> bool { std::env::var("OPENP41GE_DEMO").is_ok() }
 
-/// The focus zone's bars: small windows of their own (`handle-left`, `handle-right`), attached to the
+/// The focus zone's half bars: small windows of their own (`handle-<side>-<end>`), attached to the
 /// main window, placed by the bar's page in its own points (the main window's content), here put on
 /// the screen where the main window is.
 #[tauri::command]
@@ -669,11 +694,37 @@ fn handles_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
     if shown {
       let _ = window.set_position(LogicalPosition::new(origin.x + n("x"), origin.y + n("y")));
       let _ = window.set_size(LogicalSize::new(n("w"), n("h")));
-      if !overlay && !window.is_visible().unwrap_or(false) { let _ = window.show(); }
+      if !overlay && !window.is_visible().unwrap_or(false) {
+        let _ = window.show();
+        // Attached to the main window again: hiding a child window detaches it, and shown again it
+        // was a window of its own, which went behind the main one once the app was left.
+        if let (Ok(parent), Ok(child)) = (main.ns_window(), window.ns_window()) {
+          let (parent, child) = (parent as usize, child as usize);
+          let _ = window.run_on_main_thread(move || unsafe {
+            let parent: &objc2_app_kit::NSWindow = &*(parent as *const objc2_app_kit::NSWindow);
+            let child: &objc2_app_kit::NSWindow = &*(child as *const objc2_app_kit::NSWindow);
+            parent.addChildWindow_ordered(child, objc2_app_kit::NSWindowOrderingMode::Above);
+          });
+        }
+      }
     } else if !overlay && window.is_visible().unwrap_or(false) {
       let _ = window.hide();
     }
     if overlay { clear(&window, !shown); }
+  }
+}
+
+/// Marks one of the main window's floating windows (the overlay, the focus zone's bars) transient,
+/// hidden in Mission Control (and the overlay, not attached to it, left out of its frame there).
+fn transient(window: &tauri::WebviewWindow) {
+  #[cfg(target_os = "macos")]
+  if let Ok(ns) = window.ns_window() {
+    let ns = ns as usize;
+    let _ = window.run_on_main_thread(move || unsafe {
+      use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+      let ns: &NSWindow = &*(ns as *const NSWindow);
+      ns.setCollectionBehavior(ns.collectionBehavior() | NSWindowCollectionBehavior::Transient | NSWindowCollectionBehavior::FullScreenAuxiliary);
+    });
   }
 }
 
@@ -761,6 +812,44 @@ fn pointer_at(app: tauri::AppHandle) -> Option<(f64, f64, bool)> {
     let _ = tx.send((p.x, y, pressed));
   });
   rx.recv_timeout(std::time::Duration::from_millis(500)).ok()
+}
+
+/// Points from the main screen's top, as the bar counts, to AppKit's from its bottom.
+fn main_screen_top() -> f64 {
+  let Some(mtm) = objc2::MainThreadMarker::new() else { return 0.0 };
+  objc2_app_kit::NSScreen::screens(mtm).firstObject().map(|s| s.frame().size.height).unwrap_or(0.0)
+}
+unsafe fn set_window_frame(ns: usize, x: f64, y: f64, w: f64, h: f64) {
+  use objc2_foundation::{NSPoint, NSRect, NSSize};
+  let ns: &objc2_app_kit::NSWindow = &*(ns as *const objc2_app_kit::NSWindow);
+  ns.setFrame_display(NSRect::new(NSPoint::new(x, main_screen_top() - y - h), NSSize::new(w, h)), true);
+}
+
+/// For a double-click on the window's top bar, which the bar answers itself (macOS's own zoom held
+/// the app up while it ran, so the cards caught up only once it ended): what the user's settings
+/// say it does (Desktop & Dock's "Double-click a window's title bar to"), the window's frame and
+/// its screen's visible frame, in points from the main screen's top left.
+#[tauri::command]
+fn window_zoom_info(app: tauri::AppHandle) -> Value {
+  let Some(window) = app.get_window("main") else { return Value::Null };
+  let Ok(ns) = window.ns_window() else { return Value::Null };
+  let ns = ns as usize;
+  let (tx, rx) = std::sync::mpsc::channel();
+  let _ = window.run_on_main_thread(move || unsafe {
+    use objc2_foundation::{NSRect, NSString, NSUserDefaults};
+    let ns: &objc2_app_kit::NSWindow = &*(ns as *const objc2_app_kit::NSWindow);
+    let top = main_screen_top();
+    let flip = |r: NSRect| json!([r.origin.x, top - r.origin.y - r.size.height, r.size.width, r.size.height]);
+    let visible = ns.screen().map(|s| s.visibleFrame()).unwrap_or(ns.frame());
+    let action = NSUserDefaults::standardUserDefaults().stringForKey(&NSString::from_str("AppleActionOnDoubleClick")).map(|s| s.to_string()).unwrap_or_else(|| "Maximize".into());
+    let _ = tx.send(json!({ "frame": flip(ns.frame()), "visible": flip(visible), "action": action }));
+  });
+  rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(Value::Null)
+}
+
+#[tauri::command]
+fn window_minimize(app: tauri::AppHandle) {
+  if let Some(window) = app.get_window("main") { let _ = window.minimize(); }
 }
 
 /// The window's own corner radius (macOS's, which differs between versions), for the cards in its
@@ -869,18 +958,68 @@ fn view_go(app: tauri::AppHandle, label: String, url: String) -> Result<(), Stri
   Ok(())
 }
 
+/// Asks before quitting (⌘Q, or ⌘W with nothing left to close), and quits if the user says so.
+#[tauri::command]
+fn ask_quit(app: tauri::AppHandle) {
+  let handle = app.clone();
+  let _ = app.run_on_main_thread(move || {
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn};
+    use objc2_foundation::{MainThreadMarker, NSString};
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str("Quit openp41ge?"));
+    alert.setInformativeText(&NSString::from_str("Your tabs and cards will be closed."));
+    alert.addButtonWithTitle(&NSString::from_str("Quit"));
+    alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    if alert.runModal() == NSAlertFirstButtonReturn { handle.exit(0); }
+  });
+}
+
+/// The app's menu: its own Close Card (⌘W), which the bar's page does (a card, then its tab, then
+/// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
+fn make_menu(app: &tauri::App) -> tauri::Result<()> {
+  use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+  let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
+  let quit = MenuItem::with_id(app, "quit", "Quit openp41ge", true, Some("CmdOrCtrl+Q"))?;
+  let sep = || PredefinedMenuItem::separator(app);
+  let app_menu = Submenu::with_items(app, "openp41ge", true, &[
+    &PredefinedMenuItem::about(app, None, None)?, &sep()?,
+    &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
+    &quit,
+  ])?;
+  let file = Submenu::with_items(app, "File", true, &[&close])?;
+  let edit = Submenu::with_items(app, "Edit", true, &[
+    &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
+    &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
+  ])?;
+  let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?])?;
+  app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &window])?)?;
+  app.on_menu_event(|app, event| match event.id().as_ref() {
+    "close-card" => { let _ = app.emit_to("main", "close-card", ()); }
+    "quit" => ask_quit(app.clone()),
+    _ => {}
+  });
+  Ok(())
+}
+
 fn main() {
   tauri::Builder::default()
-    .invoke_handler(tauri::generate_handler![family_apps, app_tab, log, demo, handles_place, app_call, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, site_icon, pointer_at])
-    // openp41ge has one window: closing it (⌘W too) quits, rather than leaving it running unseen.
+    .invoke_handler(tauri::generate_handler![ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at])
+    // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
+    // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
       if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) { window.app_handle().exit(0); }
     })
     .setup(|app| {
       let main = app.get_webview_window("main").expect("the main window, before it holds other views");
       let _ = holder::APP.set(app.handle().clone());
-      for side in ["left", "right"] {
-        tauri::WebviewWindowBuilder::new(app, format!("handle-{side}"), WebviewUrl::App(format!("handle.html?side={side}").into()))
+      make_menu(app)?;
+      // The focus zone's half bars, at the top and bottom of each of its edges, over the cards (its
+      // whole bars, in the middle, are the bar's page's, under them).
+      // And whole bars of their own (`middle`), only while the sides are closed: the edge is then
+      // the window's, and a bar half off it can't be the page's.
+      for (side, end) in [("left", "top"), ("left", "bottom"), ("right", "top"), ("right", "bottom"), ("left", "middle"), ("right", "middle")] {
+        tauri::WebviewWindowBuilder::new(app, format!("handle-{side}-{end}"), WebviewUrl::App(format!("handle.html?side={side}&end={end}").into()))
           .parent(&main)?
           .decorations(false)
           .transparent(true)
@@ -891,10 +1030,11 @@ fn main() {
           .focusable(false)
           .accept_first_mouse(true)
           .visible(false)
-          .inner_size(16.0, 64.0)
+          .inner_size(16.0, 30.0)
           .build()?;
-        let bar = app.get_webview_window(&format!("handle-{side}")).expect("the bar just made");
+        let bar = app.get_webview_window(&format!("handle-{side}-{end}")).expect("the bar just made");
         if let Ok(ns_window) = bar.ns_window() { hover::watch(app.handle(), ns_window); }
+        transient(&bar);
       }
       if let Ok(ns) = main.ns_window() { holder::route_moves(ns); }
       // The dock: a small floating bar at the window's bottom, centred (dock.html), over the cards.
@@ -914,8 +1054,15 @@ fn main() {
       let dock = app.get_webview_window("dock").expect("the dock just made");
       if let Ok(ns_window) = dock.ns_window() { hover::watch_dock(app.handle(), ns_window); }
       // Where a card dragged to the board's top would go, drawn over the pages, which cover this page.
+      // Not attached to the main window, as the bars are: Mission Control frames a window with the
+      // windows attached to it, and this one reaches 40pt past it while it draws (the user found the
+      // frame too big, 2026-12-14). Floating instead, over every window (it draws only while the
+      // user works in the main one, and nothing at rest), on every Space and over a full screen,
+      // and hidden in Mission Control (`transient`); placed on the main window by the bar's page
+      // each time it draws.
       let overlay = tauri::WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
-        .parent(&main)?
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -927,6 +1074,7 @@ fn main() {
         .inner_size(100.0, 100.0)
         .build()?;
       let _ = overlay.set_ignore_cursor_events(true);
+      transient(&overlay);
       clear(&overlay, true);
       let _ = overlay.show();
       let _ = main.set_focus();
@@ -967,7 +1115,7 @@ fn main() {
             continue;
           }
                     if js == "where" {
-            for name in ["main", "handle-left", "handle-right"] {
+            for name in ["main", "handle-left-top", "handle-left-bottom", "handle-right-top", "handle-right-bottom", "handle-left-middle", "handle-right-middle"] {
               if let Some(w) = handle.get_window(name) {
                 let scale = w.scale_factor().unwrap_or(1.0);
                 let p = w.inner_position().map(|p| p.to_logical::<f64>(scale)).ok();

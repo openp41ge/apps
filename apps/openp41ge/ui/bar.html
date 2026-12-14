@@ -47,6 +47,16 @@
   .tab.active .close:hover { background: var(--button-active); }
   .new-tab { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
   .new-tab:hover { background: var(--button-hover); color: var(--text); }
+  /* A card dragged over a tab (it goes into it) or a new tab's place (+, or the bar's empty part). */
+  .tab.drop, .new-tab.drop { background: color-mix(in srgb, var(--accent) 18%, var(--button-hover)); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }
+  /* The focus zone's whole bars, in the middle of its edges: this page's, under every card, so a
+     card over an edge hides it (its half bars at the top and bottom, windows of their own, show
+     over the cards). As the half bars (handle.html). */
+  .zone-bar { position: absolute; width: 16px; height: 64px; display: grid; place-items: center; cursor: ew-resize; }
+  .zone-bar[hidden] { display: none; }
+  .zone-bar .line { width: 4px; height: 44px; border-radius: 2px; background: var(--zone-bar, light-dark(#a1a1a8, #6e6e75)); opacity: 0.45; transition: background-color 0.15s, opacity 0.15s; }
+  .zone-bar.lit .line { background: var(--accent); opacity: 1; }
+  .zone-bar.closed .line { opacity: 1; }
   .pill { position: absolute; z-index: 6; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; transition: opacity 0.12s; }
   /* (Out of the way while a card's edge is lit, which it would sit just above.) */
   body.lighting-edge .pill { opacity: 0; }
@@ -131,7 +141,7 @@ let windowRadius = 16;
 const ICONS = {
   card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
   web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
-  app: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M14 4v16"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   full: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
@@ -158,14 +168,17 @@ let focusedCard = null;
 const tab = () => tabs.find((t) => t.id === activeTab);
 
 function newTab() {
-  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set() };
+  // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
+  // closing the active card, makes the one before it active again.)
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [] };
   tabs.push(t);
   return t;
 }
 
-// A card: { id, view (its native view's label), kind: start | web | app, title, url }.
-async function newCard(t, { kind = 'start', url, script = null, title = 'New card' } = {}, box = null) {
-  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, world: null };
+// A card: { id, view (its native view's label), kind: start | web | pdf, title, url, doc (a PDF's,
+// kept by the app while the card shows it) }.
+async function newCard(t, { kind = 'start', url, script = null, title = 'New card', doc = null } = {}, box = null) {
+  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, world: null };
   t.cards.push(card);
   t.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: t.cards.length === 1 ? 'whole' : null };
   t.order.push(card.id);
@@ -184,14 +197,19 @@ async function newCard(t, { kind = 'start', url, script = null, title = 'New car
 const cardOf = (id) => tabs.flatMap((t) => t.cards).find((c) => c.id === id);
 
 function removeCard(t, card) {
+  invoke('view_close', { label: card.view });
+  invoke('view_close', { label: card.head });
+  if (card.doc) invoke('doc_forget', { id: card.doc });
+  detachCard(t, card);
+}
+// Takes a card out of its tab, its views kept (closed, or moved to another tab).
+function detachCard(t, card) {
   const snap = t.boxes[card.id]?.snap;
   t.cards.splice(t.cards.indexOf(card), 1);
   delete t.boxes[card.id];
   t.order = t.order.filter((id) => id !== card.id);
   if (t.full === card.id) t.full = null;
   t.selected.delete(card.id);
-  invoke('view_close', { label: card.view });
-  invoke('view_close', { label: card.head });
   // Closed from a column, the columns left close up and share its room, gliding there, each
   // keeping its share of what's left. (A card dragged out of a column leaves it empty instead,
   // to be filled again.)
@@ -223,7 +241,11 @@ function fillColour() {
 const toFront = (t, id) => { t.order = [...t.order.filter((o) => o !== id), id]; };
 
 // --- Focus --------------------------------------------------------------------------------
-const board = () => ({ W: innerWidth, H: innerHeight - TOP });
+// The window's size: its page's, except while the bar resizes the window itself (`zoomWindow`),
+// when the cards are laid out for the size it's given in the same step, ahead of the page's own.
+let viewSize = null;
+const viewW = () => viewSize?.w ?? innerWidth, viewH = () => viewSize?.h ?? innerHeight;
+const board = () => ({ W: viewW(), H: viewH() - TOP });
 const fullFrom = (t) => (1 - t.zone) / 2; // where cards start to shrink, from each side
 
 // A card dragged to the top fills a column of the focus area: `i/n`, the i-th of n columns side
@@ -548,7 +570,10 @@ function between(a, f, p) {
   const k = ease(p);
   const mix = (a, b) => a + (b - a) * k;
   {
-    // Laid out at a size that moves from one end's to the other's, shown at a zoom that does too.
+    // Shown at a size and zoom that move from one end's to the other's, the page laid out only once,
+    // as large as either end's (`laid`), and cut by the card's edges: laid out again each frame, its
+    // drawing lagged behind the card and caught up once it stopped (the user's choice, 2026-12-13:
+    // one smooth movement). It takes the end's own size when the glide ends.
     const s = mix(a.s, f.s);
     const lw = mix(a.w / a.s, f.w / f.s), lh = mix((a.h - a.head) / a.s, (f.h - f.head) / f.s);
     const head = mix(a.head, f.head);
@@ -556,12 +581,17 @@ function between(a, f, p) {
     const cx = mix(a.x + a.w / 2, f.x + f.w / 2), cy = mix(a.y + a.h / 2, f.y + f.h / 2);
     const alpha = f.alpha < a.alpha ? a.alpha + (f.alpha - a.alpha) * clamp((p - 0.75) / 0.25, 0, 1)
       : f.alpha > a.alpha ? a.alpha + (f.alpha - a.alpha) * clamp(p / 0.25, 0, 1) : f.alpha;
-    return { ...f, x: cx - w / 2, y: cy - h / 2, w, h, s, head: Math.round(head), alpha, template: false, sizable: false };
+    const laid = { w: Math.max(a.w / a.s, f.w / f.s), h: Math.max((a.h - a.head) / a.s, (f.h - f.head) / f.s) };
+    return { ...f, x: cx - w / 2, y: cy - h / 2, w, h, s, head: Math.round(head), alpha, laid, template: false, sizable: false };
   }
 }
 
 function render() {
   const t = tab();
+  // The active card, noted in its tab's history as it changes.
+  if (t && focusedCard && t.history.at(-1) !== focusedCard && t.cards.some((c) => c.id === focusedCard)) {
+    t.history = [...t.history.filter((id) => id !== focusedCard), focusedCard];
+  }
   document.body.classList.toggle('lighting-edge', !!edgeLit);
   drawTabs();
   if (!t) return;
@@ -608,6 +638,49 @@ function cutAway(r, over) {
 
 let stacked = ''; // the order the pages were last stacked in
 let pendingPlaces = null;
+let pendingWindow = null; // the window's frame, sent with the places (`zoomWindow`)
+
+// A double-click on the top bar zooms the window, as macOS's does, or what the user's settings say
+// (minimise, or nothing). The bar resizes the window itself, a step a frame, each step's frame set
+// with the cards' places for it in one go: macOS's own zoom held the app up until it ended, and the
+// cards caught up only then (the user's choice, 2026-12-13: one smooth movement).
+const ZOOM_TIME = 260;
+let unzoomed = null, zooming = false;
+async function zoomWindow() {
+  if (zooming) return;
+  const info = await invoke('window_zoom_info');
+  if (!info) return;
+  if (/mini/i.test(info.action)) return invoke('window_minimize');
+  if (/none/i.test(info.action)) return;
+  const near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 2);
+  const zoomed = near(info.frame, info.visible);
+  const from = info.frame, to = zoomed ? unzoomed : info.visible;
+  if (!to || near(from, to)) return;
+  if (!zoomed) unzoomed = from;
+  zooming = true;
+  const start = performance.now();
+  const step = () => {
+    const k = ease(clamp((performance.now() - start) / ZOOM_TIME, 0, 1));
+    const r = from.map((n, i) => Math.round(n + (to[i] - n) * k));
+    viewSize = { w: r[2], h: r[3] };
+    pendingWindow = r;
+    render();
+    if (k < 1) return requestAnimationFrame(step);
+    // Once the page itself is that size, its own again.
+    zooming = false;
+    setTimeout(() => { if (!zooming) { viewSize = null; render(); } }, 100);
+  };
+  step();
+}
+// On the press (a drag's first): the second's, before Tauri's own handling of the drag region.
+function zoomOnDoubleClick(node) {
+  node.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.detail !== 2) return;
+    e.stopPropagation();
+    e.preventDefault();
+    zoomWindow();
+  });
+}
 function placeViews(t, { frames }) {
   const places = [];
   const hidden = (card) => ({ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false });
@@ -636,9 +709,9 @@ function placeViews(t, { frames }) {
     // Once its small card starts to show (fading in under it), its page and head take nothing: a
     // press anywhere on it is the small card's, which drags it.
     const hits = f.alpha < 1 || f.pulling ? [] : cutAway(own, front.map((o) => (o.sizable ? { x: o.x - GRIP_OUT, y: TOP + o.y - GRIP_OUT, w: o.w + 2 * GRIP_OUT, h: o.h + 2 * GRIP_OUT } : { x: o.x, y: TOP + o.y, w: o.w, h: o.h })));
-    places.push({ ...page, label: f.card.view, shown: !f.template, zoom: f.s, alpha: f.alpha, front: restack,
+    places.push({ ...page, label: f.card.view, shown: !f.template, zoom: f.s, laid: f.laid ? [f.laid.w, f.laid.h] : null, alpha: f.alpha, front: restack,
       shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
-      head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, innerWidth, innerHeight - TOP] : null });
+      head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
     tellHead(t, f);
   });
   for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
@@ -648,27 +721,29 @@ function placeViews(t, { frames }) {
   // (A restacking asked for by a drawing not sent is kept.)
   if (pendingPlaces?.some((p) => p.front)) for (const p of places) if (p.shown !== false) p.front = true;
   pendingPlaces = places;
-  if (first) requestAnimationFrame(() => { const latest = pendingPlaces; pendingPlaces = null; invoke('views_place', { places: latest }); });
+  if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
 }
 
 function drawTabs() {
   const row = document.getElementById('tabs');
   row.replaceChildren();
   for (const t of tabs) {
-    const node = el('div', `tab${t.id === activeTab ? ' active' : ''}`);
+    const node = el('div', `tab${t.id === activeTab ? ' active' : ''}${tabDrop?.to === t ? ' drop' : ''}`);
+    node.dataset.tab = t.id;
     const first = cardOf(t.order.at(-1));
     const title = el('span', 'title');
     title.textContent = first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
     const close = el('span', 'close', ICONS.close);
     close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
     node.append(title, close);
-    node.addEventListener('click', () => { activeTab = t.id; render(); });
+    node.addEventListener('click', () => showTab(t));
     row.append(node);
   }
   const fill = el('div', 'fill');
   fill.setAttribute('data-tauri-drag-region', '');
+  zoomOnDoubleClick(fill);
   // New tab: just after the last tab (the user's choice), with one new card in it.
-  const plus = el('div', 'new-tab', ICONS.plus);
+  const plus = el('div', `new-tab${tabDrop?.fresh ? ' drop' : ''}`, ICONS.plus);
   plus.title = 'New tab';
   plus.addEventListener('click', async () => {
     const t = newTab();
@@ -688,12 +763,39 @@ function drawTabs() {
   }
 }
 
+// ⌘W (the menu's Close Card): the active card closes, and the one active before it in its tab is
+// active again; in a tab with no cards, the tab closes; with only that tab left, the app asks
+// whether to quit (the user's choices, 2026-12-14).
+listen('close-card', () => closeActive());
+function closeActive() {
+  const t = tab();
+  if (!t) return;
+  if (!t.cards.length) return tabs.length > 1 ? closeTab(t) : invoke('ask_quit');
+  const alive = (id) => t.cards.some((c) => c.id === id);
+  const id = (alive(focusedCard) && focusedCard) || [...t.history].reverse().find(alive) || t.order.at(-1);
+  removeCard(t, cardOf(id));
+  t.history = t.history.filter(alive);
+  const next = t.history.at(-1) ?? t.order.at(-1) ?? null;
+  focusedCard = next;
+  if (next) {
+    toFront(t, next);
+    invoke('view_focus', { label: cardOf(next).view });
+  }
+  render();
+}
+
 function closeTab(t) {
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
   if (!tabs.length) newTab();
-  if (!tabs.some((o) => o.id === activeTab)) activeTab = tabs[Math.max(0, at - 1)].id;
+  if (!tabs.some((o) => o.id === activeTab)) return showTab(tabs[Math.max(0, at - 1)]);
+  render();
+}
+// A tab shown: the card last active there is active again.
+function showTab(t) {
+  activeTab = t.id;
+  focusedCard = t.history.filter((id) => t.cards.some((c) => c.id === id)).at(-1) ?? null;
   render();
 }
 
@@ -723,7 +825,8 @@ document.addEventListener('dragover', (e) => {
   const t = tab();
   const py = e.clientY - TOP;
   const target = t && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
-  e.dataTransfer.dropEffect = target ? 'copy' : 'none';
+  // (Files are taken anywhere on this page: see the drop.)
+  e.dataTransfer.dropEffect = target || e.dataTransfer.types.includes('Files') ? 'copy' : 'none';
   linkDrag ??= {};
   linkDrag.target = target;
   showOverlay(target && targetRect(t, target));
@@ -736,6 +839,7 @@ document.addEventListener('drop', async (e) => {
   e.preventDefault();
   const target = linkDrag?.target;
   endLinkDrag();
+  if (await dropFiles(e.dataTransfer.files, target)) return;
   const url = droppedUrl(e.dataTransfer), t = tab();
   if (!target || !url || !t) return;
   let title;
@@ -747,28 +851,101 @@ document.addEventListener('drop', async (e) => {
   glide(t, () => snapTo(t, fresh.id, target));
 });
 
-async function addCard(t) {
+// PDFs dropped on the window (on its page: a card's page takes its own drops), each a PDF card: at
+// the top's place offered, as a link is, else where the dock's + puts a new card. Gives whether
+// there were any.
+async function dropFiles(files, target) {
+  const pdfs = [...files].filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+  const t = tab();
+  if (!pdfs.length || !t) return false;
+  for (const file of pdfs) {
+    const doc = await invoke('doc_keep', new Uint8Array(await file.arrayBuffer()));
+    await openPdf(t, doc, file.name.replace(/\.pdf$/i, ''), target);
+    target = null;
+  }
+  return true;
+}
+// A PDF card in the tab `t`, for a document the app keeps (`doc`): at `target` (a place the top
+// offers), else where the dock's + puts a new card.
+async function openPdf(t, doc, name, target = null) {
+  const what = { kind: 'pdf', url: `pdf.html?doc=${doc}&name=${encodeURIComponent(name)}`, title: name, doc };
+  if (!target || t.mode !== 'focus' || t.full) return addCard(t, what);
+  const snap = target.slot ?? `${target.insert}/${target.m + 1}`;
+  const fresh = await newCard(t, what, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
+  t.full = null;
+  focusedCard = fresh.id;
+  glide(t, () => snapTo(t, fresh.id, target));
+  return fresh;
+}
+// A PDF dropped on a card's page, which the app kept rather than loading it there (the card's
+// place): a card of its own in the tab showing.
+listen('doc-dropped', ({ payload }) => { const t = tab(); if (t) openPdf(t, payload.doc, payload.name); });
+
+// Where a card coming into the tab `t` goes: into a column left empty, else a new column at the
+// right end while every card stays its least width or wider, else filling the focus area.
+function placeFor(t, card) {
   const cols = columnsOf(t);
   let target = { slot: '0/1' };
   const n = cols[0]?.n;
   if (cols.length && cols.every((c) => c.n === n)) {
     const free = [...Array(n).keys()].find((i) => !cols.some((c) => c.i === i));
     const m = cols.length, FW = t.zone * board().W;
-    const widest = Math.max(leastOf({ kind: 'start' }).w, ...cols.map((c) => leastOf(cardOf(c.id)).w));
+    const widest = Math.max(leastOf(card).w, ...cols.map((c) => leastOf(cardOf(c.id)).w));
     if (free !== undefined) target = { slot: `${free}/${n}` };
     else if ((FW - 2 * GAP - m * HALF_GAP) / (m + 1) >= widest) target = { insert: m, m };
   }
+  return target;
+}
+
+async function addCard(t, what = {}) {
+  const target = placeFor(t, { kind: what.kind ?? 'start' });
   const snap = target.slot ?? `${target.m}/${target.m + 1}`;
-  const fresh = await newCard(t, {}, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
+  const fresh = await newCard(t, what, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
   t.full = null;
   focusedCard = fresh.id;
   glide(t, () => snapTo(t, fresh.id, target));
+  return fresh;
+}
+
+// A card moved to another tab (`to`), or to a new one: taken out of its own, placed as a new card
+// would be there, and that tab shown with it in front. A tab it leaves empty closes, as a window
+// a browser's last tab is dragged out of does.
+let tabDrop = null; // while a card is dragged over the tab bar: { to: a tab } or { fresh: true }
+// With `box`, it goes there instead (a card still being dragged, under the pointer).
+function moveCard(from, card, { to = null, box = null } = {}) {
+  detachCard(from, card);
+  to ??= newTab();
+  const target = box ? null : placeFor(to, card);
+  to.cards.push(card);
+  to.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: target.slot ?? `${target.m}/${target.m + 1}` };
+  to.order.push(card.id);
+  to.full = null;
+  if (!from.cards.length) tabs.splice(tabs.indexOf(from), 1);
+  activeTab = to.id;
+  focusedCard = card.id;
+  stacked = '';
+  if (target) glide(to, () => snapTo(to, card.id, target)); else render();
+}
+// How long a card is held over another tab before that tab opens, the card going with it (as a
+// Finder folder springs open under a dragged file).
+const SPRING_OPEN = 1000;
+// What the tab bar offers a card dragged over it at (x, y): another tab to go into, or + and the
+// bar's empty part for a new tab; its own tab offers nothing (the top's places for it, as below).
+function tabDropAt(t, x, y) {
+  if (y >= TOP) return null;
+  const node = document.elementFromPoint(x, y)?.closest('.tab, .new-tab, .fill');
+  if (!node) return null;
+  if (node.classList.contains('tab')) {
+    const to = tabs.find((o) => o.id === node.dataset.tab);
+    return to && to !== t ? { to } : null;
+  }
+  return t.cards.length > 1 ? { fresh: true } : null;
 }
 
 function drawStage(t, { frames }) {
   const stage = document.getElementById('stage');
   stage.className = t.mode === 'canvas' ? 'canvas' : '';
-  stage.replaceChildren();
+  stage.replaceChildren(...zoneBars);
   if (!frames.length) {
     const empty = el('div', 'empty');
     Object.assign(empty.style, { left: '0', top: '0', right: '0', bottom: '0' });
@@ -1178,17 +1355,30 @@ function syncOverlay() {
   // The lines lit: the column gap's (2 wide, down its middle) or an edge's.
   const lines = [...(overlayLine ? [{ x: overlayLine.x - EDGE_T / 2, y: overlayLine.y, w: EDGE_T, h: overlayLine.h }] : []), ...(overlayEdge ?? [])];
   const { W, H } = board();
-  const key = JSON.stringify([W, H, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
-  if (key === overlaid) return;
-  overlaid = key;
-  // The overlay reaches OVER_PAST past the board every way, over the tab bar and off the window's
-  // edges, so the lines can run past them (the user's choice); its dimming is the board's alone.
+  // While it draws, the overlay reaches OVER_PAST past the board every way, over the tab bar and off
+  // the window's edges, so the lines can run past them (the user's choice); its dimming is the
+  // board's alone. Drawing nothing, it's the board's size, a moment after (once what it drew has
+  // faded): Mission Control frames a window with the windows attached to it, and the window had
+  // 40pt of nothing round it there (the user found it, 2026-12-14).
   // Always shown (nothing drawn is see-through), so what it draws fades in and out as it should:
   // shown only as it was needed, its dimming appeared at once.
-  const M = OVER_PAST, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
-  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
+  if (overlayRects.length || lines.length) {
+    clearTimeout(overShrink);
+    overShrink = 0;
+    overReach = OVER_PAST;
+  } else if (overReach && !overShrink) {
+    overShrink = setTimeout(() => { overShrink = 0; overReach = 0; syncOverlay(); }, 500);
+  }
+  // (The overlay isn't attached to the window: placed again each time it starts drawing after
+  // resting, as its size changes then, so a window moved meanwhile has it on it again.)
+  const key = JSON.stringify([W, H, overReach, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
+  if (key === overlaid) return;
+  overlaid = key;
+  const M = overReach, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
   invoke('handles_place', { places: [{ label: 'overlay', x: -M, y: TOP - M, w: W + 2 * M, h: H + 2 * M, shown: true }] });
+  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
 }
+let overReach = OVER_PAST, overShrink = 0; // how far the overlay reaches past the board now
 // The focus area and the two sides, as the zone is dragged.
 function zoneRects(t) {
   const { W, H } = board();
@@ -1221,8 +1411,34 @@ function beginDrag(t, card, sx, sy) {
   const gy = sy - TOP - g0.top, inHead = gy < g0.head;
   const fHead = gy / g0.head, fPage = (gy - g0.head) / Math.max(g0.page, 1);
   let moved = false, target = null, lastX = null;
+  const column = box.snap; // (its column, left empty while it's dragged)
+  // Gone to another tab: the column it left closes up, as for a card closed.
+  const leaveColumn = () => { if (column && !columnsOf(t, card.id).some((c) => t.boxes[c.id].snap === column)) box.snap = column; };
+  // Held over another tab: that tab opens with the card in it, hanging under the pointer, and the
+  // drag goes on there (`handover`, the same drag in that tab).
+  let springTo = null, springTimer = 0, handover = null, at = [sx, sy];
+  const springOpen = () => {
+    const to = springTo, [x, y] = at;
+    springTo = null;
+    tabDrop = null;
+    dragging = null;
+    showOverlay(null);
+    delete box.loose;
+    // (Its size as it's being dragged, before its column is given back to close up.)
+    const { W, H } = board();
+    const next = { cx: x / W, cy: 0.5, w: box.w, h: box.h, snap: null };
+    leaveColumn();
+    moveCard(t, card, { to, box: next });
+    // Its head just under the tab bar, its middle under the pointer.
+    const r = shown(to, next);
+    next.cy += (GAP - r.y) / H;
+    keepInside(to, next, { across: sidesOpen(to) });
+    handover = beginDrag(to, card, x, y);
+  };
   return {
     move(x, y) {
+      if (handover) return handover.move(x, y);
+      at = [x, y];
       if (!moved && Math.hypot(x - sx, y - sy) < 4) return;
       if (!moved) {
         moved = true;
@@ -1266,13 +1482,29 @@ function beginDrag(t, card, sx, sy) {
         if (r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H) delete box.loose;
       }
       if (!box.loose) keepInside(t, box, { across: sidesOpen(t) });
-      target = py < SNAP_TOP ? snapTarget(t, px, card.id) : null;
+      tabDrop = tabDropAt(t, x, y);
+      if ((tabDrop?.to ?? null) !== springTo) {
+        clearTimeout(springTimer);
+        springTo = tabDrop?.to ?? null;
+        if (springTo) springTimer = setTimeout(springOpen, SPRING_OPEN);
+      }
+      target = !tabDrop && py < SNAP_TOP ? snapTarget(t, px, card.id) : null;
       showOverlay(target && targetRect(t, target));
       soon();
     },
     end() {
+      clearTimeout(springTimer);
+      if (handover) return handover.end();
       dragging = null;
       showOverlay(null);
+      // Let go on another tab, or on a new tab's place: the card goes there.
+      if (tabDrop) {
+        const into = tabDrop;
+        tabDrop = null;
+        delete box.loose;
+        leaveColumn();
+        return moveCard(t, card, into);
+      }
       // (Settling into a side, wholly in it: glided there.)
       if (box.loose) { delete box.loose; if (!target) return glide(t, () => keepInside(t, box)); }
       if (target) return glide(t, () => snapTo(t, card.id, target));
@@ -1305,7 +1537,7 @@ let litSoon = null; // an edge about to light: { key, timer }
 function cancelLight() { if (litSoon) clearTimeout(litSoon.timer); litSoon = null; }
 // Over the dock (its window, over the cards' bottom edges): no edge lights there.
 const overDock = (x, y) => {
-  const dx = innerWidth / 2 - DOCK.w / 2, dy = innerHeight - DOCK.h - DOCK.below;
+  const dx = viewW() / 2 - DOCK.w / 2, dy = viewH() - DOCK.h - DOCK.below;
   return x >= dx && x < dx + DOCK.w && y >= dy && y < dy + DOCK.h;
 };
 const overGrip = (g, [x, y]) => { if (overDock(x, y)) return false; const r = g.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
@@ -1581,25 +1813,82 @@ const zoneState = { hover: false, active: false, open: null };
 const onBar = () => zoneState.hover || zoneState.active;
 const lightBars = () => {
   const shown = { hover: zoneState.hover && !resizing && !holding, active: zoneState.active, open: !!zoneState.open };
-  for (const label of ['handle-left', 'handle-right']) window.__TAURI__.event.emitTo(label, 'zone-state', shown);
+  for (const label of BAR_WINDOWS) window.__TAURI__.event.emitTo(label, 'zone-state', shown);
+  for (const bar of zoneBars) {
+    bar.classList.toggle('lit', shown.hover || shown.active);
+    bar.classList.toggle('closed', !shown.open);
+  }
 };
+let barsInPage = false; // the whole bars this page's (the sides open), else windows of their own
+const BAR_WINDOWS = ['handle-left-top', 'handle-left-bottom', 'handle-right-top', 'handle-right-bottom', 'handle-left-middle', 'handle-right-middle'];
+const HALF_BAR = { w: 16, h: 30 };
+// The whole bars, in this page (in the stage, under its cards' faces too): pressed and dragged as
+// the half bars are, from here.
+const zoneBars = ['left', 'right'].map((side) => {
+  const bar = el('div', 'zone-bar', '<div class="line"></div>');
+  bar.hidden = true;
+  bar.addEventListener('pointerenter', () => zoneHover(true));
+  bar.addEventListener('pointerleave', () => zoneHover(false));
+  bar.addEventListener('dblclick', () => zoneToggle());
+  // Followed by asking the app where the pointer is while the button is held, as a card dragged by
+  // its head is: over a card's page, that page takes the pointer's moves, and this page hears none.
+  bar.addEventListener('pointerdown', async (event) => {
+    if (event.button !== 0 || event.detail > 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const start = event.clientX;
+    zoneDrag({ side, start: true });
+    let last = start;
+    for (;;) {
+      await new Promise((done) => setTimeout(done, 16));
+      const at = await invoke('pointer_at').catch(() => null);
+      if (!at || !at[2]) break;
+      if (at[0] !== last) zoneDrag({ side, dx: (last = at[0]) - start });
+    }
+    zoneDrag({ done: true });
+  });
+  return bar;
+});
 // A bar's page, started after the state was sent: told again.
 listen('handle-ready', () => lightBars());
 
-// The focus zone's bars, half over its edges (half off the window's, at full width): small windows
-// of their own (handle.html), as a card's page would cover anything this page drew there. Either
+// The focus zone's bars, half over its edges (half off the window's, at full width): a whole one in
+// the middle of each, this page's, under the cards (hidden by a card over the edge), and a half one
+// at its top and bottom, small windows of their own (handle.html), over the cards. Either
 // one dragged widens or narrows the zone from both sides, centred; double-clicked, it goes back to
 // the whole width, or from there to 60%.
 function placeHandles(t, extras) {
   const edges = t.mode === 'focus' && !t.full && extras.find((x) => x.kind === 'zone-edges');
-  const at = (x) => ({ x: x - HANDLE.w / 2, y: TOP + edges.middle - HANDLE.h / 2, w: HANDLE.w, h: HANDLE.h, shown: true });
+  // With the sides closed, the edges are the window's: the whole bars, half off it, are windows of
+  // their own then (nothing beside them to hide them under), centred on the line along its edge, half
+  // in and half out (the user's choice, 2026-12-14: that line, macOS's, is half a point in from the
+  // window's content's edge, measured on screen; the windows go on whole points, so the bar's
+  // window is on the edge and its bar half a point in, handle.html's `closed`); with the sides
+  // open, a point inside the focus area's edges.
+  // (Not changed while one's being dragged: a bar hidden under the pointer would drop it.)
+  const open = sidesOpen(t);
+  const inset = open ? 1 : 0;
+  const xs = edges ? [edges.left + inset, edges.right - inset] : [];
+  // Switched, the bar under the pointer (if any) is gone without saying the pointer left it (a
+  // double-click on one closing or opening the sides): not pointed at, until the next bar says so.
+  if (!zoneState.active && barsInPage !== open) {
+    barsInPage = open;
+    if (zoneState.hover) setTimeout(() => zoneHover(false));
+  }
+  zoneBars.forEach((bar, i) => {
+    bar.hidden = !edges || !barsInPage;
+    if (edges) Object.assign(bar.style, { left: `${xs[i] - HANDLE.w / 2}px`, top: `${edges.middle - HANDLE.h / 2}px` });
+  });
+  // The half bars: one hanging from the board's top, one standing on the window's bottom.
+  const half = (label, x, top) => ({ label, x: x - HALF_BAR.w / 2, y: top ? TOP : viewH() - HALF_BAR.h, w: HALF_BAR.w, h: HALF_BAR.h, shown: true });
   const dock = { label: 'dock', ...dockRest(), shown: true };
   invoke('handles_place', { places: [...(edges
-    ? [{ label: 'handle-left', ...at(edges.left + 1) }, { label: 'handle-right', ...at(edges.right - 1) }]
-    : [{ label: 'handle-left', shown: false }, { label: 'handle-right', shown: false }]), dock] });
+    ? [half('handle-left-top', xs[0], true), half('handle-left-bottom', xs[0], false), half('handle-right-top', xs[1], true), half('handle-right-bottom', xs[1], false),
+      ...['left', 'right'].map((side, i) => (barsInPage ? { label: `handle-${side}-middle`, shown: false }
+        : { label: `handle-${side}-middle`, x: xs[i] - HANDLE.w / 2, y: TOP + edges.middle - HANDLE.h / 2, w: HANDLE.w, h: HANDLE.h, shown: true }))]
+    : BAR_WINDOWS.map((label) => ({ label, shown: false }))), dock] });
   // Whether the sides show: the bars faint only then (over the window's edge, its line showed
   // through them).
-  const open = sidesOpen(t);
   if (open !== zoneState.open) { zoneState.open = open; lightBars(); }
 }
 // The dock (dock.html): its window, room round its bar for the shadow, and how far its bottom
@@ -1655,7 +1944,7 @@ const DOCK_CARD = { w: 150, h: 120 }, GROW = 3, RISE = 180;
 // (Its full size: the small card's, GROW times over.)
 const PULLED = { w: DOCK_CARD.w * GROW, h: DOCK_CARD.h * GROW };
 let pull = null; // { x, y (the press, in the window), fx, fy (where on the card), s0, last, s, card, made, released }
-function dockRest() { return { x: innerWidth / 2 - DOCK.w / 2, y: innerHeight - DOCK.h - DOCK.below, w: DOCK.w, h: DOCK.h }; }
+function dockRest() { return { x: viewW() / 2 - DOCK.w / 2, y: viewH() - DOCK.h - DOCK.below, w: DOCK.w, h: DOCK.h }; }
 const emitDock = (event, payload = {}) => window.__TAURI__.event.emitTo('dock', event, payload);
 // The pulled card's box: scale `s`, the point pressed at the pointer.
 function pullBox(it) {
@@ -1772,14 +2061,16 @@ listen('dock-pull', async ({ payload }) => {
     pullBack(it);
   }
 });
-listen('zone-hover', ({ payload }) => {
-  zoneState.hover = payload.on;
-  if (payload.on && !resizing && !holding) { cancelLight(); if (edgeLit) { edgeLit = null; render(); } }
+listen('zone-hover', ({ payload }) => zoneHover(payload.on));
+function zoneHover(on) {
+  zoneState.hover = on;
+  if (on && !resizing && !holding) { cancelLight(); if (edgeLit) { edgeLit = null; render(); } }
   lightBars();
-});
+}
 
 let boxesAtStart = {}, zoneAtStart = 1, closingSides = false, zoneMoved = false;
-listen('zone-drag', ({ payload }) => {
+listen('zone-drag', ({ payload }) => zoneDrag(payload));
+function zoneDrag(payload) {
   const t = tab();
   if (payload.done) {
     zoneState.active = false;
@@ -1792,7 +2083,7 @@ listen('zone-drag', ({ payload }) => {
   // (The outlines only once it moves: a press, or a double-click, shows none.)
   if (payload.start) { zoneState.active = true; zoneMoved = false; lightBars(); boxesAtStart = structuredClone(t.boxes); return (zoneAtStart = t.zone); }
   // The edge dragged, from where it was: the zone the same distance from the middle the other side.
-  const W = innerWidth;
+  const W = viewW();
   if (!zoneMoved && Math.abs(payload.dx) < 3) return;
   zoneMoved = true;
   const edge = payload.side === 'left' ? (W - zoneAtStart * W) / 2 + payload.dx : (W + zoneAtStart * W) / 2 + payload.dx;
@@ -1809,62 +2100,13 @@ listen('zone-drag', ({ payload }) => {
   fly(t.order.filter((id) => !!t.boxes[id].off !== wasOff.has(id)));
   showOverlay(closingSides ? { x: GAP, y: GAP, w: board().W - 2 * GAP, h: board().H - 2 * GAP } : zoneRects(t));
   soon();
-});
-listen('zone-toggle', () => {
+}
+listen('zone-toggle', () => zoneToggle());
+function zoneToggle() {
   const t = tab();
   glide(t, () => setZone(t, t.zone > 0.99 ? 0.6 : 1));
-});
-
-// --- Apps ----------------------------------------------------------------------------------
-// A board chosen on a new card takes the card's place: its page, with `window.<app>` over HTTP.
-async function openApp(card, { app, request, title }) {
-  const { api, gid } = await invoke('app_tab', { url: app.url, open: request });
-  invoke('view_close', { label: card.view });
-  card.view = newId('v');
-  card.kind = 'app';
-  card.title = title ?? app.name;
-  await invoke('view_open', { label: card.view, url: `${app.url}/page/index.html`, script: appScript(app.url, gid, api), x: 0, y: TOOLS, w: 10, h: 10 });
-  render();
 }
 
-function appScript(base, gid, api) {
-  return `(() => {
-  const BASE = ${JSON.stringify(base)}, GID = ${JSON.stringify(gid)}, API = ${JSON.stringify(api)};
-  if (!location.href.startsWith(BASE)) return;
-  const bytes = (u8) => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return { $bytes: btoa(s) }; };
-  const toWire = (v) => v instanceof ArrayBuffer ? bytes(new Uint8Array(v)) : ArrayBuffer.isView(v) ? bytes(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))
-    : Array.isArray(v) ? v.map(toWire) : v && typeof v === 'object' && v.constructor === Object ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toWire(x)])) : v;
-  const fromWire = (v) => Array.isArray(v) ? v.map(fromWire) : v && typeof v === 'object'
-    ? (typeof v.$bytes === 'string' && Object.keys(v).length === 1 ? Uint8Array.from(atob(v.$bytes), (c) => c.charCodeAt(0)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromWire(x)])))
-    : v;
-  // What the app sends before the page listens waits for the page's first listener on that channel.
-  const listeners = {}, held = {};
-  const events = new EventSource(BASE + '/tabs/' + GID + '/events');
-  events.onmessage = (e) => {
-    const { channel, value } = JSON.parse(e.data);
-    if (!listeners[channel]) return (held[channel] ??= []).push(value);
-    for (const f of listeners[channel]) f(fromWire(value));
-  };
-  const call = async (channel, args) => {
-    const res = await fetch(BASE + '/tabs/' + GID + '/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, args: toWire(args) }) });
-    const out = fromWire(await res.json());
-    if (!out.ok) throw new Error(out.error);
-    return out.value;
-  };
-  const api = { platform: 'darwin', windowId: GID, tabKind: 'document', pathForFile: () => null };
-  for (const [name, channel] of Object.entries(API.calls)) api[name] = (...args) => call(channel, args);
-  for (const [name, channel] of Object.entries(API.events)) api[name] = (f) => {
-    (listeners[channel] ??= []).push(f);
-    for (const value of held[channel]?.splice(0) ?? []) setTimeout(() => f(fromWire(value)));
-  };
-  window[API.id] = api;
-})();`;
-}
-
-listen('open', ({ payload }) => {
-  const card = cardOf(payload.card);
-  if (card && payload.kind === 'app') openApp(card, payload).catch((error) => say(`open failed ${error}`));
-});
 // A press on a card's page (only where it shows) brings the card to the front.
 listen('view-pressed', ({ payload }) => {
   const t = tab();
@@ -1903,19 +2145,21 @@ function iconFor(card) {
 }
 listen('view-title', ({ payload }) => {
   for (const t of tabs) for (const card of t.cards) {
-    if (card.view !== payload.label || !payload.title || card.kind === 'app') continue;
+    if (card.view !== payload.label || !payload.title) continue;
     if (payload.title === 'New card' && card.kind === 'start') continue;
+    if (card.kind !== 'start' && card.kind !== 'web') continue;
     card.kind = 'web';
     card.title = payload.title;
   }
   render();
 });
 addEventListener('resize', render);
+zoomOnDoubleClick(document.getElementById('strip'));
 
 invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`); render(); }).catch(() => {});
 
 // The demo: Hacker News and Wikipedia side by side, each filling half the focus area; and a second
-// tab with a SmartPlan board.
+// tab with a new card.
 (async () => {
   const t = newTab();
   activeTab = t.id;
@@ -1929,12 +2173,7 @@ invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`
   await newCard(t, { kind: 'web', url: 'https://news.ycombinator.com', title: 'Hacker News' }, { cx: 0.3, cy: 0.5, w: 0.5, h: 0.8, snap: 'left' });
   await newCard(t, { kind: 'web', url: 'https://en.wikipedia.org/wiki/Big_Buck_Bunny', title: 'Wikipedia' }, { cx: 0.7, cy: 0.5, w: 0.5, h: 0.8, snap: 'right' });
   render();
-  const second = newTab();
-  const plan = (await invoke('family_apps')).find((a) => a.app === 'smartplan');
-  if (plan) {
-    const board = await newCard(second, { title: 'Website relaunch' });
-    await openApp(board, { app: plan, request: { boardId: 'mxks47yq-c2f328', name: 'Website relaunch' }, title: 'Website relaunch' });
-  } else await newCard(second);
+  await newCard(newTab());
   render();
   say(`tabs ${tabs.length}; first ${JSON.stringify(t.order.map((id) => cardOf(id).title))}`);
   makeSpare();
