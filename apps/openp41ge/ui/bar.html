@@ -1002,7 +1002,7 @@ setInterval(async () => {
   const at = await invoke('pointer_at').catch(() => null);
   dividerWatching = false;
   if (dividing !== null) return;
-  const node = at && !dockHover && !dragging && !holding && !onBar() && !edgeLit && !at[2] ? nodes.find((n) => overDivider(n, at)) : null;
+  const node = at && appActive && !dockHover && !dragging && !holding && !onBar() && !edgeLit && !at[2] ? nodes.find((n) => overDivider(n, at)) : null;
   if (!node) return unlightDivider();
   const b = +node.dataset.gap;
   if (dividerLit === b) return;
@@ -1019,6 +1019,16 @@ const LINE_PAST = 10, OVER_PAST = 40;
 const RESIST_GIVE = 24, RESIST_BREAK = 80, CATCH_UP = 220;
 const lineOf = (node) => node.line;
 addEventListener('blur', () => unlightDivider());
+// Another app in front (⌘Tab, a click): nothing lit, the pointer still over it, and nothing lit by
+// pointing until the app is in front again (the user's choice, 2026-12-14).
+let appActive = true;
+listen('app-active', ({ payload }) => {
+  appActive = payload.on;
+  if (appActive) return;
+  unlightDivider();
+  cancelLight();
+  if (edgeLit && !resizing) { edgeLit = null; soon(); }
+});
 // With every column holding a card, the gap between two is dragged to move width from one to the
 // other, neither card going under its least width; double-clicked, they're alike again.
 let dividing = null; // the gap being dragged: its left column's index
@@ -1667,7 +1677,7 @@ function grips(t, f) {
         const at = await invoke('pointer_at').catch(() => null);
         const still = litSoon?.key === JSON.stringify(next) && at && node.isConnected ? overGrip(node, at) : litSoon?.key === JSON.stringify(next) && at && overGrips(next, at);
         litSoon = null;
-        if (still && !resizing && !dragging && !holding && !onBar()) { edgeLit = next; soon(); }
+        if (still && appActive && !resizing && !dragging && !holding && !onBar()) { edgeLit = next; soon(); }
       }, LIGHT_AFTER) };
     };
     node.addEventListener('pointerenter', (e) => light(true, e));

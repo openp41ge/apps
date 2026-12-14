@@ -728,14 +728,120 @@ fn transient(window: &tauri::WebviewWindow) {
   }
 }
 
+/// The overlay: attached to the main window at its level (the user's choice, 2026-12-14), so it's
+/// on the window's Space only, goes behind another app's windows with it, and zooms with it in
+/// Mission Control. Tried that day: on every Space, what it drew stayed on screen as a swipe took
+/// the window's Space away; floating and transient, it stayed over other apps and faded on its own
+/// in Mission Control; not attached and managed, Mission Control showed it as a window of its own.
+fn own_space(window: &tauri::WebviewWindow) {
+  #[cfg(target_os = "macos")]
+  if let Ok(ns) = window.ns_window() {
+    let ns = ns as usize;
+    let _ = window.run_on_main_thread(move || unsafe {
+      use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior as B};
+      let ns: &NSWindow = &*(ns as *const NSWindow);
+      ns.setCollectionBehavior(B::Managed | B::IgnoresCycle | B::FullScreenAuxiliary);
+      ns.setLevel(objc2_app_kit::NSNormalWindowLevel);
+    });
+  }
+}
+
+/// Whether Mission Control is open: a window of the Dock's, above the desktop, covering the screen
+/// (the Dock's own bar, at the same level, never does).
+#[cfg(target_os = "macos")]
+fn mission_control(mtm: Option<objc2::MainThreadMarker>) -> bool {
+  use objc2::runtime::AnyObject;
+  use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption};
+  use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+  let Some(screen) = mtm.and_then(objc2_app_kit::NSScreen::mainScreen) else { return false };
+  let size = screen.frame().size;
+  let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, 0) else { return false };
+  // (A CFArray of CFDictionaries is an NSArray of NSDictionaries.)
+  let list: &NSArray<NSDictionary<NSString, AnyObject>> = unsafe { &*((&*list) as *const _ as *const NSArray<NSDictionary<NSString, AnyObject>>) };
+  let number = |d: &NSDictionary<NSString, AnyObject>, k: &str| d.objectForKey(&NSString::from_str(k)).and_then(|o| o.downcast::<NSNumber>().ok()).map(|n| n.doubleValue());
+  list.iter().any(|w| {
+    let owner = w.objectForKey(&NSString::from_str("kCGWindowOwnerName")).and_then(|o| o.downcast::<NSString>().ok()).map(|s| s.to_string());
+    if owner.as_deref() != Some("Dock") || number(&w, "kCGWindowLayer").unwrap_or(0.0) <= 0.0 { return false; }
+    let Some(bounds) = w.objectForKey(&NSString::from_str("kCGWindowBounds")).and_then(|o| o.downcast::<NSDictionary>().ok()) else { return false };
+    let bounds: &NSDictionary<NSString, AnyObject> = unsafe { &*((&*bounds) as *const NSDictionary as *const NSDictionary<NSString, AnyObject>) };
+    number(bounds, "Width").unwrap_or(0.0) >= size.width * 0.9 && number(bounds, "Height").unwrap_or(0.0) >= size.height * 0.9
+  })
+}
+
 /// Makes a window clear (or not), leaving it where it is in the order of windows.
 fn clear(window: &tauri::WebviewWindow, clear: bool) {
+  OVERLAY_CLEAR.store(clear, std::sync::atomic::Ordering::Relaxed);
   #[cfg(target_os = "macos")]
   if let Ok(ns) = window.ns_window() {
     let ns = ns as usize;
     let _ = window.run_on_main_thread(move || unsafe {
       let ns: &objc2_app_kit::NSWindow = &*(ns as *const objc2_app_kit::NSWindow);
-      ns.setAlphaValue(if clear { 0.0 } else { 1.0 });
+      ns.setAlphaValue(if clear || AWAY.load(std::sync::atomic::Ordering::Relaxed) { 0.0 } else { 1.0 });
+    });
+  }
+}
+
+/// Whether the overlay's page has asked for it clear, and whether the user is on another Space
+/// than the window's: the overlay is on every Space (so Mission Control leaves it out of the
+/// window's frame), so what it showed, a lit bar or the mask, showed on the next Space too.
+static OVERLAY_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static AWAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Moving to another Space (or the window covered, minimised or hidden): the overlay clears, and the window's page is told the pointer has left
+/// the bars (it never hears it leave, the window going from under it). Coming back, the overlay
+/// shows what its page asks for again. Looked at ten times a second.
+fn watch_spaces(app: &tauri::AppHandle) {
+  #[cfg(target_os = "macos")]
+  {
+    use std::sync::atomic::Ordering::Relaxed;
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+      std::thread::sleep(std::time::Duration::from_millis(100));
+      let handle = app.clone();
+      let _ = app.run_on_main_thread(move || {
+        let (Some(main), Some(overlay)) = (handle.get_window("main"), handle.get_window("overlay")) else { return };
+        let (Ok(main_ns), Ok(overlay_ns)) = (main.ns_window(), overlay.ns_window()) else { return };
+        let (main_ns, overlay_ns) = unsafe { (&*(main_ns as *const objc2_app_kit::NSWindow), &*(overlay_ns as *const objc2_app_kit::NSWindow)) };
+        // (Minimised or hidden counts as away too: the overlay isn't the window's then.)
+        // macOS says the window can't be seen as soon as a swipe to another Space starts (it says
+        // it's off the Space only once the swipe ends), or while other windows cover it all.
+        let seen = main_ns.occlusionState().contains(objc2_app_kit::NSWindowOcclusionState::Visible);
+        let away = !seen || !main_ns.isOnActiveSpace() || !main_ns.isVisible() || main_ns.isMiniaturized();
+        // Mission Control open: nothing tells the app (no notification, the app still active and
+        // its window still visible, recorded 2026-12-14), but the Dock shows windows of its own
+        // over the whole screen for as long as it's open.
+        let expose = mission_control(objc2::MainThreadMarker::new());
+        // Another app brought forward (⌘Tab, a click): the window's page told (`app-active`), and
+        // what it lit goes out at once, as the pointer never left it (the user's choice,
+        // 2026-12-14); it lights nothing more until the app is in front again.
+        // Mission Control counts the same (the user's choice, 2026-12-14: what's lit goes as it
+        // opens, not when the pointer next moves), its overlay cleared at once too.
+        static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+          let active = objc2_app_kit::NSApplication::sharedApplication(mtm).isActive() && !expose;
+          if ACTIVE.swap(active, Relaxed) != active {
+            let _ = handle.emit_to("main", "app-active", json!({ "on": active }));
+            if !active { let _ = handle.emit_to("main", "zone-hover", json!({ "on": false })); }
+          }
+        }
+        let away = away || expose;
+        if away == AWAY.swap(away, Relaxed) { return; }
+        if away {
+          // Faded out, as the page fades what it draws (the user's choice, 2026-12-14: it went at once).
+          use objc2_app_kit::NSAnimationContext;
+          NSAnimationContext::beginGrouping();
+          NSAnimationContext::currentContext().setDuration(0.16);
+          let animator: objc2::rc::Retained<objc2_app_kit::NSWindow> = unsafe { objc2::msg_send![overlay_ns, animator] };
+          animator.setAlphaValue(0.0);
+          NSAnimationContext::endGrouping();
+        } else {
+          overlay_ns.setAlphaValue(if OVERLAY_CLEAR.load(Relaxed) { 0.0 } else { 1.0 });
+        }
+        if away {
+          let _ = handle.emit_to("main", "zone-hover", json!({ "on": false }));
+          let _ = handle.emit_to("main", "dock-hover", json!({ "on": false }));
+        }
+      });
     });
   }
 }
@@ -967,13 +1073,18 @@ fn ask_quit(app: tauri::AppHandle) {
     use objc2_foundation::{MainThreadMarker, NSString};
     let Some(mtm) = MainThreadMarker::new() else { return };
     let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str("Quit openp41ge?"));
+    alert.setMessageText(&NSString::from_str(&format!("Quit {NAME}?")));
     alert.setInformativeText(&NSString::from_str("Your tabs and cards will be closed."));
     alert.addButtonWithTitle(&NSString::from_str("Quit"));
     alert.addButtonWithTitle(&NSString::from_str("Cancel"));
     if alert.runModal() == NSAlertFirstButtonReturn { handle.exit(0); }
   });
 }
+
+/// The app's name as people see it: a development build is "openp41ge development" (the user's
+/// choice, 2026-12-14), in its menu bar, window, Dock and Mission Control, so it's told apart from
+/// the installed copy.
+const NAME: &str = if cfg!(debug_assertions) { "openp41ge development" } else { "openp41ge" };
 
 /// A message in a box of its own, with OK.
 fn tell(app: &tauri::AppHandle, title: String, text: String) {
@@ -1159,12 +1270,13 @@ fn update_restart(app: tauri::AppHandle) {
 fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
   let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
-  let quit = MenuItem::with_id(app, "quit", "Quit openp41ge", true, Some("CmdOrCtrl+Q"))?;
+  let quit = MenuItem::with_id(app, "quit", format!("Quit {NAME}"), true, Some("CmdOrCtrl+Q"))?;
   let updates = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;
   let sep = || PredefinedMenuItem::separator(app);
-  let app_menu = Submenu::with_items(app, "openp41ge", true, &[
-    &PredefinedMenuItem::about(app, None, None)?, &updates, &sep()?,
-    &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
+  let about = tauri::menu::AboutMetadata { name: Some(NAME.into()), ..Default::default() };
+  let app_menu = Submenu::with_items(app, NAME, true, &[
+    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?,
+    &PredefinedMenuItem::hide(app, Some(&format!("Hide {NAME}")))?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
   let file = Submenu::with_items(app, "File", true, &[&close])?;
@@ -1195,8 +1307,16 @@ fn main() {
     .setup(|app| {
       let main = app.get_webview_window("main").expect("the main window, before it holds other views");
       let _ = holder::APP.set(app.handle().clone());
+      let _ = main.set_title(NAME);
+      #[cfg(target_os = "macos")]
+      if cfg!(debug_assertions) {
+        // The menu bar's bold name and the Dock's are the process's (an unbundled build has no
+        // bundle to name it).
+        objc2_foundation::NSProcessInfo::processInfo().setProcessName(&objc2_foundation::NSString::from_str(NAME));
+      }
       make_menu(app)?;
       watch_updates(app.handle());
+      watch_spaces(app.handle());
       // The focus zone's half bars, at the top and bottom of each of its edges, over the cards (its
       // whole bars, in the middle, are the bar's page's, under them).
       // And whole bars of their own (`middle`), only while the sides are closed: the edge is then
@@ -1244,8 +1364,7 @@ fn main() {
       // and hidden in Mission Control (`transient`); placed on the main window by the bar's page
       // each time it draws.
       let overlay = tauri::WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
-        .always_on_top(true)
-        .visible_on_all_workspaces(true)
+        .parent(&main)?
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -1257,7 +1376,7 @@ fn main() {
         .inner_size(100.0, 100.0)
         .build()?;
       let _ = overlay.set_ignore_cursor_events(true);
-      transient(&overlay);
+      own_space(&overlay);
       clear(&overlay, true);
       let _ = overlay.show();
       let _ = main.set_focus();
