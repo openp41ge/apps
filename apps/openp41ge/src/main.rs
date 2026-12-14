@@ -698,12 +698,20 @@ fn handles_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
         let _ = window.show();
         // Attached to the main window again: hiding a child window detaches it, and shown again it
         // was a window of its own, which went behind the main one once the app was left.
+        // The overlay attached again after it, so what it draws (a card's lit edges) stays over the
+        // bars (the user's choice, 2026-12-14: a side's handle, shown later, was drawn over them).
+        let lid = app.get_webview_window("overlay").and_then(|o| o.ns_window().ok()).map(|o| o as usize);
         if let (Ok(parent), Ok(child)) = (main.ns_window(), window.ns_window()) {
           let (parent, child) = (parent as usize, child as usize);
           let _ = window.run_on_main_thread(move || unsafe {
             let parent: &objc2_app_kit::NSWindow = &*(parent as *const objc2_app_kit::NSWindow);
             let child: &objc2_app_kit::NSWindow = &*(child as *const objc2_app_kit::NSWindow);
             parent.addChildWindow_ordered(child, objc2_app_kit::NSWindowOrderingMode::Above);
+            if let Some(lid) = lid {
+              let lid: &objc2_app_kit::NSWindow = &*(lid as *const objc2_app_kit::NSWindow);
+              parent.removeChildWindow(lid);
+              parent.addChildWindow_ordered(lid, objc2_app_kit::NSWindowOrderingMode::Above);
+            }
           });
         }
       }
@@ -1474,6 +1482,17 @@ fn main() {
     .build(tauri::generate_context!())
     .expect("openp41ge failed to start")
     .run(|app, event| {
+      // A development build's Dock icon: the icon with black and yellow tape across it and a
+      // traffic cone in the middle (the user's choice, 2026-12-14; icons/icon-dev.png, written by
+      // scripts/make-family-icons.mjs), so it's told apart from the installed copy at a glance. Set
+      // once it's Ready: Tauri puts the app's own icon in the Dock then, in development.
+      #[cfg(all(target_os = "macos", debug_assertions))]
+      if let (tauri::RunEvent::Ready, Some(mtm)) = (&event, objc2::MainThreadMarker::new()) {
+        let data = objc2_foundation::NSData::with_bytes(include_bytes!("../icons/icon-dev.png"));
+        if let Some(image) = objc2_app_kit::NSImage::initWithData(<objc2_app_kit::NSImage as objc2::AnyThread>::alloc(), &data) {
+          unsafe { objc2_app_kit::NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+        }
+      }
       // An http or https link opened from another app (openp41ge the default browser, or chosen to
       // open it): a new tab with it.
       #[cfg(any(target_os = "macos", target_os = "ios"))]

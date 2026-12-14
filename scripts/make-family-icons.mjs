@@ -140,8 +140,12 @@ function drawPng(svg, png) {
   }
 }
 
+// `node scripts/make-family-icons.mjs openp41ge` writes only the apps named.
+const only = process.argv.slice(2);
 for (const [name, [top, bottom, art, { flat = false, devMarks = 'corner' } = {}]] of Object.entries(symbols)) {
-  const dir = path.join(apps, name, 'packages/app/resources');
+  if (only.length && !only.includes(name)) continue;
+  // (openp41ge is a Tauri app now: its icons are in its own icons folder.)
+  const dir = name === 'openp41ge' ? path.join(apps, name, 'icons') : path.join(apps, name, 'packages/app/resources');
   // A flat symbol (openp41ge's) is drawn straight on the tile: no card, no turn, no shadow.
   const drawn = flat ? art : (d) => `
     ${thickness(turned(card), d)}
