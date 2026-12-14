@@ -1260,6 +1260,37 @@ fn watch_updates(app: &tauri::AppHandle) {
 }
 
 /// Restart to Update (the window's button): the new version, already in place, opened.
+// Links to open, each in a new tab with a web card of it (the user's rule, 2026-12-14: a link
+// from outside never goes into a tab already open). From other apps (macOS hands openp41ge http
+// and https links: Info.plist), and from the Home tab's search. Those arriving before the bar's
+// page listens (a link that launched the app) wait here until it asks (`links_ready`).
+static LINKS: Mutex<(bool, Vec<String>)> = Mutex::new((false, Vec::new()));
+
+fn open_links(app: &tauri::AppHandle, urls: Vec<String>) {
+  let urls: Vec<String> = urls.into_iter().filter(|u| u.starts_with("http://") || u.starts_with("https://")).collect();
+  if urls.is_empty() { return; }
+  if let Some(main) = app.get_window("main") {
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+  }
+  let mut links = LINKS.lock().unwrap();
+  if !links.0 { links.1.extend(urls); return; }
+  drop(links);
+  for url in urls { let _ = app.emit_to("main", "open-link", json!({ "url": url })); }
+}
+
+/// The bar's page, listening: the links that came before it.
+#[tauri::command]
+fn links_ready() -> Vec<String> {
+  let mut links = LINKS.lock().unwrap();
+  links.0 = true;
+  std::mem::take(&mut links.1)
+}
+
+/// The Home tab's search or a favourite chosen there: a new tab with it.
+#[tauri::command]
+fn open_link(app: tauri::AppHandle, url: String) { open_links(&app, vec![url]); }
+
 #[tauri::command]
 fn update_restart(app: tauri::AppHandle) {
   app.restart();
@@ -1298,7 +1329,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at])
+    .invoke_handler(tauri::generate_handler![links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -1440,8 +1471,16 @@ fn main() {
       }
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("openp41ge failed to start");
+    .build(tauri::generate_context!())
+    .expect("openp41ge failed to start")
+    .run(|app, event| {
+      // An http or https link opened from another app (openp41ge the default browser, or chosen to
+      // open it): a new tab with it.
+      #[cfg(any(target_os = "macos", target_os = "ios"))]
+      if let tauri::RunEvent::Opened { urls } = event {
+        open_links(app, urls.into_iter().map(|u| u.to_string()).collect());
+      }
+    });
 }
 
 #[cfg(test)]

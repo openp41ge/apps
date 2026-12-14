@@ -40,6 +40,9 @@
   .tab:hover { background: var(--button-active); }
   .tab.active { background: var(--window-bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
   .tab .title { font-weight: 500; }
+  /* Home: first, a house alone, as wide as it's tall, never shrinking. */
+  .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
+  .tab.home svg { width: 16px; height: 16px; }
   .tab .close { width: 20px; height: 20px; border-radius: 5px; align-self: center; }
   /* A tab's close button pointed at: a shade apart from its tab's (an inactive tab pointed at is
      --button-active itself, so its button needs one deeper). */
@@ -147,6 +150,7 @@ const ICONS = {
   pdf: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
   full: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
   unfull: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
 };
@@ -170,13 +174,34 @@ let activeTab = null;
 let focusedCard = null;
 const tab = () => tabs.find((t) => t.id === activeTab);
 
-function newTab() {
+function newTab({ home = false } = {}) {
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
-  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [] };
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home };
   tabs.push(t);
   return t;
 }
+
+// The Home tab (the user's choice, 2026-12-14): first, a house, never closed, and the tab the app
+// opens on. It holds no cards: its page (home.html?home, the view `home`) fills the board, its
+// search and favourites each opening a new tab with a card of it.
+const HOME_VIEW = 'home';
+const homeTab = () => tabs.find((t) => t.home);
+// A link from outside (another app, or Home): always a new tab, with a web card of it (the
+// user's rule: never into a tab already open; a link dragged into a tab is a card there).
+async function openLink(url) {
+  let title;
+  try { title = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
+  const t = newTab();
+  activeTab = t.id;
+  focusedCard = null;
+  render();
+  const card = await newCard(t, { kind: 'web', url, title });
+  focusedCard = card.id;
+  render();
+  invoke('view_focus', { label: card.view });
+}
+listen('open-link', ({ payload }) => openLink(payload.url));
 
 // A card: { id, view (its native view's label), kind: start | web | pdf, title, url, doc (a PDF's,
 // kept by the app while the card shows it) }.
@@ -598,6 +623,7 @@ function render() {
   document.body.classList.toggle('lighting-edge', !!edgeLit);
   drawTabs();
   if (!t) return;
+  if (t.home) return drawHome();
   const layout = t.mode === 'focus' ? focusLayout(t) : canvasLayout(t);
   // On whole screen pixels, so a page cut round a card in front meets its edges exactly (at a
   // fraction, the cut's edge is drawn half clear, a line of what's under it showing through).
@@ -718,6 +744,7 @@ function placeViews(t, { frames }) {
     tellHead(t, f);
   });
   for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
+  places.push({ label: HOME_VIEW, x: 0, y: TOP, w: 10, h: 10, shown: false });
   // Sent a frame later: what this page draws (the cards' heads) reaches the screen a frame after
   // it's changed here, and the pages, moved natively, then land with it. Only the latest is sent.
   const first = !pendingPlaces;
@@ -727,12 +754,41 @@ function placeViews(t, { frames }) {
   if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
 }
 
+// The Home tab showing: its page over the whole board (to the window's rounded bottom corners),
+// every card hidden, and nothing of the board's (focus zone bars, dock, overlay).
+function drawHome() {
+  lastFrames = [];
+  const stage = document.getElementById('stage');
+  stage.className = '';
+  stage.replaceChildren(...zoneBars);
+  for (const bar of zoneBars) bar.hidden = true;
+  showOverlay(null);
+  showEdge(null);
+  const places = [];
+  for (const t of tabs) for (const card of t.cards) places.push({ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false });
+  places.push({ label: HOME_VIEW, x: 0, y: TOP, w: viewW(), h: viewH() - TOP, shown: true, front: true, round: [windowRadius, windowRadius] });
+  stacked = '';
+  const first = !pendingPlaces;
+  pendingPlaces = places;
+  if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
+  invoke('handles_place', { places: [...BAR_WINDOWS.map((label) => ({ label, shown: false })), { label: 'dock', shown: false }] });
+}
+
 function drawTabs() {
   const row = document.getElementById('tabs');
   row.replaceChildren();
   for (const t of tabs) {
     const node = el('div', `tab${t.id === activeTab ? ' active' : ''}${tabDrop?.to === t ? ' drop' : ''}`);
     node.dataset.tab = t.id;
+    if (t.home) {
+      // A house, with no close button: Home stays.
+      node.classList.add('home');
+      node.innerHTML = ICONS.home;
+      node.title = 'Home';
+      node.addEventListener('click', () => showTab(t));
+      row.append(node);
+      continue;
+    }
     const first = cardOf(t.order.at(-1));
     const title = el('span', 'title');
     title.textContent = first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
@@ -781,6 +837,8 @@ listen('close-card', () => closeActive());
 function closeActive() {
   const t = tab();
   if (!t) return;
+  // On Home, which never closes, ⌘W asks whether to quit, as closing the window does.
+  if (t.home) return invoke('ask_quit');
   if (!t.cards.length) return tabs.length > 1 ? closeTab(t) : invoke('ask_quit');
   const alive = (id) => t.cards.some((c) => c.id === id);
   const id = (alive(focusedCard) && focusedCard) || [...t.history].reverse().find(alive) || t.order.at(-1);
@@ -799,6 +857,7 @@ let updateReady = null; // the version installed, waiting for a restart
 listen('update-ready', ({ payload }) => { updateReady = payload.version; render(); });
 
 function closeTab(t) {
+  if (t.home) return;
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
@@ -811,6 +870,8 @@ function showTab(t) {
   activeTab = t.id;
   focusedCard = t.history.filter((id) => t.cards.some((c) => c.id === id)).at(-1) ?? null;
   render();
+  // Home: its search ready to type in.
+  if (t.home) invoke('view_focus', { label: HOME_VIEW });
 }
 
 // A new card in the tab showing, from the dock's +: into a column left empty, else
@@ -838,9 +899,9 @@ document.addEventListener('dragover', (e) => {
   e.preventDefault();
   const t = tab();
   const py = e.clientY - TOP;
-  const target = t && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
-  // (Files are taken anywhere on this page: see the drop.)
-  e.dataTransfer.dropEffect = target || e.dataTransfer.types.includes('Files') ? 'copy' : 'none';
+  const target = t && !t.home && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
+  // (Files are taken anywhere on this page: see the drop. On Home, a link too, for a new tab.)
+  e.dataTransfer.dropEffect = target || e.dataTransfer.types.includes('Files') || t?.home ? 'copy' : 'none';
   linkDrag ??= {};
   linkDrag.target = target;
   showOverlay(target && targetRect(t, target));
@@ -855,6 +916,7 @@ document.addEventListener('drop', async (e) => {
   endLinkDrag();
   if (await dropFiles(e.dataTransfer.files, target)) return;
   const url = droppedUrl(e.dataTransfer), t = tab();
+  if (t?.home && url) return openLink(url);
   if (!target || !url || !t) return;
   let title;
   try { title = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
@@ -882,6 +944,12 @@ async function dropFiles(files, target) {
 // A PDF card in the tab `t`, for a document the app keeps (`doc`): at `target` (a place the top
 // offers), else where the dock's + puts a new card.
 async function openPdf(t, doc, name, target = null) {
+  // Never into Home: a new tab for it.
+  if (t.home) {
+    t = newTab();
+    activeTab = t.id;
+    target = null;
+  }
   const what = { kind: 'pdf', url: `pdf.html?doc=${doc}&name=${encodeURIComponent(name)}`, title: name, doc };
   if (!target || t.mode !== 'focus' || t.full) return addCard(t, what);
   const snap = target.slot ?? `${target.insert}/${target.m + 1}`;
@@ -951,7 +1019,7 @@ function tabDropAt(t, x, y) {
   if (!node) return null;
   if (node.classList.contains('tab')) {
     const to = tabs.find((o) => o.id === node.dataset.tab);
-    return to && to !== t ? { to } : null;
+    return to && to !== t && !to.home ? { to } : null;
   }
   return t.cards.length > 1 ? { fresh: true } : null;
 }
@@ -2184,15 +2252,20 @@ invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`
 
 // The demo: Hacker News and Wikipedia side by side, each filling half the focus area; and a second
 // tab with a new card.
+// Otherwise the app opens on Home (Apple's criteria for a browser: an address field at launch),
+// then any links that launched it, each in a tab of its own.
 (async () => {
-  const t = newTab();
-  activeTab = t.id;
-  render();
+  const home = newTab({ home: true });
+  await invoke('view_open', { label: HOME_VIEW, url: 'home.html?home', script: null, x: 0, y: TOP, w: 10, h: 10 });
+  showTab(home);
   if (!(await invoke('demo'))) {
-    await newCard(t);
+    for (const url of await invoke('links_ready')) await openLink(url);
     makeSpare();
     return render();
   }
+  const t = newTab();
+  activeTab = t.id;
+  render();
   // (No video for now: it played as soon as it loaded.)
   await newCard(t, { kind: 'web', url: 'https://news.ycombinator.com', title: 'Hacker News' }, { cx: 0.3, cy: 0.5, w: 0.5, h: 0.8, snap: 'left' });
   await newCard(t, { kind: 'web', url: 'https://en.wikipedia.org/wiki/Big_Buck_Bunny', title: 'Wikipedia' }, { cx: 0.7, cy: 0.5, w: 0.5, h: 0.8, snap: 'right' });
@@ -2201,6 +2274,7 @@ invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`
   render();
   say(`tabs ${tabs.length}; first ${JSON.stringify(t.order.map((id) => cardOf(id).title))}`);
   makeSpare();
+  for (const url of await invoke('links_ready')) await openLink(url);
 })();
 // (The overlay placed from the start, and again as the window's size changes.)
 syncOverlay();

@@ -92,8 +92,30 @@
 </main>
 <script>
 const { invoke } = window.__TAURI__.core;
-// What's chosen here becomes the card: a site or a search goes there in place.
-const open = (what) => location.assign(what.url);
+// What's chosen here becomes the card: a site or a search goes there in place. On the Home tab
+// (`home`, the tab that can't be closed), it opens a new tab with a card of it instead, Home
+// staying as it is (the user's choice, 2026-12-14).
+const HOME = new URLSearchParams(location.search).has('home');
+const open = (what) => {
+  if (!HOME) return location.assign(what.url);
+  invoke('open_link', { url: what.url });
+  document.getElementById('address').value = '';
+};
+// A link dropped on Home: a new tab with it too (WebKit would go there, in Home's place). And
+// Home shown (its view given the focus), its search ready to type in.
+if (HOME) {
+  addEventListener('focus', () => { if (!document.activeElement || document.activeElement === document.body) document.getElementById('address').focus(); });
+  // (Files left to WebKit: a PDF dropped here becomes a card of its own, in a new tab, by the app.)
+  const isFiles = (event) => event.dataTransfer.types.includes('Files');
+  addEventListener('dragover', (event) => { if (!isFiles(event)) event.preventDefault(); });
+  addEventListener('drop', (event) => {
+    if (isFiles(event)) return;
+    event.preventDefault();
+    const list = (event.dataTransfer.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#'));
+    const url = list || (event.dataTransfer.getData('text/plain') || '').trim();
+    if (/^https?:\/\/\S+$/.test(url)) open({ url });
+  });
+}
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
 
 // Each site's icon, downloaded by the app once and kept on this Mac (every new card shares them).
