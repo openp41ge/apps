@@ -6,11 +6,12 @@ name: Prerequisites
 # workflow waited for this workflow's run on the commit being released; openp41ge's (the Tauri app,
 # apps/openp41ge) doesn't, and changes outside the apps and their shared packages don't run it. Only
 # the Electron apps (an app folder with a package.json) are tested here.
+#
+# Run by hand only (the user's choice, 2026-12-14): the Electron apps aren't released any more, so
+# nothing waits on it; their code stays until they're moved to openp41ge. Run by hand, it tests
+# them all.
 on:
-  push:
-    paths:
-      - apps/**
-      - packages/**
+  workflow_dispatch:
 
 jobs:
   changes:
