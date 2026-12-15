@@ -487,6 +487,43 @@ function keepInside(t, box, { across = true } = {}) {
   }
 }
 
+// Let go, a card at full size comes back inside the columns' room, GAP in from the window's
+// edges, as the columns are (the user's choice, 2026-12-15: so a card in a corner lines up with
+// the window's rounded corner, and is rounded with it). Dragged, it's moved back; resized
+// (`shrink`), the edge that went past comes back. Bigger than the room, it's made to fit.
+// (Only edges by the window's: with the sides open, the focus area's edges are a card's to cross.)
+function insetBox(t, box, { shrink = false } = {}) {
+  if (box.snap || box.off) return;
+  const { W, H } = board();
+  // With the sides closed, a card a hair past the window's edge shows a hair smaller (as it does
+  // going into a hidden side), so first it's moved in, growing back to full size as it comes.
+  if (!sidesOpen(t)) for (let i = 0; i < 12; i++) {
+    const q = shown(t, box);
+    if (q.s >= 0.999) break;
+    if (q.x < GAP) box.cx += (GAP - q.x) / W;
+    else if (q.x + q.w > W - GAP) box.cx -= (q.x + q.w - (W - GAP)) / W;
+    else break;
+  }
+  const r = shown(t, box);
+  if (r.s < 0.999) return;
+  const lo = { x: GAP, y: GAP }, hi = { x: W - GAP, y: H - GAP };
+  let { x, y, w, h } = r;
+  const fit = (p, size, a, b) => {
+    if (shrink) { const p2 = Math.max(p, a); size = Math.min(p + size, b) - p2; return [p2, size]; }
+    size = Math.min(size, b - a);
+    return [clamp(p, a, b - size), size];
+  };
+  [x, w] = fit(x, w, lo.x, hi.x);
+  [y, h] = fit(y, h, lo.y, hi.y);
+  if (Math.abs(x - r.x) + Math.abs(y - r.y) + Math.abs(w - r.w) + Math.abs(h - r.h) < 0.5) return;
+  Object.assign(box, { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: w / W, h: h / H });
+}
+const outsideInset = (t, box) => {
+  if (box.snap || box.off) return false;
+  const { W, H } = board(), r = shown(t, box);
+  return (r.s >= 0.999 || (!sidesOpen(t) && r.s > 0.95)) && (r.x < GAP - 0.5 || r.y < GAP - 0.5 || r.x + r.w > W - GAP + 0.5 || r.y + r.h > H - GAP + 0.5);
+};
+
 // How a card's frame is laid out for its box (as focusLayout draws it): its head's height, its
 // page's, and its top (in the board).
 function frameGeom(t, card, box) {
@@ -1318,6 +1355,50 @@ function dividers(t) {
   return out;
 }
 
+let lastGripPress = null;
+const DOUBLE_PRESS = 400;
+function fillEdge(t, f, dir) {
+  const box = t.boxes[f.card.id];
+  if (!box || box.snap) return;
+  const { H } = board();
+  const r = shown(t, box);
+  if (r.s < 0.999) return; // (scaled down at a side: its size there is the side's)
+  // To the next column boundary out from the edge (the user's choice, 2026-12-15: part of the
+  // column layout, not all the space): the columns there are now, else the two halves, as a card
+  // let go at the top offers. A left edge goes to a column's left edge, a right edge to a
+  // column's right, so from inside one column it fills that column, and again the next one out.
+  // Top and bottom go to the columns' top and bottom. Never over a card in the way.
+  const n = columnsOf(t, f.card.id)[0]?.n ?? 2;
+  const cols = Array.from({ length: n }, (_, i) => snapRect(t, `${i}/${n}`));
+  const others = lastFrames.filter((o) => o.card.id !== f.card.id && !o.template && o.alpha > 0.5);
+  const across = (a0, a1, b0, b1) => a0 < b1 - 0.5 && b0 < a1 - 0.5;
+  let { x, y, w, h } = r;
+  const right = x + w, bottom = y + h;
+  if (dir.includes('e')) {
+    const next = cols.map((c) => c.x + c.w).filter((v) => v > right + 0.5);
+    const stops = others.filter((o) => across(y, bottom, o.y, o.y + o.h) && o.x >= right - 0.5).map((o) => o.x - GAP);
+    if (next.length) w = Math.max(w, Math.min(...next, ...stops) - x);
+  }
+  if (dir.includes('w')) {
+    const next = cols.map((c) => c.x).filter((v) => v < x - 0.5);
+    const stops = others.filter((o) => across(y, bottom, o.y, o.y + o.h) && o.x + o.w <= x + 0.5).map((o) => o.x + o.w + GAP);
+    if (next.length) { const left = Math.min(x, Math.max(...next, ...stops)); w = right - left; x = left; }
+  }
+  const top0 = cols[0].y, bottom0 = cols[0].y + cols[0].h;
+  if (dir.includes('s') && bottom < bottom0 - 0.5) {
+    const stops = others.filter((o) => across(x, x + w, o.x, o.x + o.w) && o.y >= bottom - 0.5).map((o) => o.y - GAP);
+    h = Math.max(h, Math.min(bottom0, ...stops) - y);
+  }
+  if (dir.includes('n') && y > top0 + 0.5) {
+    const stops = others.filter((o) => across(x, x + w, o.x, o.x + o.w) && o.y + o.h <= y + 0.5).map((o) => o.y + o.h + GAP);
+    const top = Math.min(y, Math.max(top0, ...stops));
+    h = bottom - top; y = top;
+  }
+  // (It stays a card of its own, lined up with the columns, so its edges can go on outwards.)
+  const { W } = board();
+  glide(t, () => Object.assign(box, { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: w / W, h: h / H, snap: null, was: null }));
+}
+
 // A card at the side, too small to read: its favicon and title, for now.
 function template(t, f) {
   const node = el('div', 'template');
@@ -1452,8 +1533,16 @@ function snapTo(t, id, target) {
 function cornersOf(t, f) {
   if (t.full) return [0, 0];
   const box = t.boxes[f.card.id];
-  if (!box?.snap || sidesOpen(t) || f.template) return [0, 0];
+  if (!box || sidesOpen(t) || f.template || box.off) return [0, 0];
   const r = Math.max(windowRadius - GAP, 4);
+  // A card of its own, at full size, in the window's bottom corner (in by GAP, as a column is):
+  // rounded with the window's corner too (the user's choice, 2026-12-15).
+  if (!box.snap) {
+    if (t.mode !== 'focus') return [0, 0];
+    const { W, H } = board(), near = (a, b) => Math.abs(a - b) < 1;
+    if ((f.s ?? 1) < 0.999 || !near(f.y + f.h, H - GAP)) return [0, 0];
+    return [near(f.x, GAP) ? r : 0, near(f.x + f.w, W - GAP) ? r : 0];
+  }
   const [i, n] = slotOf(box.snap);
   return [i === 0 ? r : 0, i === n - 1 ? r : 0];
 }
@@ -1826,14 +1915,18 @@ function beginDrag(t, card, sx, sy) {
         return moveCard(t, card, into);
       }
       // (Settling into a side, wholly in it: glided there.)
-      if (box.loose) { delete box.loose; if (!target) return glide(t, () => keepInside(t, box)); }
+      if (box.loose) { delete box.loose; if (!target) return glide(t, () => { keepInside(t, box); insetBox(t, box); }); }
       if (target) return glide(t, () => snapTo(t, card.id, target));
       // Let go in a hidden side: there, out of sight, if it had shrunk well into it; else back in.
       const r = shown(t, box);
       if (!sidesOpen(t) && r.s < 1) {
-        if (r.s < SEND_HIDDEN) return glide(t, () => Object.assign(box, { off: box.cx < 0.5 ? 'left' : 'right' }));
-        return glide(t, () => keepInside(t, box));
+        // Only with the pointer right by the window's edge (the user's choice, 2026-12-15: it went
+        // in too easily); anywhere short of that it comes back in, 8px from the edge.
+        const { W } = board();
+        if (r.s < SEND_HIDDEN && Math.min(lastX ?? W / 2, W - (lastX ?? W / 2)) <= HIDE_BY) return glide(t, () => Object.assign(box, { off: box.cx < 0.5 ? 'left' : 'right' }));
+        return glide(t, () => { keepInside(t, box); insetBox(t, box); });
       }
+      if (outsideInset(t, box)) return glide(t, () => insetBox(t, box));
       render();
     },
   };
@@ -1849,6 +1942,7 @@ function pressCard(event, t, f) {
 // keeps the size it's given.
 const DIRS = { n: 'ns', s: 'ns', e: 'ew', w: 'ew', ne: 'nesw', sw: 'nesw', nw: 'nwse', se: 'nwse' };
 let edgeLit = null, resizing = false; // the edge or corner lit: { card, dir }
+const HIDE_BY = 12; // and only with the pointer this close to the window's edge
 const SEND_HIDDEN = 0.85; // let go smaller than this in a hidden side, a card goes into it
 const HIDDEN_SIDE = 0.15; // how far past the window's edge a card dragged into a hidden side is at its smallest
 const SIDE_LEAST = 80; // the narrowest a side is open
@@ -1981,6 +2075,17 @@ function grips(t, f) {
     node.addEventListener('pointerleave', (e) => light(false, e));
     node.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
+      // A second press on the same edge soon after the first, near where it was, is a double-click
+      // (counted here: the grips are drawn again between the presses, so the browser's dblclick,
+      // which needs one element for both, never came).
+      const now = performance.now(), key = `${f.card.id} ${dir}`;
+      if (lastGripPress && lastGripPress.key === key && now - lastGripPress.at < DOUBLE_PRESS
+        && Math.hypot(event.clientX - lastGripPress.x, event.clientY - lastGripPress.y) < 6) {
+        lastGripPress = null;
+        event.preventDefault();
+        return fillEdge(t, lastFrames.find((o) => o.card.id === f.card.id) ?? f, dir);
+      }
+      lastGripPress = { key, at: now, x: event.clientX, y: event.clientY };
       const box = t.boxes[f.card.id], sx = event.clientX, sy = event.clientY;
       // From where it's drawn: a card on a side may be drawn moved, kept apart from others there.
       const drawn = lastFrames.find((o) => o.card.id === f.card.id), was = shown(t, box);
@@ -2116,10 +2221,14 @@ function grips(t, f) {
         // Let go, it keeps the scale it shows at, which its place goes on from (the sides
         // closed, its scale is its place's again: it glides there).
         if (box.held && fullFrom(t) > SMALLEST_BY + 0.005) { keepScale(t, box, box.held); return render(); }
-        if (box.held) return glide(t, () => { delete box.held; });
+        if (box.held) return glide(t, () => { delete box.held; insetBox(t, box, { shrink: true }); });
+        if (outsideInset(t, box)) return glide(t, () => insetBox(t, box, { shrink: true }));
         render();
       });
     });
+    // Double-clicked (counted in pointerdown, above), the edge (or a corner's two) goes as far as it can: to the nearest card
+    // beyond it, else the window's edge (the focus area's, with the sides open, so it doesn't
+    // shrink), as a Mac window's edge does when double-clicked (the user's choice, 2026-12-14).
     out.push(node);
   }
   return out;

@@ -85,6 +85,10 @@
   body.home main { max-width: 1120px; }
   body.home h2.with-add, body.home #strip { display: none; }
   .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
+  /* (Out by a tile's padding and border each side, so at rest its picture's edges line up with the
+     titles' and the page's; its background, on hover, reaches out past them. The user's choice,
+     2026-12-15.) */
+  .tabs { margin-inline: -9px; }
   .tabs[hidden] { display: none; }
   .tile { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 14px; border: 1px solid transparent; }
   .tile:hover { background: var(--hover); }
@@ -136,6 +140,10 @@
   #last[hidden] { display: none; }
   #last .hint { margin: -4px 0 12px; color: var(--muted); font-size: 12.5px; }
   #last .tile { opacity: 0.92; }
+  #last .tile.over { display: none; }
+  .more-last { all: unset; margin-top: 12px; margin-left: -10px; padding: 5px 10px; border-radius: 7px; color: var(--accent); font-size: 12.5px; cursor: default; }
+  .more-last:hover { background: var(--hover); }
+  .more-last[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -148,7 +156,7 @@
   <h2 class="with-add">Favourites<button class="add-fav" id="add-fav" title="Add a favourite" aria-label="Add a favourite"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></h2>
   <div class="strip" id="strip"><div class="track"></div></div>
   <section id="overview" hidden><h2>Tabs</h2><div class="tabs" id="tiles"></div></section>
-  <section id="last" hidden><h2>From last time</h2><p class="hint">Tabs open when openp41ge last closed. Click one to reopen it.</p><div class="tabs" id="last-tiles"></div></section>
+  <section id="last" hidden><h2>From last time</h2><p class="hint">Tabs open when openp41ge last closed. Click one to reopen it.</p><div class="tabs" id="last-tiles"></div><button class="more-last" id="more-last" hidden></button></section>
 </main>
 <script>
 const { invoke } = window.__TAURI__.core;
@@ -547,6 +555,20 @@ if (HOME) {
     return tile;
   }
   const lastTiles = document.getElementById('last-tiles');
+  // Two rows of them at most (the user's choice, 2026-12-14), as many to a row as the page's width
+  // fits; the rest behind Show more, until it's pressed (then Show fewer).
+  const moreLast = document.getElementById('more-last');
+  let showAll = false;
+  function limitLast() {
+    const all = [...lastTiles.children];
+    const perRow = Math.max(1, getComputedStyle(lastTiles).gridTemplateColumns.split(' ').filter(Boolean).length);
+    const limit = perRow * 2, over = Math.max(0, all.length - limit);
+    all.forEach((tile, i) => tile.classList.toggle('over', !showAll && i >= limit));
+    moreLast.hidden = !over;
+    moreLast.textContent = showAll ? 'Show fewer' : `Show ${over} more`;
+  }
+  moreLast.addEventListener('click', () => { showAll = !showAll; limitLast(); });
+  new ResizeObserver(limitLast).observe(lastTiles);
   function draw({ aspect, top, count, tabs, saved = [] }) {
     windowShape = { count: Math.max(1, count ?? 1) };
     for (const list of [tiles, lastTiles]) { list.style.setProperty('--aspect', aspect); list.style.setProperty('--top', top ?? 0.06); }
@@ -556,6 +578,7 @@ if (HOME) {
       onClose: () => emitTo('main', 'home-forget', { key: t.key }),
       closeTitle: 'Don’t keep this tab',
     })));
+    limitLast();
     tiles.replaceChildren();
     for (const t of tabs) tiles.append(tileOf(t, {
       onOpen: () => emitTo('main', 'home-show-tab', { id: t.id }),
