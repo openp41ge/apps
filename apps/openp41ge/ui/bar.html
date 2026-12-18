@@ -100,7 +100,7 @@
   .head .spacer { flex: 1 1 0; align-self: stretch; }
   /* A card at the side, too small to read: a template with its favicon and title. */
   .template { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px;
-    border: 1px solid var(--divider); background: var(--active-bg); overflow: hidden; }
+    border: 1px solid var(--divider); border-radius: 6px; background: var(--active-bg); overflow: hidden; }
   .template-icon { width: 28px; height: 28px; display: grid; place-items: center; color: var(--muted); }
   .template-icon img { width: 24px; height: 24px; }
   .template-icon svg { width: 22px; height: 22px; }
@@ -493,7 +493,7 @@ function keepInside(t, box, { across = true } = {}) {
 
 // Let go, a card at full size comes back inside the columns' room, GAP in from the window's
 // edges, as the columns are (the user's choice, 2026-12-15: so a card in a corner lines up with
-// the window's rounded corner, and is rounded with it). Dragged, it's moved back; resized
+// the window's rounded corner). Dragged, it's moved back; resized
 // (`shrink`), the edge that went past comes back. Bigger than the room, it's made to fit.
 // (Only edges by the window's: with the sides open, the focus area's edges are a card's to cross.)
 function insetBox(t, box, { shrink = false } = {}) {
@@ -812,7 +812,6 @@ function placeViews(t, { frames }) {
       shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
       head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
     tellHead(t, f);
-    if (f.card.kind === 'thread') tellCorners(t, f);
   });
   for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
   places.push({ label: HOME_VIEW, x: 0, y: TOP, w: 10, h: 10, shown: false });
@@ -867,8 +866,8 @@ function tabOverview(t) {
     index: tabs.filter((o) => !o.home).indexOf(t),
     cards: frames.filter((f) => f.card).map((f) => ({ id: f.card.id, key: keyOf(f.card), kind: f.card.kind, title: f.card.title, url: f.card.url, icon: f.card.icon ?? null,
       glyph: ICONS[GLYPH[f.card.kind] ?? 'card'], snap: snapped.get(f.card.key) ?? null, x: r(f.x / W), y: r(f.y / H), w: r(f.w / W), h: r(f.h / H),
-      // (Its bottom corners rounded as the real card's, in shares of the board's width.)
-      round: (() => { try { return cornersOf(t, f).map((c) => r(c / W)); } catch { return [0, 0]; } })() })),
+      // (Its corners rounded as the real card's, in shares of the board's width.)
+      round: (() => { try { return cornersOf(t, f).map((c) => r(c / W)); } catch { return [0, 0, 0, 0]; } })() })),
   };
 }
 
@@ -901,7 +900,7 @@ function recordOf(t) {
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
   return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
 }
@@ -932,11 +931,11 @@ async function loadSession() {
   sendOverview();
 }
 const savedOverview = (r) => ({ key: r.key, cards: r.cards.map((c) => ({ key: c.key, kind: c.kind, title: c.title, url: c.url, icon: null,
-  glyph: ICONS[GLYPH[c.kind] ?? 'card'], snap: snapped.get(c.key) ?? null, ...c.at, round: c.at?.round ?? roundOfSlot(c.box?.snap) })) });
-// (Kept before their corners were: worked out from the column each was in, as cornersOf does.)
+  glyph: ICONS[GLYPH[c.kind] ?? 'card'], snap: snapped.get(c.key) ?? null, ...c.at, round: c.at?.round?.length === 4 ? c.at.round : roundOfSlot(c.box?.snap) })) });
+// (Kept before their corners were, or only the bottom ones: worked out from the column each was in, as cornersOf does.)
 function roundOfSlot(snap) {
-  if (!snap) return [0, 0];
-  try { const [i, n] = slotOf(snap); return [i === 0 ? 1 : 0, i === n - 1 ? 1 : 0]; } catch { return [0, 0]; }
+  if (!snap) return [1, 1, 1, 1];
+  try { const [i, n] = slotOf(snap); return [i === 0 ? 1 : 0, i === n - 1 ? 1 : 0, 0, 0]; } catch { return [0, 0, 0, 0]; }
 }
 // Reopened from Home: a tab of its own again, its cards as they were laid out, shown.
 async function reopenSaved(key) {
@@ -1198,7 +1197,7 @@ listen('address-drag', ({ payload }) => {
   if (!f) { addressHide = setTimeout(() => showOverlay(null), 60); return; }
   clearTimeout(linkDrag?.timer);
   linkDrag = null;
-  showOverlay({ x: f.x, y: f.y, w: f.w, h: f.h, card: { title: payload.shown, glyph: ICONS.web, note: 'Opens in this card' } });
+  showOverlay({ x: f.x, y: f.y, w: f.w, h: f.h, round: cornersOf(tab(), f), card: { title: payload.shown, glyph: ICONS.web, note: 'Opens in this card' } });
 });
 listen('address-drop', ({ payload }) => {
   clearTimeout(addressHide);
@@ -1676,35 +1675,20 @@ function snapTo(t, id, target) {
   if (away.length) sendAside(t, id, t.order.filter((o) => !away.includes(o)));
 }
 
-// A card's bottom corners (left, right): rounded to follow the window's where it sits in them, a
-// card filling the focus area (both) or a half of it (its outer one), with the sides closed. In
-// from the window's edge by GAP, so its radius is the window's less that.
+// A card's corners (bottom left, bottom right, top left, top right). A card of its own is rounded,
+// less as it shrinks; one in a column is square, as part of the layout, but for a bottom corner
+// that sits in the window's, which follows its curve (the user's choice, 2026-12-18: the other way
+// round from before). In from the window's edge by GAP, so that radius is the window's less that.
+const LOOSE = 12, LOOSE_LEAST = 6;
+const looseRound = (s = 1) => Math.max(Math.max(windowRadius - GAP, LOOSE) * s, LOOSE_LEAST);
 function cornersOf(t, f) {
-  if (t.full) return [0, 0];
   const box = t.boxes[f.card.id];
-  if (!box || sidesOpen(t) || f.template || box.off) return [0, 0];
-  const r = Math.max(windowRadius - GAP, 4);
-  // A card of its own, at full size, in the window's bottom corner (in by GAP, as a column is):
-  // rounded with the window's corner too (the user's choice, 2026-12-15).
-  if (!box.snap) {
-    if (t.mode !== 'focus') return [0, 0];
-    const { W, H } = board(), near = (a, b) => Math.abs(a - b) < 1;
-    if ((f.s ?? 1) < 0.999 || !near(f.y + f.h, H - GAP)) return [0, 0];
-    return [near(f.x, GAP) ? r : 0, near(f.x + f.w, W - GAP) ? r : 0];
-  }
-  const [i, n] = slotOf(box.snap);
-  return [i === 0 ? r : 0, i === n - 1 ? r : 0];
+  if (t.full || !box) return [0, 0, 0, 0];
+  if (!box.snap) return Array(4).fill(looseRound(f.s));
+  if (sidesOpen(t)) return [0, 0, 0, 0];
+  const r = Math.max(windowRadius - GAP, 4), [i, n] = slotOf(box.snap);
+  return [i === 0 ? r : 0, i === n - 1 ? r : 0, 0, 0];
 }
-
-// A thread card's bottom corners, told to its page (in its own points) as they change: the box to
-// write in has the same (the user's choice, 2026-12-18).
-function tellCorners(t, f, again = false) {
-  const round = cornersOf(t, f).map((r) => Math.round((r / ((f.s ?? 1) * (f.card.zoom ?? 1))) * 10) / 10);
-  if (!again && f.card.round === String(round)) return;
-  f.card.round = String(round);
-  window.__TAURI__.event.emitTo(f.card.view, 'card-corners', { card: f.card.id, round });
-}
-listen('card-corners-ask', ({ payload }) => { const f = lastFrames.find((o) => o.card.id === payload.card); if (f) tellCorners(tab(), f, true); });
 
 // What each card's head shows, sent when it changes.
 const told = {};
@@ -1716,7 +1700,9 @@ function tellHead(t, f) {
   // right edge, which takes in the corners at its ends.)
   const LIT_TOP = { n: 'n', nw: 'nw', w: 'nw', ne: 'ne', e: 'ne' };
   const lit = null; // (the lit edge is the overlay's now, over the head too)
-  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, menu: menuOf === card.id, buttons: f.w > 120, back: !!card.back, forward: !!card.forward, loading: !!card.loading };
+  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
+    // (Its top corners, in its own points: it's drawn at the head's scale.)
+    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, loading: !!card.loading };
   const key = JSON.stringify(state);
   if (told[card.id] === key) return;
   told[card.id] = key;
@@ -1922,9 +1908,10 @@ let overlaid = 'none', overlayRects = [], overlayLine = null;
 function showOverlay(rects) {
   rects = (Array.isArray(rects) ? rects : rects ? [rects] : []).filter((r) => r.w >= 4 && r.h >= 4);
   const { W } = board();
-  // Square, as cards are, but for a bottom corner by the window's, which follows its curve.
+  // Square, as a card in a column is, but for a bottom corner by the window's, which follows its
+  // curve; or as the card it's over (`round`).
   const round = Math.max(windowRadius - GAP, 4);
-  overlayRects = rects.map((r) => ({ ...r, round: [r.x <= GAP + 0.5 ? round : 0, r.x + r.w >= W - GAP - 0.5 ? round : 0] }));
+  overlayRects = rects.map((r) => ({ ...r, round: r.round ?? [r.x <= GAP + 0.5 ? round : 0, r.x + r.w >= W - GAP - 0.5 ? round : 0] }));
   syncOverlay();
 }
 // A column gap's line, lit: drawn over the cards (its glow too), the cards dimmed under it.
@@ -2199,11 +2186,11 @@ function litEdge(f) {
   const node = el('div', 'edge-lit');
   glow.append(node);
   const o = OUTLINE + 1; // (a pixel wider, out from the card)
-  // Square, as the card is, but for bottom corners it rounds to follow the window's.
-  const [bl, br] = cornersOf(tab(), f);
+  const [bl, br, tl, tr] = cornersOf(tab(), f);
   Object.assign(glow.style, { left: `${f.x - o}px`, top: `${f.y - o}px`, width: `${f.w + 2 * o}px`, height: `${f.h + 2 * o}px` });
   Object.assign(node.style, { clipPath: LIT_CLIP[edgeLit.dir],
-    borderBottomLeftRadius: bl ? `${bl + o}px` : '0', borderBottomRightRadius: br ? `${br + o}px` : '0' });
+    borderBottomLeftRadius: bl ? `${bl + o}px` : '0', borderBottomRightRadius: br ? `${br + o}px` : '0',
+    borderTopLeftRadius: tl ? `${tl + o}px` : '0', borderTopRightRadius: tr ? `${tr + o}px` : '0' });
   return glow;
 }
 function grips(t, f) {

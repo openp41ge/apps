@@ -106,12 +106,14 @@
   .tile .chrome .tab { flex: 0 1 34px; min-width: 6px; height: 7px; border-radius: 2px; background: var(--muted); opacity: 0.22; }
   .tile .chrome .tab.this { opacity: 0.6; background: var(--accent); }
   .tile .area { position: relative; flex: 1; container-type: size; }
-  /* A card's bottom corners rounded where the real card's are (beside the window's corners). */
+  /* A card's corners rounded where the real card's are: beside the window's, and all of a card of
+     its own (`loose`). */
   /* (As the window's drawn: its corners 10px here, a card's inside them a little less, as the real
      card's are the window's less the gap round it.) */
   .tile .area .card.rl { border-bottom-left-radius: 8px; }
   .tile .area .card.rr { border-bottom-right-radius: 8px; }
-  /* Square, as the cards are (the user's choice, 2026-12-14); only where one meets the board's
+  .tile .area .card.loose { border-radius: 5px; }
+  /* Square, as cards in columns are (the user's choice, 2026-12-14); only where one meets the board's
      rounded corners is it rounded, by the board, as the window rounds a card there. */
   .tile .card { position: absolute; box-sizing: border-box; border-radius: 0; overflow: hidden; background: var(--bg); border: 1px solid var(--border);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; }
@@ -486,6 +488,7 @@ if (HOME) {
     Object.assign(node.style, { left: `${c.x * 100}%`, top: `${c.y * 100}%`, width: `${c.w * 100}%`, height: `${c.h * 100}%` });
     if (c.round?.[0] > 0) node.classList.add('rl');
     if (c.round?.[1] > 0) node.classList.add('rr');
+    if (c.round?.[2] > 0) node.classList.add('loose');
     const mark = () => {
       if (c.icon) return Object.assign(el('img'), { src: c.icon, alt: '' });
       const span = el('span');

@@ -16,7 +16,7 @@
      card, each pulled up as a new card of its kind. At rest only their heads show (the user's
      choice, 2026-12-13); the one pointed at, or with the pointer near, rises to show 42pt. */
   .card { --dy: 15px; position: absolute; left: 50%; bottom: -90px; width: 150px; height: 120px; box-sizing: border-box; overflow: hidden;
-    background: var(--page-bg); border: 1px solid var(--border); box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.28);
+    background: var(--page-bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.28);
     transform: translate(var(--dx, 0px), var(--dy, 0px));
     transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s; }
   .card.near { --dy: -12px; transition: transform 0.18s ease-out, opacity 0.2s; }
@@ -32,7 +32,7 @@
   body.open .card { --dy: -110px; }
   body.open .card.near { --dy: -116px; }
   body.open .card.pressed { --dy: -118px; }
-  /* Square, as cards are (it's a real card's likeness). Pressed, a real card is made over it at
+  /* Rounded, as a card of its own is at this size (it's a real card's likeness). Pressed, a real card is made over it at
      its size, and it's hidden (the real card grows from there; the window's page pulls it). */
   .card.handoff { opacity: 0; transition: none; }
   /* Dragged before it's pulled out (`--px`, `--py`: the pointer's way, resisted), and let go short,

@@ -41,6 +41,8 @@
    * site's icon, which was in its address pill). */
   body:has(> .lead) { padding-left: 11px; }
   .lead + .nav { margin-left: 2px; }
+  /* A card of its own has its top corners round (the bar says how much); in a column, square. */
+  body { border-radius: var(--round, 0px) var(--round, 0px) 0 0; }
   body.focused { color: var(--text); }
   .icon { width: 14px; height: 14px; flex: none; object-fit: contain; }
   svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -55,7 +57,7 @@
   .address .text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Typing, the field is the head itself: no box of its own, the head lit as the field it is. */
   .field { flex: 1 1 auto; align-self: stretch; height: auto; border-radius: 0; padding: 0 6px 0 10px; color: var(--text); }
-  body.editing { top: 0; height: auto; background: var(--active-bg); border: 2px solid var(--accent); }
+  body.editing { top: 0; height: auto; background: var(--active-bg); border: 2px solid var(--accent); border-radius: calc(var(--round, 0px) + 2px) calc(var(--round, 0px) + 2px) 0 0; }
   /* Typing an address, the field is the whole head: no close button for the card, only one to
    * stop typing, in the field. */
   body.editing { padding: 0; }
@@ -77,16 +79,20 @@
   .act.nav.off:hover { background: none; color: var(--muted); }
   .act.nav + .act.nav { margin-right: 4px; }
   .act.close svg { width: 11px; height: 11px; }
-  /* The pin: the card kept in front of the others (filled in the accent while it is). */
-  .act.pin svg { width: 12px; height: 12px; }
   .act.more svg { fill: currentColor; }
   .act.more.still, .act.more.still:is(:hover, :active) { background: none; color: var(--muted); }
   .act.more.open { background: var(--button-press); color: var(--text); }
-  /* Pinned (kept in front, from its menu): a small pin beside the ⋯, in the accent. */
-  .pinned { flex: none; display: grid; place-items: center; width: 16px; color: var(--accent); }
-  .pinned svg { width: 11px; height: 11px; fill: currentColor; }
-  /* Zoomed (from its menu): how far, as Chrome shows it in its address bar. */
-  .zoomed { flex: none; padding: 0 5px; height: 16px; line-height: 16px; border-radius: 4px; font-size: 10.5px; color: var(--muted); background: var(--button-active, rgb(127 127 127 / 0.15)); font-variant-numeric: tabular-nums; }
+  /* What its menu has set (zoomed, pinned, a PDF's pages side by side) is in the ⋯ button itself,
+   * which grows leftwards to hold it: one button, for one menu (the user's choice, 2026-12-18).
+   * Holding something, it's shaded at rest too, so it reads as one. */
+  .act.more.full { width: auto; display: flex; align-items: center; gap: 7px; padding: 0 8px; }
+  .act.more.full:not(:hover, :active, .open), .act.more.full.still { background: var(--hover); }
+  .act.more .pin { color: var(--accent); }
+  .act.more .pages svg { fill: none; width: 14px; height: 14px; }
+  .act.more .set { display: grid; place-items: center; }
+  .act.more .zoomed { font-size: 11px; font-variant-numeric: tabular-nums; }
+  /* A small card has room for the pin alone. */
+  @media (max-width: 230px) { .act.more .zoomed, .act.more .pages { display: none; } }
 </style>
 </head>
 <body>
@@ -107,6 +113,8 @@ const ICONS = {
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>',
+  two: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   forward: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
 };
@@ -130,6 +138,7 @@ function draw() {
   if (menuWas !== !!state.menu) { still = menuWas; menuWas = !!state.menu; }
   document.body.className = document.documentElement.className = [state.focused && 'focused', editing && 'editing'].filter(Boolean).join(' ');
   document.documentElement.classList.toggle('quiet', !!state.quiet);
+  document.documentElement.style.setProperty('--round', `${state.round ?? 0}px`);
   // The card's icon, first in its head: a site's once the app has downloaded it; until then, and
   // for other cards, the card's kind's. A web card loading has a spinner in its place.
   const icon = () => {
@@ -216,9 +225,18 @@ function draw() {
       });
       return b;
     };
-    if (state.zoom && Math.abs(state.zoom - 1) > 1e-6) document.body.append(Object.assign(el('span', 'zoomed'), { textContent: `${Math.round(state.zoom * 100)}%`, title: 'Zoomed (from the card’s menu)' }));
-    if (state.pinned) document.body.append(Object.assign(el('span', 'pinned', ICONS.pin), { title: 'Kept in front (from the card’s menu)' }));
-    document.body.append(act('more', 'More', 'menu'), act('close', 'Close the card', 'close'));
+    // (In the ⋯ button, before its dots: what its menu has set.)
+    const more = act('more', 'More', 'menu'), set = [];
+    const layout = { two: 'Pages two side by side', book: 'Pages as a book' }[state.layout];
+    if (layout) set.push([el('span', 'set pages', ICONS[state.layout]), layout]);
+    if (state.zoom && Math.abs(state.zoom - 1) > 1e-6) set.push([Object.assign(el('span', 'set zoomed'), { textContent: `${Math.round(state.zoom * 100)}%` }), `Zoomed to ${Math.round(state.zoom * 100)}%`]);
+    if (state.pinned) set.push([el('span', 'set pin', ICONS.pin), 'Kept in front']);
+    if (set.length) {
+      more.classList.add('full');
+      more.prepend(...set.map(([node]) => node));
+      more.title = `More (${set.map(([, says]) => says).join(', ')})`;
+    }
+    document.body.append(more, act('close', 'Close the card', 'close'));
   }
 }
 // Clicking anywhere else, in another card or the window, ends the typing.

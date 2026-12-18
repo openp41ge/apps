@@ -64,8 +64,8 @@ function drawCard(r) {
   for (const n of ghost.querySelectorAll('.icon')) { n.style.display = 'flex'; if (n.dataset.of !== r.card.glyph) { n.innerHTML = r.card.glyph; n.dataset.of = r.card.glyph; } }
   for (const n of ghost.querySelectorAll('.name')) n.textContent = r.card.title;
   ghost.querySelector('.note').textContent = r.card.note;
-  const [bl, br] = r.round ?? [0, 0];
-  Object.assign(ghost.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, borderRadius: `0 0 ${br}px ${bl}px` });
+  const [bl = 0, br = 0, tl = 0, tr = 0] = r.round ?? [];
+  Object.assign(ghost.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, borderRadius: `${tl}px ${tr}px ${br}px ${bl}px` });
 }
 window.__TAURI__.event.listen('overlay-draw', ({ payload }) => {
   drawCard(payload.rects.find((r) => r.card));

@@ -605,15 +605,17 @@ fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>, windo
     // The page's own size, when the bar sets it apart from what shows (a card gliding: laid out
     // once, as large as either end, and shown at its top left, cut by the card's edges).
     let laid = place.get("laid").and_then(|l| l.as_array()).map(|l| (l[0].as_f64().unwrap_or(1.0).max(1.0), l[1].as_f64().unwrap_or(1.0).max(1.0)));
-    // Its bottom corners' radii (left, right), following the window's where it sits in them.
     // How far the head reaches past the card's left, right and top (its outline while typing).
     let grow = place.get("grow").and_then(|g| g.as_array()).map(|g| (g[0].as_f64().unwrap_or(0.0), g[1].as_f64().unwrap_or(0.0))).unwrap_or((0.0, 0.0));
+    // Its bottom corners' radii (left, right), and its top ones' (a card of its own is round all
+    // over; one in a column only where it follows the window's).
+    let round_top = place.get("round").and_then(|r| r[2].as_f64()).unwrap_or(0.0);
     let round = place.get("round").and_then(|r| r.as_array()).map(|r| (r[0].as_f64().unwrap_or(0.0), r[1].as_f64().unwrap_or(0.0))).unwrap_or((0.0, 0.0));
     let clip = place.get("clip").and_then(|c| c.as_array()).map(|c| { let v: Vec<f64> = c.iter().map(|n| n.as_f64().unwrap_or(0.0)).collect(); (v[0], v[1], v[2], v[3]) });
     // The colour of its page's edge, the head's border colour (0–255 each).
     let edge = place.get("edge").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
     let fill = place.get("fill").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
-    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, grow, edge, fill, laid };
+    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, round_top, grow, edge, fill, laid };
     match holder::page_of(&label) {
       Some(page) => known.push((page, p)),
       None => {
@@ -825,7 +827,7 @@ mod holder {
     }
   );
 
-  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)> }
+  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub round_top: f64, pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)> }
 
   // Each page sits in two views of ours: a holder, what of it shows (clipped, masked, placed and
   // faded), and in that a scaler, the page's card, whose bounds are the page's own size while its
@@ -941,6 +943,10 @@ mod holder {
           objc2_quartz_core::CATransaction::begin();
           objc2_quartz_core::CATransaction::setDisableActions(true);
           layer.setBackgroundColor(Some(&objc2_core_graphics::CGColor::new_srgb(r, g, b, 1.0)));
+          // Its top corners round with the head's (which draws its own, see-through past them).
+          use objc2_quartz_core::CACornerMask;
+          layer.setCornerRadius(p.round_top);
+          layer.setMaskedCorners(CACornerMask::LayerMinXMaxYCorner | CACornerMask::LayerMaxXMaxYCorner);
           objc2_quartz_core::CATransaction::commit();
         }
       }
@@ -970,8 +976,8 @@ mod holder {
       holder.setHidden(!p.shown || hw < 1.0 || hh < 1.0 || p.alpha <= 0.001);
       // Fading out, as its card takes its place at a side.
       holder.setAlphaValue(p.alpha.clamp(0.0, 1.0));
-      // Its bottom corners rounded where it sits in the window's (the holder isn't flipped: its
-      // bottom is min y).
+      // Its bottom corners rounded (the holder isn't flipped: its bottom is min y). Its top ones are
+      // the head's and the fill's: the holder reaches past the card there, for the focus line.
       holder.setWantsLayer(true);
       if let Some(layer) = holder.layer() {
         use objc2_quartz_core::CACornerMask;

@@ -115,7 +115,8 @@ function show(t) {
       drawWriting();
     }
     if (m.state === 'waiting') ahead += 1;
-    if (waits) all.push(el('div', 'under', ahead === 2 ? 'Next in line' : `${ahead - 1} in line`));
+    // Said once, under the last of them, so messages waiting stack together.
+    if (waits && t.messages[i + 1]?.state !== 'waiting') all.push(el('div', 'under', ahead === 2 ? 'Next in line' : `${ahead - 1} messages in line`));
     // One problem said once, under the last message it stopped.
     if (m.state === 'failed' && t.messages[i + 1]?.state !== 'failed') {
       const trouble = el('div', 'trouble'), again = el('button', 'small', 'Try Again');
@@ -172,13 +173,6 @@ $('more').addEventListener('submit', async (e) => {
   }
 });
 $('stop').addEventListener('click', () => invoke('thread_stop', { id: thread.id }));
-
-// The card's own bottom corners, which the box to write in follows.
-listen('card-corners', ({ payload }) => {
-  if (payload.card !== CARD) return;
-  document.body.style.setProperty('--round-left', `${payload.round[0]}px`);
-  document.body.style.setProperty('--round-right', `${payload.round[1]}px`);
-}).then(() => emitTo('main', 'card-corners-ask', { card: CARD }));
 
 // The card with the keys has its box ready to type in.
 addEventListener('focus', () => {
