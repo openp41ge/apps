@@ -242,7 +242,8 @@ mod menus {
     let [x, y, to @ ..] = &n[..] else { return "click <window> <x> <y>".into() };
     let (tx, ty) = if let [a, b] = to { (*a, *b) } else { (*x, *y) };
     let height = window.contentView().map(|v| v.frame().size.height).unwrap_or(0.0);
-    let mut steps = vec![(NSEventType::LeftMouseDown, *x, *y)];
+    // (The pointer moved there first, as a hand's is.)
+    let mut steps = vec![(NSEventType::MouseMoved, *x, *y), (NSEventType::LeftMouseDown, *x, *y)];
     if to.len() == 2 { for i in 1..=8 { let k = i as f64 / 8.0; steps.push((NSEventType::LeftMouseDragged, x + (tx - x) * k, y + (ty - y) * k)); } }
     steps.push((NSEventType::LeftMouseUp, tx, ty));
     for (kind, x, y) in steps {
@@ -1132,8 +1133,32 @@ mod holder {
       }
     });
     let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::MouseMoved, &block) };
+    // A web view told to ignore the pointer ignores the keys too (`_ignoresNonWheelEvents` is all
+    // but scrolling), so what was typed in a card went nowhere while the pointer was over anything
+    // else (the user's find, 2026-12-18: Find, chosen from a PDF's menu, its caret showing). So the
+    // one with the keys takes them as they come; the pointer's next move sorts out the pointer again.
+    let keys = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+      unsafe {
+        let window: Option<Retained<NSWindow>> = msg_send![event.as_ref(), window];
+        let Some(window) = window.filter(|w| Retained::as_ptr(w) as usize == main) else { return event.as_ptr() };
+        let Some(web) = AnyClass::get(c"WKWebView") else { return event.as_ptr() };
+        let mut view: Option<Retained<NSView>> = window.firstResponder().and_then(|r| r.downcast::<NSView>().ok());
+        while let Some(v) = view {
+          let is_web: bool = msg_send![&*v, isKindOfClass: web];
+          if is_web {
+            let ok: bool = msg_send![&*v, respondsToSelector: Sel::register(c"_setIgnoresNonWheelEvents:")];
+            if ok { let _: () = msg_send![&*v, _setIgnoresNonWheelEvents: false]; }
+            *UNDER.lock().unwrap() = 0;
+            break;
+          }
+          view = v.superview();
+        }
+        event.as_ptr()
+      }
+    });
+    let typed = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged, &keys) };
     // Kept for the app's life.
-    std::mem::forget(monitor);
+    std::mem::forget((monitor, typed));
   }
 
   // Takes the holder away with its page, before the page closes.
