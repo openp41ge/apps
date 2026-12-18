@@ -1,6 +1,6 @@
 {
   "name": "smartdoc",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "description": "Review and redraft documents with your own AI.",
   "license": "MIT",
   "private": true,

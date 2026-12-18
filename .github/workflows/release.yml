@@ -1,5 +1,8 @@
 name: Release
 
+# On the branch legacy-0.30: the Electron apps' fixes, since openp41ge became the repository's app. Its
+# releases are never the latest (that's openp41ge's), and put nothing on npm.
+#
 # Releases the family: every app at once, at one version (the user's choice, 2026-11-26: so whatever's
 # installed was released together; scripts/set-version.mjs sets it, scripts/check-versions.mjs checks
 # it). Run by hand (Actions → Release → Run workflow, or `gh workflow run release.yml -f publish=true`)
@@ -270,7 +273,7 @@ jobs:
           done
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
-          echo "previous=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -1)" >> "$GITHUB_OUTPUT"
+          echo "previous=$(git tag --list 'v0.30.*' --sort=-v:refname | grep -vx "$tag" | head -1)" >> "$GITHUB_OUTPUT"
           echo "problems=$problems" >> "$GITHUB_OUTPUT"
 
       - name: Report
@@ -286,8 +289,8 @@ jobs:
             if [ "$PUBLISH" = true ]; then echo "## Releasing $VERSION"; else echo "## Dry run: nothing was released"; fi
             echo
             echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- Every app at **$VERSION**, as the tag **$TAG**, the repository's latest release."
-            if [ -n "$PACKAGES" ]; then echo "- On npm (staged):$(for one in $PACKAGES; do printf ' %s' "${one#*:}"; done) at $VERSION"; fi
+            echo "- Every app at **$VERSION**, as the tag **$TAG**, not the latest release (openp41ge's)."
+            echo "- Nothing on npm."
             if [ -n "$MISSING" ]; then echo "- Not on npm yet, so left out:$MISSING (publish each first version by hand, then scripts/trust-release-workflow.sh)."; fi
             if [ "$RELEASED" = true ]; then echo "- The GitHub release $TAG already exists, with the same packages: finishing it, on npm."; fi
             if [ -n "$PROBLEMS" ]; then echo "- ⚠️$PROBLEMS Set a new version: node scripts/set-version.mjs <version>."; fi
@@ -305,17 +308,5 @@ jobs:
           TAG: ${{ steps.check.outputs.tag }}
           PREVIOUS: ${{ steps.check.outputs.previous }}
         run: |
-          gh release create "$TAG" artifacts/* --target "$GITHUB_SHA" --title "SmartDesktop $VERSION" --latest \
+          gh release create "$TAG" artifacts/* --target "$GITHUB_SHA" --title "SmartDesktop $VERSION" --latest=false \
             --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
-
-      # Staged: the trusted publisher only allows `npm stage publish` (npm 11.15.0 or later; Node 22
-      # comes with npm 10), so each version waits on npmjs.com until a maintainer approves it.
-      - name: Stage on npm
-        if: inputs.publish && steps.check.outputs.packages != ''
-        env:
-          PACKAGES: ${{ steps.check.outputs.packages }}
-        run: |
-          npm install -g npm@^11.15.0
-          for one in $PACKAGES; do
-            (cd "apps/${one%%:*}" && npm stage publish -w "${one#*:}" --provenance --access public)
-          done

@@ -1,7 +1,7 @@
 {
   "name": "@smartspec/app",
   "productName": "SmartSpec",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "description": "Plan systems and define the contracts between them, with your own AI.",
   "license": "MIT",
   "private": true,

@@ -1,6 +1,6 @@
 {
   "name": "@smartdoc/pdf",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "description": "Turns documents into PDFs with no other program and no dependencies: Word, Excel and PowerPoint files laid out by its own engines, images, text and Markdown. PDFs pass straight through. Experimental.",
   "license": "MIT",
   "type": "module",

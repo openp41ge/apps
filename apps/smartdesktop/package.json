@@ -1,6 +1,6 @@
 {
   "name": "smartdesktop",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "description": "The AI chat for SmartDoc and SmartSpec, run with your own AI.",
   "license": "MIT",
   "private": true,
