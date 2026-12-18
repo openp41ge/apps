@@ -1,6 +1,7 @@
 // openp41ge, on Tauri: one window, its bar a page of our own (bar.html) under every other
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
+mod threads;
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, sync::Mutex};
 use tauri::{
@@ -1983,7 +1984,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_get, threads::thread_send, threads::thread_retry, threads::thread_stop, threads::thread_delete, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2185,6 +2186,7 @@ fn main() {
     .build(tauri::generate_context!())
     .expect("openp41ge failed to start")
     .run(|app, event| {
+      if let tauri::RunEvent::Exit = event { threads::end_all(); }
       // A development build's Dock icon: the icon with black and yellow tape across it and a
       // traffic cone in the middle (the user's choice, 2026-12-14; icons/icon-dev.png, written by
       // scripts/make-family-icons.mjs), so it's told apart from the installed copy at a glance. Set

@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <title>New thread card</title>
 <style>
-  /* A new thread card's page (the user's choice, 2026-12-14: a box to start a new thread, then the
-   * threads before it to pick up). A thread is a conversation with the user's AI; the chat isn't
-   * in openp41ge yet, so starting one says so, keeping what was typed. Styled as home.html. */
+  /* A thread card's page (the user's choice, 2026-12-14: a box to start a new thread, then the
+   * threads before it to pick up), and the thread itself once there is one: a conversation with
+   * the user's own AI (src/threads.rs). What's shared, and with whom, is always said beside the
+   * box (plans/2026-12-18-threads.md). Styled as home.html. */
   :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
     --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
     --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
@@ -15,30 +16,91 @@
   h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 30px 0 10px; }
   h2:first-child { margin-top: 0; }
   /* The new thread: what to ask, then which AI, and Start. */
-  .compose { border-radius: 12px; border: 1px solid var(--border); background: var(--bg); }
+  /* Square, as cards are (the user's choice, 2026-12-18: rounded looked wrong inside a square card). */
+  .compose { border: 1px solid var(--border); background: var(--bg); }
   .compose:focus-within { border-color: var(--accent); }
   textarea { display: block; width: 100%; box-sizing: border-box; min-height: 76px; max-height: 240px; padding: 12px 14px 4px; border: 0; outline: 0; resize: none; background: none;
     color: var(--text); font: inherit; line-height: 1.45; -webkit-user-select: text; user-select: text; }
   textarea::placeholder { color: var(--muted); }
   .bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
-  .ai { display: flex; padding: 2px; border-radius: 8px; background: var(--tile); }
-  .ai button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; }
+  .ai { display: flex; padding: 2px; background: var(--tile); }
+  .ai button { height: 26px; padding: 0 10px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12.5px; }
   .ai button.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
-  .start { margin-left: auto; height: 30px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 500; }
+  .start { margin-left: auto; height: 30px; padding: 0 14px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 500; }
   .start:disabled { opacity: 0.4; }
-  .note { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); min-height: 1.4em; }
-  /* Earlier threads: rows, the latest first; stand-ins while there are none. */
+  .note { margin: 10px 2px 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .note:empty { display: none; }
+  .note.problem { color: light-dark(#b3261e, #ff8f85); }
+  /* Earlier threads: rows, the latest first. */
   .threads { display: flex; flex-direction: column; gap: 6px; }
-  .row { display: flex; flex-direction: column; justify-content: center; gap: 6px; height: 50px; padding: 0 14px; border-radius: 10px; background: var(--tile); }
-  .row.skeleton { opacity: 0.45; }
-  .row.skeleton b { height: 8px; border-radius: 4px; background: var(--hover); }
-  .row.skeleton b + b { height: 6px; opacity: 0.7; }
+  .row { position: relative; display: block; width: 100%; box-sizing: border-box; padding: 9px 44px 10px 14px; border: 0; background: var(--tile); color: inherit; font: inherit; text-align: left; }
+  .row:hover { background: var(--hover); }
+  .row b, .row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row b { font-weight: 500; }
+  .row span { margin-top: 3px; font-size: 12.5px; color: var(--muted); }
+  .row .bin { position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 28px; height: 28px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; opacity: 0; }
+  .row:hover .bin, .bin:focus-visible { opacity: 1; }
+  .row .bin:hover { background: var(--border); color: var(--text); }
+  .bin svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .row .sure { position: absolute; right: 8px; top: 50%; translate: 0 -50%; display: flex; gap: 6px; }
+  .small { height: 28px; padding: 0 11px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; }
+  .small.red { border-color: transparent; background: #c9372c; color: #fff; }
   .empty { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); }
+  /* The thread: what was said scrolls, the box to write in stays at the foot. */
+  body.talking main { display: none; }
+  #thread { display: none; height: 100%; flex-direction: column; }
+  body.talking #thread { display: flex; }
+  #talk { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
+  /* The same room at the sides as under the box to write in (--pad), however wide the card; only
+   * a reply's lines stop at a width that reads well. */
+  #thread { --pad: 14px; }
+  .reply, .trouble { max-width: 720px; }
+  #said { padding: var(--pad) var(--pad) 12px; display: flex; flex-direction: column; gap: 16px; -webkit-user-select: text; user-select: text; line-height: 1.5; }
+  .mine { align-self: flex-end; max-width: min(85%, 720px); box-sizing: border-box; padding: 9px 13px; background: light-dark(#dfe8fa, #2b3850); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mine.waiting { opacity: 0.6; }
+  .under { align-self: flex-end; margin-top: -11px; font-size: 12px; color: var(--muted); -webkit-user-select: none; user-select: none; }
+  .trouble { padding: 10px 12px; border: 1px solid light-dark(#e7b6b1, #6b3631); font-size: 13px; display: flex; align-items: center; gap: 12px; }
+  .trouble span { flex: 1; overflow-wrap: anywhere; }
+  .reply { overflow-wrap: anywhere; }
+  .reply > :first-child { margin-top: 0; }
+  .reply > :last-child { margin-bottom: 0; }
+  .reply p, .reply ul, .reply ol, .reply pre, .reply blockquote, .reply .table { margin: 0 0 10px; }
+  .reply h3, .reply h4 { margin: 16px 0 6px; font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; color: inherit; }
+  .reply h4 { font-size: 14px; }
+  .reply ul, .reply ol { padding-left: 22px; }
+  .reply li { margin: 3px 0; }
+  .reply code { padding: 1px 4px; background: var(--tile); font: 12.5px ui-monospace, Menlo, monospace; }
+  .reply pre { padding: 10px 12px; background: var(--tile); overflow-x: auto; }
+  .reply pre code { padding: 0; background: none; white-space: pre; }
+  .reply blockquote { padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+  .reply .table { overflow-x: auto; }
+  .reply table { border-collapse: collapse; }
+  .reply th, .reply td { padding: 5px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+  .reply hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+  .reply a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .reply a:hover { text-decoration: underline; }
+  .cut { color: var(--muted); font-size: 12.5px; }
+  .working { margin-top: 8px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; -webkit-user-select: none; user-select: none; }
+  .working i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: breathe 1.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: 0.25; } }
+  #foot { padding: 4px var(--pad) var(--pad); }
+  /* Its bottom corners are the card's own: square, or rounded where the card sits in the window's. */
+  #foot .compose { border-radius: 0 0 var(--round-right, 0) var(--round-left, 0); }
+  #foot .start { border-bottom-right-radius: max(0px, var(--round-right, 0px) - 8px); }
+  #foot textarea { min-height: 44px; }
+  /* (What's shared is said over the box, read before writing: the user's choice, 2026-12-18.) */
+  #shared { margin: 0 2px 10px; }
+  #foot .note { margin: 0 2px 8px; font-size: 12px; }
+  #foot .who { padding-left: 6px; font-size: 12.5px; color: var(--muted); }
+  #foot .who { margin-right: auto; }
+  #foot .start { margin-left: 0; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
   <h2>New thread</h2>
+  <p class="note" id="shared"></p>
   <form class="compose" id="compose">
     <textarea id="ask" placeholder="Ask your AI anything…" spellcheck="true"></textarea>
     <div class="bar">
@@ -46,43 +108,21 @@
       <button class="start" id="start" disabled>Start</button>
     </div>
   </form>
-  <p class="note" id="note"></p>
-  <h2>Recent threads</h2>
+  <p class="note problem" id="problem"></p>
+  <h2 id="recent" hidden>Recent threads</h2>
   <div class="threads" id="threads"></div>
-  <p class="empty">Your threads show here, the latest first, to pick up where you left off.</p>
+  <p class="empty" id="none" hidden>Your threads show here, the latest first, to pick up where you left off.</p>
 </main>
-<script>
-const el = (tag, className) => Object.assign(document.createElement(tag), className ? { className } : {});
-const ask = document.getElementById('ask'), start = document.getElementById('start'), note = document.getElementById('note');
-// Which AI: the one chosen last, kept on this Mac for every new thread.
-let ai = localStorage.getItem('thread-ai') || 'claude';
-const aiButtons = document.querySelectorAll('#ai button');
-const showAi = () => aiButtons.forEach((b) => b.classList.toggle('on', b.dataset.ai === ai));
-aiButtons.forEach((b) => b.addEventListener('click', () => { ai = b.dataset.ai; localStorage.setItem('thread-ai', ai); showAi(); ask.focus(); }));
-showAi();
-// The box grows with what's typed; Return starts (Shift-Return a new line).
-ask.addEventListener('input', () => {
-  start.disabled = !ask.value.trim();
-  ask.style.height = 'auto';
-  ask.style.height = `${ask.scrollHeight}px`;
-});
-ask.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!start.disabled) document.getElementById('compose').requestSubmit(); }
-});
-document.getElementById('compose').addEventListener('submit', (event) => {
-  event.preventDefault();
-  note.textContent = 'Threads aren’t connected to your AI in openp41ge yet: what you typed is kept here.';
-});
-addEventListener('focus', () => { if (document.activeElement === document.body) ask.focus(); });
-const threads = document.getElementById('threads');
-for (const width of [58, 44, 50]) {
-  const row = el('div', 'row skeleton');
-  const title = el('b'), line = el('b');
-  title.style.width = `${width}%`;
-  line.style.width = `${width + 22}%`;
-  row.append(title, line);
-  threads.append(row);
-}
-</script>
+<section id="thread">
+  <div id="talk"><div id="said"></div></div>
+  <div id="foot">
+    <p class="note" id="sharing"></p>
+    <form class="compose" id="more">
+      <textarea id="next" placeholder="Write a message…" spellcheck="true" rows="1"></textarea>
+      <div class="bar"><span class="who" id="who"></span><button type="button" class="small stop" id="stop" hidden>Stop</button><button class="start" id="send" disabled>Send</button></div>
+    </form>
+  </div>
+</section>
+<script type="module" src="thread.js"></script>
 </body>
 </html>

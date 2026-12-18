@@ -212,7 +212,8 @@ async function openLink(url) {
 listen('open-link', ({ payload }) => openLink(payload.url));
 
 // A card: { id, view (its native view's label), kind: start | web | pdf | app | thread, title, url,
-// doc (a PDF's, kept by the app while the card shows it, or waits for next time) }.
+// doc (a PDF's, kept by the app while the card shows it, or waits for next time), thread (the one a
+// thread card shows, kept whether a card shows it or not) }.
 // The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
 // home.html: a search and favourites, becoming `web` once it goes to a site), an app card
 // (app.html: the apps, then recents) and a thread card (thread.html: a new thread, then recent
@@ -223,12 +224,12 @@ const EMPTY = {
   thread: { kind: 'thread', page: 'thread.html', title: 'New thread card' },
 };
 const emptyPage = (kind) => Object.values(EMPTY).find((e) => e.kind === kind)?.page;
-async function newCard(t, { kind = 'start', url, script = null, title = 'New web card', doc = null, key = newKey() } = {}, box = null) {
-  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, world: null, key };
+async function newCard(t, { kind = 'start', url, script = null, title = 'New web card', doc = null, thread = null, key = newKey() } = {}, box = null) {
+  const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, thread, world: null, key };
   t.cards.push(card);
   t.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: t.cards.length === 1 ? 'whole' : null };
   t.order.push(card.id);
-  const page = !url && emptyPage(kind) ? `${emptyPage(kind)}?card=${card.id}` : url;
+  const page = !url && emptyPage(kind) ? `${emptyPage(kind)}?${new URLSearchParams({ card: card.id, ...(thread && { thread }) })}` : url;
   await invoke('view_open', { label: card.view, url: page, script, x: 0, y: TOP, w: 10, h: 10 });
   // Its head: a small page of its own, held natively above the card's page (head.html).
   card.head = newId('h');
@@ -811,6 +812,7 @@ function placeViews(t, { frames }) {
       shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
       head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
     tellHead(t, f);
+    if (f.card.kind === 'thread') tellCorners(t, f);
   });
   for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
   places.push({ label: HOME_VIEW, x: 0, y: TOP, w: 10, h: 10, shown: false });
@@ -899,7 +901,7 @@ function recordOf(t) {
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0] } };
   });
   return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
 }
@@ -949,7 +951,7 @@ async function reopenSaved(key) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title };
+    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
     const card = await newCard(t, { ...what, key: c.key }, { ...c.box });
     if (c.pinned) card.pinned = c.pinned;
     // (A PDF's page remembers its own.)
@@ -1180,6 +1182,14 @@ async function openAddress({ url, card: view }) {
   const fresh = await addCard(t, { kind: 'web', url, title: new URL(url).hostname.replace(/^www\./, '') });
   invoke('view_focus', { label: fresh.view });
 }
+// A thread card says which thread it shows, once it has one, and is named after it.
+listen('thread-card', ({ payload }) => {
+  const card = cardOf(payload.card);
+  if (card?.kind !== 'thread') return;
+  Object.assign(card, { thread: payload.thread, title: payload.title });
+  render();
+  saveSession();
+});
 let addressHide = 0;
 listen('address-open', ({ payload }) => openAddress(payload));
 listen('address-drag', ({ payload }) => {
@@ -1685,6 +1695,16 @@ function cornersOf(t, f) {
   const [i, n] = slotOf(box.snap);
   return [i === 0 ? r : 0, i === n - 1 ? r : 0];
 }
+
+// A thread card's bottom corners, told to its page (in its own points) as they change: the box to
+// write in has the same (the user's choice, 2026-12-18).
+function tellCorners(t, f, again = false) {
+  const round = cornersOf(t, f).map((r) => Math.round((r / ((f.s ?? 1) * (f.card.zoom ?? 1))) * 10) / 10);
+  if (!again && f.card.round === String(round)) return;
+  f.card.round = String(round);
+  window.__TAURI__.event.emitTo(f.card.view, 'card-corners', { card: f.card.id, round });
+}
+listen('card-corners-ask', ({ payload }) => { const f = lastFrames.find((o) => o.card.id === payload.card); if (f) tellCorners(tab(), f, true); });
 
 // What each card's head shows, sent when it changes.
 const told = {};
