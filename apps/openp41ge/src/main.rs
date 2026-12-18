@@ -2195,7 +2195,7 @@ fn main() {
       if let tauri::RunEvent::Exit = event { threads::end_all(); }
       // A development build's Dock icon: the icon with black and yellow tape across it and a
       // traffic cone in the middle (the user's choice, 2026-12-14; icons/icon-dev.png, written by
-      // scripts/make-family-icons.mjs), so it's told apart from the installed copy at a glance. Set
+      // scripts/make-icon.mjs), so it's told apart from the installed copy at a glance. Set
       // once it's Ready: Tauri puts the app's own icon in the Dock then, in development.
       #[cfg(all(target_os = "macos", debug_assertions))]
       if let (tauri::RunEvent::Ready, Some(mtm)) = (&event, objc2::MainThreadMarker::new()) {

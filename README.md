@@ -1,33 +1,35 @@
 # openp41ge
 
-A family of Mac apps, each worked on with your own AI.
+A browser for the Mac whose tabs hold cards: web pages, PDFs and other documents, and threads with
+your own AI (Claude or ChatGPT), arranged side by side. In beta. Website and downloads:
+[openp41ge.dev](https://openp41ge.dev).
 
-| App | What it's for | Website |
-| --- | --- | --- |
-| [SmartDoc](apps/smartdoc) | Reviewing and editing PDFs | [smartdoc.tw050x.net](https://smartdoc.tw050x.net) |
-| [SmartSpec](apps/smartspec) | Designing systems as schematics, and testing their contracts | [smartspec.tw050x.net](https://smartspec.tw050x.net) |
-| [openp41ge](apps/openp41ge) | One chat with your own AI, across the apps | [openp41ge.dev](https://openp41ge.dev) |
-| [SmartPrep](apps/smartprep) | Preparing for interviews, and learning anything unfamiliar | [smartprep.tw050x.net](https://smartprep.tw050x.net) |
-| [SmartPlan](apps/smartplan) | Boards of lists and cards for planning work | [smartplan.tw050x.net](https://smartplan.tw050x.net) |
-| [SmartAd](apps/smartad) | Designing adverts for the web | |
-| [SmartStudio](apps/smartstudio) | Making music and video on your own generation server | |
-
-Each app is in `apps/<app>`, with its own history, brought in from the repository it used to have
-(tw050x/smartdoc, tw050x/smartspec…, and the chat's, now tw050x/smartdesktop-chat, kept for their
-earlier releases). Its tags are prefixed with its name (`smartspec-v0.13.0`). Code the apps share is
-in `packages/`: [`@openp41ge/ui`](packages/ui), the interface and components they all use.
-
-Each app still builds, tests and runs from its own folder, as before:
+The app is in [`apps/openp41ge`](apps/openp41ge): [Tauri](https://tauri.app), with macOS's WebKit.
 
 ```sh
-cd apps/smartspec
-npm install
-npm test
-npm start
+cd apps/openp41ge
+cargo build && ./target/debug/openp41ge   # a development build, its data kept apart
+cargo test                                # the app's tests
+node --test test/reader.test.mjs          # the PDF reader's (nothing to install)
 ```
 
-All the apps are in beta.
+Turning Word, Excel and PowerPoint files into PDFs is a crate of its own, `convert`, checked against
+Office's own PDFs of the same documents:
+
+```sh
+cd apps/openp41ge/convert
+cargo test
+cargo build --release --example convert && node tools/check.mjs
+```
+
+Plans are in [`plans`](plans). Releases are made by the Release workflow, the website
+(`apps/openp41ge/site`) published by the Website workflow.
+
+SmartDoc, SmartSpec, SmartPlan, SmartPrep, SmartAd, SmartStudio and SmartDesktop, the Electron apps
+that were here until December 2026, are in
+[tw050x/smartdesktop](https://github.com/tw050x/smartdesktop).
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The PDF reader and the bundled fonts hold others' work, under the
+licences beside them (`apps/openp41ge/ui/reader`).

@@ -1,5 +1,5 @@
 // Checks the converter against Office's own PDFs of the same documents (made with Office 16 for
-// Mac, set to British English; SmartDoc's packages/pdf/test/fixtures): as many pages, every line of
+// Mac, set to British English; test/fixtures/reference): as many pages, every line of
 // Office's broken in the same place on the same page, and within a point of where Office has it.
 //
 //   cargo build --release --example convert && node tools/check.mjs
@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pdf = path.join(here, '../../../smartdoc/packages/pdf');
-const fixtures = path.join(pdf, 'test/fixtures');
-const { getDocument } = await import(path.join(pdf, 'read/viewer.js'));
+const app = path.join(here, '../..');
+const fixtures = path.join(app, 'test/fixtures');
+const { getDocument } = await import(path.join(app, 'ui/reader/read/viewer.js'));
 const out = mkdtempSync(path.join(tmpdir(), 'openp41ge-convert-'));
 
 // Each page's lines: { x, y, text (without its spaces) }, from the page's top left.
@@ -38,12 +38,12 @@ async function linesOf(file) {
 }
 
 let wrong = 0;
-for (const [app, kind, within] of [['word', 'docx', 0.99], ['excel', 'xlsx', 1.01], ['powerpoint', 'pptx', 1.01]]) {
-  for (const reference of readdirSync(path.join(fixtures, 'reference', app)).filter((f) => f.endsWith('.pdf'))) {
+for (const [office, kind, within] of [['word', 'docx', 0.99], ['excel', 'xlsx', 1.01], ['powerpoint', 'pptx', 1.01]]) {
+  for (const reference of readdirSync(path.join(fixtures, 'reference', office)).filter((f) => f.endsWith('.pdf'))) {
     const name = reference.replace(/pdf$/, kind);
     const ours = path.join(out, `${name}.pdf`);
     execFileSync(path.join(here, '../target/release/examples/convert'), [path.join(fixtures, kind, name), ours, 'en_GB']);
-    const [a, b] = [await linesOf(ours), await linesOf(path.join(fixtures, 'reference', app, reference))];
+    const [a, b] = [await linesOf(ours), await linesOf(path.join(fixtures, 'reference', office, reference))];
     const problems = a.length === b.length ? [] : [`${a.length} pages, not ${b.length}`];
     let lines = 0;
     let furthest = 0;
