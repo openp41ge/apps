@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { createTabDrag } from './tab-drag.js';
 import { createStripTooltip } from './strip-tooltip.js';
 import { startGuestServer } from './guests.js';
+import { listen } from './listen.js';
 import { confirm } from './confirm/confirm.js';
 import { decode, encode } from './wire.js';
 import { toData } from './menu-wire.js';
@@ -48,26 +49,6 @@ async function post(url, value) {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value ?? {}) });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json();
-}
-// A guest server's events ({ channel, value }), each to `heard`, until the stream ends (resolving)
-// or `signal` aborts it.
-async function listen(url, signal, heard) {
-  const res = await fetch(url, { signal });
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return;
-    text += decoder.decode(value, { stream: true });
-    let at;
-    while ((at = text.indexOf('\n\n')) >= 0) {
-      const data = text.slice(0, at).split('\n').find((line) => line.startsWith('data: '));
-      text = text.slice(at + 2);
-      // (Bytes come as base64: see wire.js.)
-      if (data) heard(decode(JSON.parse(data.slice(6))));
-    }
-  }
 }
 // A guest server's address, on this Mac: anything else is never loaded into a window.
 const localServer = (url) => {
