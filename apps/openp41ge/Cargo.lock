@@ -2143,6 +2143,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
+ "openp41ge-convert",
  "semver",
  "serde",
  "serde_json",
@@ -2150,6 +2151,13 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-updater",
  "ureq",
+]
+
+[[package]]
+name = "openp41ge-convert"
+version = "0.0.1"
+dependencies = [
+ "flate2",
 ]
 
 [[package]]

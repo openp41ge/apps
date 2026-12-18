@@ -275,3 +275,25 @@ test('CCITT Group 4: random images through an encoder written from T.6 come back
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) assert.equal((out.data[y * rb + (x >> 3)] >> (7 - (x & 7))) & 1, img[y][x] ? 0 : 1, `image ${t} (${w}×${h}) at ${x}, ${y}`);
   }
 });
+
+test('a page’s links: sites, and places in the document', () => {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Annots [
+      << /Subtype /Link /Rect [110 20 10 40] /A << /S /URI /URI (https://example.com/a) >> >>
+      << /Subtype /Link /Rect [10 50 60 70] /Dest [4 0 R /XYZ 0 250 null] >>
+      << /Subtype /Link /Rect [10 80 60 90] /A << /S /GoTo /D [4 0 R /Fit] >> >>
+      << /Subtype /Link /Rect [0 0 5 5] /F 2 /A << /S /URI /URI (https://example.com/hidden) >> >>
+      << /Subtype /Text /Rect [0 0 5 5] >> ] >>`,
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>',
+  ];
+  const file = `%PDF-1.4\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join('')}trailer\n<< /Root 1 0 R /Size 5 >>\n`;
+  const doc = new PdfDocument(new TextEncoder().encode(file));
+  assert.deepEqual(doc.pages[0].links(), [
+    { rect: [10, 20, 110, 40], url: 'https://example.com/a' },
+    { rect: [10, 50, 60, 70], page: 1, top: 250 },
+    { rect: [10, 80, 60, 90], page: 1, top: null },
+  ]);
+  assert.deepEqual(doc.pages[1].links(), []);
+});

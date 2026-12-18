@@ -1,0 +1,8 @@
+[package]
+name = "openp41ge-convert"
+version = "0.0.1"
+edition = "2021"
+description = "Turns Word, Excel and PowerPoint files, Markdown, text and pictures into PDFs, with no other program"
+
+[dependencies]
+flate2 = "1"

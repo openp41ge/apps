@@ -34,6 +34,12 @@
   .zoom button:active { background: var(--press); }
   .zoom .step { width: 28px; font-size: 15px; }
   .zoom .level { min-width: 46px; padding: 0 2px; font-size: 12px; font-variant-numeric: tabular-nums; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .zoom .pick { width: 34px; }
+  .zoom .pick + .pick { border-left: 1px solid var(--border); }
+  .zoom .pick.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .zoom .pick.on svg { color: var(--accent); }
+  .key { color: var(--muted); }
+  [hidden] { display: none !important; }
   .zoom button[disabled] { opacity: 0.35; pointer-events: none; }
 </style>
 </head>
@@ -43,12 +49,17 @@
   <div class="sep"></div>
   <div class="row"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg><span class="label">Zoom</span>
     <div class="zoom"><button class="step" id="out" title="Zoom out">−</button><button class="level" id="level" title="Back to 100%">100%</button><button class="step" id="in" title="Zoom in">+</button></div></div>
+  <!-- A PDF card's (the user's choice, 2026-12-18: here, not in a bar over its pages). -->
+  <div class="row" id="layouts" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg><span class="label">Pages</span>
+    <div class="zoom"><button class="pick" id="single" title="One under another"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1.5"/></svg></button><button class="pick" id="two" title="Two side by side"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button><button class="pick" id="book" title="Book: facing pages, as printed"><svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button></div></div>
+  <div class="sep" id="find-sep" hidden></div>
+  <div class="row item" id="find" hidden><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span class="label">Find…</span><span class="key">⌘F</span></div>
 </div>
 <script>
 const { emitTo, listen } = window.__TAURI__.event;
-let state = null; // { card, pinned, zoom, least, most }
+let state = null; // { card, pinned, zoom, least, most, pdf: { pages, layout } }
 const act = (action) => state && emitTo('main', 'menu-act', { card: state.card, action });
-const close = () => { document.body.classList.remove('shown'); emitTo('main', 'menu-close', {}); };
+const close = () => { document.body.classList.remove('shown'); emitTo('main', 'menu-close', { card: state?.card }); };
 // The window's height follows the menu's (asked of the bar, which places it).
 const tellSize = () => emitTo('main', 'menu-size', { h: Math.ceil(document.getElementById('menu').getBoundingClientRect().bottom + 18) });
 listen('menu-state', ({ payload }) => {
@@ -58,6 +69,11 @@ listen('menu-state', ({ payload }) => {
   document.getElementById('level').textContent = `${Math.round(state.zoom * 100)}%`;
   document.getElementById('out').disabled = state.zoom <= state.least + 1e-6;
   document.getElementById('in').disabled = state.zoom >= state.most - 1e-6;
+  const pdf = state.pdf;
+  for (const id of ['find', 'find-sep']) document.getElementById(id).hidden = !pdf;
+  document.getElementById('layouts').hidden = !pdf || pdf.pages < 2;
+  document.getElementById('book').hidden = !pdf || pdf.pages < 3;
+  for (const id of ['single', 'two', 'book']) document.getElementById(id).classList.toggle('on', pdf?.layout === id);
   if (opening) { document.body.classList.remove('shown'); requestAnimationFrame(() => document.body.classList.add('shown')); }
   tellSize();
 });
@@ -65,7 +81,10 @@ document.getElementById('pin').addEventListener('click', () => act('pin'));
 document.getElementById('out').addEventListener('click', () => act('zoom-out'));
 document.getElementById('in').addEventListener('click', () => act('zoom-in'));
 document.getElementById('level').addEventListener('click', () => act('zoom-reset'));
+for (const id of ['single', 'two', 'book']) document.getElementById(id).addEventListener('click', () => act(`layout-${id}`));
+document.getElementById('find').addEventListener('click', () => act('find'));
 addEventListener('keydown', (event) => {
+  if (event.metaKey && event.key === 'f' && state?.pdf) { event.preventDefault(); act('find'); }
   if (event.key === 'Escape') close();
   // ⌘+ / ⌘− / ⌘0 here too, as in Chrome's menu.
   if (event.metaKey && (event.key === '=' || event.key === '+')) { event.preventDefault(); act('zoom-in'); }

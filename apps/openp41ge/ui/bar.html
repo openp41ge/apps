@@ -60,6 +60,8 @@
      over the cards). As the half bars (handle.html). */
   .zone-bar { position: absolute; width: 16px; height: 64px; display: grid; place-items: center; cursor: ew-resize; }
   .zone-bar[hidden] { display: none; }
+  /* A card waiting out of sight on a side that's closed: in the gap between the cards and the edge. */
+  .waiting { position: absolute; width: 2px; border-radius: 1px; background: light-dark(#8e8e95, #8a8a92); pointer-events: none; }
   .zone-bar .line { width: 4px; height: 44px; border-radius: 2px; background: var(--zone-bar, light-dark(#a1a1a8, #6e6e75)); opacity: 0.45; transition: background-color 0.15s, opacity 0.15s; }
   .zone-bar.lit .line { background: var(--accent); opacity: 1; }
   .zone-bar.closed .line { opacity: 1; }
@@ -147,7 +149,8 @@ let windowRadius = 16;
 const ICONS = {
   card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
   web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
-  pdf: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
+  // (A page labelled PDF: the user's choice, 2026-12-18.)
+  pdf: '<svg viewBox="0 0 24 24"><path d="M5 7.5V5a2 2 0 0 1 2-2h7l5 4.5M14 3v4.5h5M5 22h14" stroke-width="1.6"/><path d="M2.6 18.6v-7.2h2.3a2.1 2.1 0 0 1 0 4.2H2.6M10 11.4v7.2h1.2a2.9 3.6 0 0 0 0-7.2zM17.6 18.6v-7.2h4.2M17.6 15h3.4" stroke-width="1.9"/></svg>',
   app: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
   thread: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -209,7 +212,7 @@ async function openLink(url) {
 listen('open-link', ({ payload }) => openLink(payload.url));
 
 // A card: { id, view (its native view's label), kind: start | web | pdf | app | thread, title, url,
-// doc (a PDF's, kept by the app while the card shows it) }.
+// doc (a PDF's, kept by the app while the card shows it, or waits for next time) }.
 // The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
 // home.html: a search and favourites, becoming `web` once it goes to a site), an app card
 // (app.html: the apps, then recents) and a thread card (thread.html: a new thread, then recent
@@ -243,7 +246,7 @@ function removeCard(t, card) {
   invoke('snapshots_drop', { keys: [card.key] });
   invoke('view_close', { label: card.view });
   invoke('view_close', { label: card.head });
-  if (card.doc) invoke('doc_forget', { id: card.doc });
+  if (card.doc) invoke('docs_drop', { ids: [card.doc] });
   detachCard(t, card);
 }
 // Takes a card out of its tab, its views kept (closed, or moved to another tab).
@@ -688,6 +691,7 @@ function render() {
   document.body.classList.toggle('lighting-edge', !!edgeLit);
   drawTabs();
   if (!t) return;
+  tellWebCards(t);
   if (t.home) return drawHome();
   const layout = t.mode === 'focus' ? focusLayout(t) : canvasLayout(t);
   // On whole screen pixels, so a page cut round a card in front meets its edges exactly (at a
@@ -885,17 +889,17 @@ listen('view-loading', ({ payload }) => {
 // --- The tabs, kept on this Mac (the user's choice, 2026-12-14): as Chrome keeps them, but after
 // a restart they aren't reopened, nor offered all at once: they wait on Home, as From last time,
 // for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
-// closing, quitting, or anything else ending the app keeps them all. PDF cards aren't kept (their
-// file is held only while the app runs).
+// closing, quitting, or anything else ending the app keeps them all, PDF cards with
+// their documents.
 let saved = []; // the tabs from last time, not reopened yet
-const keepable = (card) => card.kind !== 'pdf' && !(card.kind === 'web' && !card.url?.startsWith('http'));
+const keepable = (card) => !(card.kind === 'pdf' && !card.doc) && !(card.kind === 'web' && !card.url?.startsWith('http'));
 function recordOf(t) {
   for (const c of t.cards) keyOf(c);
   const at = new Map(tabOverview(t).cards.map((c) => [c.key, c]));
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0] } };
   });
   return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
 }
@@ -911,6 +915,7 @@ function saveSession() {
   }, 500);
 }
 let sessionLoaded = false;
+const docsOf = (list) => list.flatMap((r) => r.cards.map((c) => c.doc).filter(Boolean));
 async function loadSession() {
   try {
     const kept = JSON.parse((await invoke('session_load')) ?? 'null');
@@ -919,6 +924,8 @@ async function loadSession() {
   for (const r of saved) for (const c of r.cards) snapped.set(c.key, 0);
   // Snapshots of nothing kept (cards closed while it wasn't told, say) go.
   invoke('snapshots_drop', { keep: saved.flatMap((r) => r.cards.map((c) => c.key)) });
+  // (Nor documents, but for any opened already.)
+  invoke('docs_drop', { keep: [...docsOf(saved), ...docsOf(tabs)] });
   sessionLoaded = true;
   sendOverview();
 }
@@ -942,9 +949,11 @@ async function reopenSaved(key) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const card = await newCard(t, { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, key: c.key }, { ...c.box });
+    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title };
+    const card = await newCard(t, { ...what, key: c.key }, { ...c.box });
     if (c.pinned) card.pinned = c.pinned;
-    if (c.zoom && c.zoom !== 1) { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
+    // (A PDF's page remembers its own.)
+    if (c.zoom && c.zoom !== 1 && c.kind !== 'pdf') { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
     focusedCard = card.id;
   }
   render();
@@ -956,6 +965,7 @@ listen('home-forget', ({ payload }) => {
   if (!r) return;
   saved = saved.filter((o) => o !== r);
   invoke('snapshots_drop', { keys: r.cards.map((c) => c.key) });
+  invoke('docs_drop', { ids: docsOf([r]) });
   sendOverview();
 });
 function sendOverview() {
@@ -1062,8 +1072,10 @@ listen('update-ready', ({ payload }) => { updateReady = payload.version; render(
 
 function closeTab(t) {
   if (t.home) return;
-  // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots gone with it.
+  // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots and documents gone
+  // with it.
   invoke('snapshots_drop', { keys: t.cards.map((c) => c.key) });
+  invoke('docs_drop', { ids: docsOf([t]) });
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
@@ -1096,7 +1108,7 @@ const SNAP_LINK = SNAP_TOP; // (the same band, below the tab bar, and the tab ba
 function droppedUrl(data) {
   const list = (data.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#'));
   const text = (data.getData('text/plain') || '').trim();
-  const url = list || (/^https?:\/\/\S+$/.test(text) ? text : '');
+  const url = list || (/^https?:\/\/\S+$/.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(text) ? `https://${text}` : '');
   return /^https?:/.test(url) ? url : null;
 }
 function endLinkDrag() {
@@ -1110,8 +1122,8 @@ document.addEventListener('dragover', (e) => {
   const t = tab();
   const py = e.clientY - TOP;
   const target = t && !t.home && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
-  // (Files are taken anywhere on this page: see the drop. On Home, a link too, for a new tab.)
-  e.dataTransfer.dropEffect = target || e.dataTransfer.types.includes('Files') || t?.home ? 'copy' : 'none';
+  // (On Home, anywhere, for a new tab. Files never come here: see `file-drag`.)
+  e.dataTransfer.dropEffect = target || t?.home ? 'copy' : 'none';
   linkDrag ??= {};
   linkDrag.target = target;
   showOverlay(target && targetRect(t, target));
@@ -1124,7 +1136,6 @@ document.addEventListener('drop', async (e) => {
   e.preventDefault();
   const target = linkDrag?.target;
   endLinkDrag();
-  if (await dropFiles(e.dataTransfer.files, target)) return;
   const url = droppedUrl(e.dataTransfer), t = tab();
   if (t?.home && url) return openLink(url);
   if (!target || !url || !t) return;
@@ -1137,41 +1148,149 @@ document.addEventListener('drop', async (e) => {
   glide(t, () => snapTo(t, fresh.id, target));
 });
 
-// PDFs dropped on the window (on its page: a card's page takes its own drops), each a PDF card: at
-// the top's place offered, as a link is, else where the dock's + puts a new card. Gives whether
-// there were any.
-async function dropFiles(files, target) {
-  const pdfs = [...files].filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+// Takes a web card (or a new one) to an address.
+function goTo(card, url) {
+  card.url = url;
+  card.loading = true;
+  if (card.kind === 'start') card.kind = 'web';
+  invoke('view_go', { label: card.view, url }).catch((error) => say(`go failed ${error}`));
+  render();
+}
+// A web address highlighted in a card (the user's choice, 2026-12-18): chosen from its right-click
+// menu, opened in a new web card (placed as the dock's + places one) or in one on the board; or
+// dragged over a web card, which shows it would open there, and let go on it. (main.rs's `menus`
+// and `files`, which know the web cards on the board from here: `tellWebCards`.)
+let webCardsTold = '';
+function tellWebCards(t) {
+  const cards = t.home ? [] : t.cards.filter((c) => (c.kind === 'web' || c.kind === 'start') && c.head && !t.boxes[c.id]?.off).map((c) => ({ view: c.view, head: c.head, title: c.title || 'Web card' }));
+  const key = JSON.stringify(cards);
+  if (key === webCardsTold) return;
+  webCardsTold = key;
+  invoke('web_cards', { cards });
+}
+const cardOfView = (view) => tab()?.cards.find((c) => c.view === view);
+async function openAddress({ url, card: view }) {
+  const t = tab(), card = view && cardOfView(view);
+  if (!t || t.home) return openLink(url);
+  if (card) {
+    focusedCard = card.id;
+    toFront(t, card.id);
+    return goTo(card, url);
+  }
+  const fresh = await addCard(t, { kind: 'web', url, title: new URL(url).hostname.replace(/^www\./, '') });
+  invoke('view_focus', { label: fresh.view });
+}
+let addressHide = 0;
+listen('address-open', ({ payload }) => openAddress(payload));
+listen('address-drag', ({ payload }) => {
+  clearTimeout(addressHide);
+  const f = payload && lastFrames.find((o) => o.card.view === payload.card);
+  if (!f) { addressHide = setTimeout(() => showOverlay(null), 60); return; }
+  clearTimeout(linkDrag?.timer);
+  linkDrag = null;
+  showOverlay({ x: f.x, y: f.y, w: f.w, h: f.h, card: { title: payload.shown, glyph: ICONS.web, note: 'Opens in this card' } });
+});
+listen('address-drop', ({ payload }) => {
+  clearTimeout(addressHide);
+  showOverlay(null);
+  openAddress(payload);
+});
+
+// What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
+// come out as it is) or from last time; or why a file can't be one (`problem`).
+const pdfCard = (doc, name, { fresh = false, problem = null } = {}) => ({ kind: 'pdf', doc, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(fresh && { fresh: 1 }), ...(problem && { problem }) })}` });
+
+// Files dragged over the window, from anywhere in it (the app hears them over every card's page:
+// main.rs's `files`), and where they'd go, shown as the card they'd be (the user's choice,
+// 2026-12-18): from Home, always a new tab, the card filling it; in a tab, by where the pointer is
+// across the board, filling the focus area or a half or column of it, as a card dragged to the
+// top's places (a card there going aside); over the tab bar, into the tab pointed at (which opens
+// once held there, as for a card dragged), or a new one over its +, or Home's house.
+// Which card a file opens as: only PDF cards take files so far. (The user's plan: card types saying
+// which extensions they take, and the user choosing among those that take the same one.)
+const cardForFile = (_name) => 'pdf';
+let fileDrag = null; // { x, y, names, place, springTo, spring }
+let fileHide = 0;
+const fileDrops = new Map(); // those let go, being read: { place, tab }, by the drop's number
+function placeForFile(t, x, y) {
+  const on = tabDropAt(t, x, y);
+  if (on?.to) return { to: on.to };
+  if (y < TOP && document.elementFromPoint(x, y)?.closest('.new-tab, .tab.home')) return { fresh: true };
+  if (t.home || t.mode !== 'focus') return { fresh: true, rect: snapRect({ zone: 1 }, '0/1') };
+  const { W } = board(), from = fullFrom(t) * W;
+  const target = snapTarget(t, clamp(x, from + GAP, W - from - GAP), null) ?? { slot: '0/1' };
+  return { target, rect: targetRect(t, target) };
+}
+function showFileCard(place, names, busy = false) {
+  const title = names.length > 1 ? `${names.length} files` : names[0];
+  showOverlay(place?.rect ? { ...place.rect, card: { title, glyph: ICONS[cardForFile(names[0])], note: busy ? 'Opening…' : place.fresh ? 'Opens in a new tab' : '' } } : null);
+}
+function setTabDrop(to) {
+  if (tabDrop?.to === to?.to && tabDrop?.fresh === to?.fresh) return;
+  tabDrop = to;
+  render();
+}
+function endFileDrag() {
+  clearTimeout(fileHide);
+  clearTimeout(fileDrag?.spring);
+  fileDrag = null;
+  setTabDrop(null);
+}
+listen('file-drag', ({ payload }) => {
+  clearTimeout(fileHide);
+  // Gone (or the site under it takes it): a moment after, as it leaves one view for the next too.
+  if (!payload) { if (fileDrag) fileHide = setTimeout(() => { endFileDrag(); showOverlay(null); }, 60); return; }
   const t = tab();
-  if (!pdfs.length || !t) return false;
-  for (const file of pdfs) {
-    const doc = await invoke('doc_keep', new Uint8Array(await file.arrayBuffer()));
-    await openPdf(t, doc, file.name.replace(/\.pdf$/i, ''), target);
-    target = null;
+  if (!t) return;
+  const { x, y, names } = payload;
+  const place = placeForFile(t, x, y);
+  fileDrag ??= { springTo: null, spring: 0 };
+  Object.assign(fileDrag, { x, y, names, place });
+  if ((place.to ?? null) !== fileDrag.springTo) {
+    clearTimeout(fileDrag.spring);
+    fileDrag.springTo = place.to ?? null;
+    if (place.to) fileDrag.spring = setTimeout(() => { setTabDrop(null); if (tabs.includes(place.to)) showTab(place.to); }, SPRING_OPEN);
   }
-  return true;
-}
-// A PDF card in the tab `t`, for a document the app keeps (`doc`): at `target` (a place the top
-// offers), else where the dock's + puts a new card.
-async function openPdf(t, doc, name, target = null) {
-  // Never into Home: a new tab for it.
-  if (t.home) {
-    t = newTab();
-    activeTab = t.id;
-    target = null;
+  setTabDrop(place.to ? { to: place.to } : place.fresh && !place.rect ? { fresh: true } : null);
+  showFileCard(place, names);
+});
+// Let go: the card shown stays, saying it's opening, until its document has been read (converted, if
+// it isn't a PDF); then the card itself is there.
+listen('file-drop', ({ payload: { drop, x, y, names } }) => {
+  const t = tab();
+  if (!t) return;
+  const place = placeForFile(t, x, y);
+  endFileDrag();
+  if (place.to) showTab(place.to);
+  fileDrops.set(drop, { place, tab: place.fresh ? null : place.to ?? t });
+  showFileCard(place, names, true);
+});
+// Each file let go, kept by the app as a PDF, or why it can't be: the first where it was let go, the
+// rest beside it as the dock's + would put them.
+// (One at a time, each placed among the cards already there.)
+let filesOpening = Promise.resolve();
+listen('doc-dropped', ({ payload }) => { filesOpening = filesOpening.then(() => openDropped(payload)).catch((e) => say(`a dropped file: ${e}`)); });
+async function openDropped(payload) {
+  const it = fileDrops.get(payload.drop);
+  if (!it) return;
+  if (payload.last) fileDrops.delete(payload.drop);
+  const { place } = it;
+  it.place = {};
+  if (!tabs.includes(it.tab)) {
+    it.tab = newTab();
+    showTab(it.tab);
   }
-  const what = { kind: 'pdf', url: `pdf.html?doc=${doc}&name=${encodeURIComponent(name)}`, title: name, doc };
-  if (!target || t.mode !== 'focus' || t.full) return addCard(t, what);
-  const snap = target.slot ?? `${target.insert}/${target.m + 1}`;
-  const fresh = await newCard(t, what, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
-  t.full = null;
-  focusedCard = fresh.id;
-  glide(t, () => snapTo(t, fresh.id, target));
-  return fresh;
+  const t = it.tab;
+  const what = pdfCard(payload.doc, payload.name, { fresh: true, problem: payload.problem });
+  if (place.target) {
+    const snap = place.target.slot ?? `${place.target.insert}/${place.target.m + 1}`;
+    const card = await newCard(t, what, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
+    t.full = null;
+    focusedCard = card.id;
+    glide(t, () => snapTo(t, card.id, place.target));
+  } else await addCard(t, what);
+  if (!fileDrag) showOverlay(null);
 }
-// A PDF dropped on a card's page, which the app kept rather than loading it there (the card's
-// place): a card of its own in the tab showing.
-listen('doc-dropped', ({ payload }) => { const t = tab(); if (t) openPdf(t, payload.doc, payload.name); });
 
 // Where a card coming into the tab `t` goes: into a column left empty, else a new column at the
 // right end while every card stays its least width or wider, else filling the focus area.
@@ -1235,6 +1354,23 @@ function tabDropAt(t, x, y) {
   return t.cards.length > 1 ? { fresh: true } : null;
 }
 
+// With the sides closed, a thin line at the window's edge for each card waiting out of sight there
+// (the user's choice, 2026-12-18): as tall as the card minimised and where it would be with the
+// sides open, saying that something's there, not what; only opening the sides gets at it. Shown
+// once the card has gone.
+function waitingLines(t, frames) {
+  if (t.mode !== 'focus' || t.full || sidesOpen(t) || !t.order.some((id) => t.boxes[id].off)) return [];
+  const { W } = board();
+  const gone = new Set(frames.filter((f) => t.boxes[f.card.id]?.off && (f.x + f.w <= 0 || f.x >= W)).map((f) => f.card.id));
+  // Laid out as it would be, on a copy.
+  const open = { ...t, boxes: structuredClone(t.boxes) };
+  setZone(open, OPEN_ZONE);
+  return focusLayout(open).frames.filter((f) => gone.has(f.card.id)).map((f) => {
+    const line = el('div', 'waiting');
+    Object.assign(line.style, { [t.boxes[f.card.id].off]: '3px', top: `${f.y}px`, height: `${f.h}px` });
+    return line;
+  });
+}
 function drawStage(t, { frames }) {
   const stage = document.getElementById('stage');
   stage.className = t.mode === 'canvas' ? 'canvas' : '';
@@ -1245,6 +1381,7 @@ function drawStage(t, { frames }) {
     empty.textContent = 'Pull a web, app or thread card up from the bottom of the window';
     stage.append(empty);
   }
+  stage.append(...waitingLines(t, frames));
   let litOn = null;
   for (const f of frames) {
     if (f.alpha < 1) stage.append(template(t, f));
@@ -1426,7 +1563,8 @@ function sendAside(t, by, keep) {
   // Each keeps the size it shows at now (a half, say), only scaled: its page never laid out again.
   const sizes = Object.fromEntries(moving.map((id) => { const r = shown(t, t.boxes[id]); return [id, { w: r.w / W, h: r.h / H }]; }));
   t.boxes[by].sent = [...(t.boxes[by].sent ?? []), ...moving.map((id) => ({ id, was: { ...t.boxes[id] } }))];
-  // The sides are only ever opened by the user: with none showing, the cards go off the screen
+  // The sides are only ever opened by the user (said again 2026-12-18: never by a file dropped or
+  // a new card): with none showing, the cards go off the screen
   // to the nearer side, shrinking as they go, and come down the side if the user opens it.
   const open = sidesOpen(t);
   for (const id of moving) {
@@ -1437,6 +1575,7 @@ function sendAside(t, by, keep) {
     else box.off = side;
   }
 }
+const OPEN_ZONE = 0.6; // (the sides opened by an edge's double-click)
 const sidesOpen = (t) => fullFrom(t) > SMALLEST_BY + 0.005;
 // The focus area set to `zone` by the user, from how the cards were (`from`, a copy of the boxes,
 // at `was`): a card in it keeps its share of it and its place there, stretching with it as the
@@ -1567,8 +1706,8 @@ function tellHead(t, f) {
 // front (pinned), and its page's zoom; menu.html, in a window of its own under the button.
 const MENU = { w: 260, h: 160 };
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
-let menuOf = null, menuAt = null, menuClosed = { card: null, at: 0 };
-const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), opening });
+let menuOpened = -1e9, menuOf = null, menuAt = null, menuClosed = { card: null, at: 0 };
+const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: card.kind === 'pdf' && card.pages ? { pages: card.pages, layout: card.layout } : null, opening });
 function toggleMenu(t, card, f, payload) {
   // (Its ⋯ pressed again while it's open: the menu closed as the press took the keys, so not again.)
   if (menuOf === card.id || (menuClosed.card === card.id && performance.now() - menuClosed.at < 300)) return closeMenu();
@@ -1578,6 +1717,7 @@ function toggleMenu(t, card, f, payload) {
   const right = f.x + payload.rx * hs, below = TOP + f.y + payload.by * hs;
   menuAt = { x: clamp(right - MENU.w + 12, 0, viewW() - MENU.w), y: Math.min(below, viewH() - MENU.h) };
   menuOf = card.id;
+  menuOpened = performance.now();
   focusedCard = card.id;
   toFront(t, card.id);
   render();
@@ -1591,8 +1731,14 @@ function closeMenu() {
   menuClosed = { card: menuOf, at: performance.now() };
   menuOf = menuAt = null;
   invoke('handles_place', { places: [{ label: 'menu', shown: false }] });
+  setTimeout(render); // (its ⋯ no longer lit)
 }
-listen('menu-close', closeMenu);
+// (One card's menu closing as another's is opened says so late: only its own is closed by that.
+// The app's own word, at a press outside it, can come just after the press has opened one: not
+// about that one.)
+listen('menu-close', ({ payload }) => { if (payload?.card ? payload.card === menuOf : performance.now() - menuOpened > 150) closeMenu(); });
+// (Hidden as it starts: macOS had it showing, clear, over the cards.)
+listen('menu-ready', () => { if (!menuOf) invoke('handles_place', { places: [{ label: 'menu', shown: false }] }); });
 listen('menu-size', ({ payload }) => { if (Math.abs(payload.h - MENU.h) > 1) { MENU.h = payload.h; placeMenu(); } });
 listen('menu-act', ({ payload }) => {
   const t = tabs.find((o) => o.cards.some((c) => c.id === payload.card));
@@ -1605,6 +1751,8 @@ listen('menu-act', ({ payload }) => {
       render();
       break;
     case 'zoom-in': case 'zoom-out': case 'zoom-reset': {
+      // (A PDF's pages are zoomed by its own page, which says what it came to: `pdf-state`.)
+      if (card.kind === 'pdf') { window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break; }
       const now = card.zoom ?? 1;
       card.zoom = payload.action === 'zoom-reset' ? 1
         : payload.action === 'zoom-in' ? ZOOMS.find((z) => z > now + 1e-6) ?? now : [...ZOOMS].reverse().find((z) => z < now - 1e-6) ?? now;
@@ -1612,8 +1760,23 @@ listen('menu-act', ({ payload }) => {
       render();
       break;
     }
+    // A PDF's: how its pages are laid out, the menu staying to show it; and Find, which closes it,
+    // the typing going to the card.
+    case 'layout-single': case 'layout-two': case 'layout-book': window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break;
+    case 'find':
+      closeMenu();
+      invoke('view_focus', { label: card.view, again: true }).then(() => window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: 'find' }));
+      return;
   }
   window.__TAURI__.event.emitTo('menu', 'menu-state', menuState(card));
+});
+
+listen('pdf-state', ({ payload }) => {
+  const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.view);
+  if (!card || ((card.zoom ?? 1) === payload.zoom && card.pages === payload.pages && card.layout === payload.layout)) return;
+  Object.assign(card, { zoom: payload.zoom, pages: payload.pages, layout: payload.layout });
+  render();
+  if (menuOf === card.id) window.__TAURI__.event.emitTo('menu', 'menu-state', menuState(card));
 });
 
 // What's done in a head: its buttons, an address typed, and the card dragged by it.
@@ -1646,12 +1809,7 @@ listen('head', ({ payload }) => {
     case 'menu': return toggleMenu(t, card, f, payload);
     case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
     case 'dblclick': return t.full ? ((t.full = null), render()) : fillOrRestore(t, card.id);
-    case 'go':
-      card.url = payload.url;
-      card.loading = true;
-      if (card.kind === 'start') card.kind = 'web';
-      invoke('view_go', { label: card.view, url: payload.url }).catch((error) => say(`go failed ${error}`));
-      return render();
+    case 'go': return goTo(card, payload.url);
     case 'press': {
       if (!f) return;
       // Where the press was in the window: the head is drawn at its card's scale.
@@ -1780,7 +1938,7 @@ function syncOverlay() {
   }
   // (The overlay isn't attached to the window: placed again each time it starts drawing after
   // resting, as its size changes then, so a window moved meanwhile has it on it again.)
-  const key = JSON.stringify([W, H, overReach, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
+  const key = JSON.stringify([W, H, overReach, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
   if (key === overlaid) return;
   overlaid = key;
   const M = overReach, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
@@ -2338,7 +2496,10 @@ function dockState(t) {
   clearTimeout(dockTimer);
   if (open) {
     dockTall = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => emitDock('dock-open', { on: true })));
+    // (Unless it has closed meanwhile, a card opened in the new tab at once: said after it had
+    // closed, the cards stayed up in a window already shrunk, their tops cut off; the user's find,
+    // 2026-12-18.)
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (dockOpen) emitDock('dock-open', { on: true }); }));
   } else {
     emitDock('dock-open', { on: false });
     // (Not while a card is still being pulled out of it: its window resized under the pointer,
@@ -2602,7 +2763,7 @@ function zoneDrag(payload) {
 listen('zone-toggle', () => zoneToggle());
 function zoneToggle() {
   const t = tab();
-  glide(t, () => setZone(t, t.zone > 0.99 ? 0.6 : 1));
+  glide(t, () => setZone(t, t.zone > 0.99 ? OPEN_ZONE : 1));
 }
 
 // A press on a card's page (only where it shows) brings the card to the front.

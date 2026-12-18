@@ -10,6 +10,22 @@
   .outline { position: absolute; box-sizing: border-box; border: 2px solid var(--accent);
     background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .outline.faint { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  /* The card a file dragged over the window would be, where it would go: its head (39px, as a card's)
+   * with its icon and name, and its body; glides from one place to the next. */
+  .card { position: absolute; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; color: light-dark(#1d1d1f, #f2f2f4);
+    font: 13px -apple-system, BlinkMacSystemFont, sans-serif; background: light-dark(rgb(246 246 248 / 0.94), rgb(30 30 33 / 0.94));
+    box-shadow: 0 0 0 2px var(--accent), 0 8px 30px rgb(0 0 0 / 0.3); opacity: 0;
+    transition: left 0.16s ease-out, top 0.16s ease-out, width 0.16s ease-out, height 0.16s ease-out, opacity 0.12s; }
+  .card.on { opacity: 1; }
+  .card svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .card .head { flex: none; height: 39px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: light-dark(#e6e6ea, #1c1c1f); border-bottom: 1px solid light-dark(#cfcfd5, #2f2f33); }
+  .card .head svg { width: 20px; height: 20px; }
+  .card .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; }
+  .card .body svg { width: 72px; height: 72px; }
+  .card .body .name { max-width: 100%; font-size: 15px; font-weight: 600; }
+  .card .note { color: light-dark(#6e6e73, #8e8e95); min-height: 16px; }
+  @media (prefers-reduced-motion: reduce) { .card { transition: opacity 0.12s; } }
   /* A column gap's line, lit (pointed at, or dragged): over the cards, glowing, the cards dimmed
    * under it so it stands out; both fade in quickly. */
   .dim { position: absolute; background: rgb(0 0 0 / 0.28); }
@@ -33,8 +49,27 @@ function fadeOut(node) {
   going.push(node);
   setTimeout(() => { node.remove(); going = going.filter((g) => g !== node); }, 200);
 }
+let ghost = null;
+function drawCard(r) {
+  if (!r) {
+    if (ghost) fadeOut(ghost);
+    ghost = null;
+    return;
+  }
+  if (!ghost) {
+    ghost = Object.assign(document.createElement('div'), { className: 'card' });
+    ghost.innerHTML = '<div class="head"><span class="icon"></span><span class="name"></span></div><div class="body"><span class="icon"></span><span class="name"></span><span class="note"></span></div>';
+    fadeIn(ghost);
+  }
+  for (const n of ghost.querySelectorAll('.icon')) { n.style.display = 'flex'; if (n.dataset.of !== r.card.glyph) { n.innerHTML = r.card.glyph; n.dataset.of = r.card.glyph; } }
+  for (const n of ghost.querySelectorAll('.name')) n.textContent = r.card.title;
+  ghost.querySelector('.note').textContent = r.card.note;
+  const [bl, br] = r.round ?? [0, 0];
+  Object.assign(ghost.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, borderRadius: `0 0 ${br}px ${bl}px` });
+}
 window.__TAURI__.event.listen('overlay-draw', ({ payload }) => {
-  const outlines = payload.rects.map((r) => {
+  drawCard(payload.rects.find((r) => r.card));
+  const outlines = payload.rects.filter((r) => !r.card).map((r) => {
     const node = document.createElement('div');
     node.className = r.faint ? 'outline faint' : 'outline';
     const [bl, br] = r.round ?? [0, 0];
@@ -59,7 +94,7 @@ window.__TAURI__.event.listen('overlay-draw', ({ payload }) => {
       return node;
     });
   }
-  document.body.replaceChildren(...going.filter((g) => g.classList.contains('dim')), ...(dim ? [dim] : []), ...outlines, ...going.filter((g) => !g.classList.contains('dim')), ...lines);
+  document.body.replaceChildren(...going.filter((g) => g.classList.contains('dim')), ...(dim ? [dim] : []), ...outlines, ...going.filter((g) => !g.classList.contains('dim') && !g.classList.contains('card')), ...lines, ...(ghost ? [ghost] : []), ...going.filter((g) => g.classList.contains('card')));
 });
 </script>
 </body>

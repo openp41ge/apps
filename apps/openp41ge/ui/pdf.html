@@ -4,15 +4,48 @@
 <meta charset="utf-8">
 <title>PDF</title>
 <style>
-  /* A PDF card's page: the document's pages one under another, each as wide as the card leaves
-   * room for, drawn by SmartDoc's reader (reader/read, @smartdoc/pdf's read/) in a worker, with its
-   * text laid over each page to select. */
+  /* A PDF card's page (pdf.js): the document's pages one under another, two side by side or as a
+   * book, as wide as the card leaves room for and zoomed from there, drawn by SmartDoc's reader
+   * (reader/read, @smartdoc/pdf's read/) in a worker, with its text over each page to select and
+   * find in, and its links. */
   :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); }
   html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
-  #pages { height: 100%; overflow: auto; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  :root { --border: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14)); --panel: light-dark(#fff, #2a2a2d); --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.09)); --accent: light-dark(#0a66d8, #5aa2ff); }
+  [hidden] { display: none !important; }
+  #pages { height: 100%; overflow: auto; box-sizing: border-box; padding: 16px; display: grid; align-content: start; justify-content: safe center; justify-items: center; gap: 12px; }
+  /* Two side by side, or a book, whose facing pages touch: two columns, each page against the
+     middle; a page alone (a book's first, and a last left-hand page) across both. */
+  #pages.two, #pages.book { grid-template-columns: auto auto; }
+  #pages.book { column-gap: 0; }
+  .page.left { grid-column: 1; justify-self: end; }
+  .page.right { grid-column: 2; justify-self: start; }
+  .page.alone { grid-column: 1 / -1; }
   .page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
   .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .say { margin: auto; color: var(--muted); }
+  .say { align-self: center; max-width: 360px; text-align: center; line-height: 1.45; color: var(--muted); }
+  #pages { outline: none; overflow-anchor: none; } /* (pdf.js keeps the place itself) */
+  #pages:has(.say) { align-content: center; }
+  .link { position: absolute; z-index: 3; border-radius: 2px; cursor: pointer; }
+  .link:hover { background: rgb(10 102 216 / 0.12); }
+  .marks { position: absolute; inset: 0; z-index: 2; pointer-events: none; mix-blend-mode: multiply; }
+  .mark { position: absolute; border-radius: 2px; background: #ffe35c; }
+  .mark.current { background: #ff9d2e; }
+
+  button { all: unset; box-sizing: border-box; cursor: default; }
+  .icon { flex: none; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; }
+  .icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button:hover { background: var(--hover); }
+  button:disabled { opacity: 0.35; pointer-events: none; }
+  #find, #notes { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); border-radius: 9px; font-size: 12px; -webkit-user-select: none; user-select: none; }
+  /* Find floats over the pages, moving nothing (the user's choice, 2026-12-18), dragged by any part
+     of it but its field and buttons. */
+  #find { z-index: 11; display: flex; align-items: center; gap: 2px; padding: 3px 3px 3px 6px; touch-action: none; width: 300px; max-width: calc(100% - 24px); box-sizing: border-box; }
+  #find-text { all: unset; flex: 1; min-width: 0; font-size: 13px; -webkit-user-select: text; user-select: text; cursor: text; }
+  #find .grip { flex: none; width: 12px; height: 20px; margin-right: 4px; fill: var(--muted); opacity: 0.7; }
+  #find-count { color: var(--muted); padding: 0 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #notes { left: 12px; right: 12px; top: 12px; max-width: 520px; margin: 0 auto; display: flex; gap: 8px; align-items: start; padding: 8px 8px 8px 12px; line-height: 1.45; }
+  #notes-text { flex: 1; padding-top: 4px; }
+  #notes-text b { display: block; }
 
   /* A page's text layer (read/text-layer.js): invisible text over the drawing, to select, each
      piece placed and sized from the variables the layer sets and the page's --total-scale-factor.
@@ -37,131 +70,21 @@
   .textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
   .textLayer ::selection { background: color-mix(in srgb, AccentColor 45%, white); color: transparent; }
   .textLayer br::selection { background: transparent; }
+  .textLayer.selecting .endOfContent { top: 0 !important; }
   .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
 </style>
 </head>
 <body>
-<div id="pages"></div>
-<script type="module">
-import { getDocument, renderTextLayer } from './reader/read/viewer.js';
-
-const { invoke } = window.__TAURI__.core;
-const params = new URLSearchParams(location.search);
-const holder = document.getElementById('pages');
-const PAD = 16;
-document.title = params.get('name') || 'PDF';
-const say = (text) => holder.replaceChildren(Object.assign(document.createElement('div'), { className: 'say', textContent: text }));
-
-// Fonts a PDF names without embedding them, from SmartDoc's bundled stand-ins.
-const fontFiles = new Map();
-const fonts = (file) => {
-  if (!fontFiles.has(file)) fontFiles.set(file, fetch(`reader/fonts/${file}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
-  return fontFiles.get(file);
-};
-
-// Each page: { page, w, h (its size at scale 1), el, canvas, text (laid out yet), drawnAt }.
-let pages = [];
-let width = 0; // the width the pages are fitted to
-
-async function open() {
-  let doc;
-  try {
-    const bytes = await invoke('doc_bytes', { id: params.get('doc') });
-    doc = await getDocument({ data: new Uint8Array(bytes), fonts }).promise;
-  } catch (error) {
-    return say(`This PDF can't be opened: ${error?.message ?? error}`);
-  }
-  holder.replaceChildren();
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n);
-    const { width: w, height: h } = page.getViewport({ scale: 1 });
-    const el = Object.assign(document.createElement('div'), { className: 'page' });
-    el.dataset.page = n;
-    holder.append(el);
-    pages.push({ n, page, w, h, el, canvas: null, text: false, drawnAt: 0 });
-    if (n === 1) fit();
-  }
-  fit();
-  pages.forEach((p) => seen.observe(p.el));
-}
-
-// Every page as wide as the card leaves room for, the same scale for all (the widest fits).
-function fit() {
-  const room = holder.clientWidth - 2 * PAD;
-  const widest = Math.max(...pages.map((p) => p.w));
-  if (!pages.length || room <= 0) return;
-  width = room;
-  const scale = room / widest;
-  for (const p of pages) {
-    p.scale = scale;
-    p.el.style.width = `${Math.round(p.w * scale)}px`;
-    p.el.style.height = `${Math.round(p.h * scale)}px`;
-    p.el.style.setProperty('--total-scale-factor', String(scale));
-  }
-}
-
-// Pages are drawn as they come near the view, one at a time, at the screen's pixels; a page drawn
-// at another scale is drawn again (meanwhile its picture is stretched).
-const near = new Set();
-const seen = new IntersectionObserver((entries) => {
-  for (const e of entries) {
-    const p = pages.find((x) => x.el === e.target);
-    if (e.isIntersecting) near.add(p); else near.delete(p);
-  }
-  drawNear();
-}, { root: holder, rootMargin: '100% 0px' });
-
-let drawing = false;
-async function drawNear() {
-  if (drawing) return;
-  drawing = true;
-  try {
-    for (;;) {
-      const p = [...near].sort((a, b) => a.n - b.n).find((x) => x.drawnAt !== x.scale * devicePixelRatio);
-      if (!p) break;
-      await draw(p);
-    }
-  } finally {
-    drawing = false;
-  }
-}
-
-async function draw(p) {
-  const ratio = devicePixelRatio || 1, at = p.scale * ratio;
-  const viewport = p.page.getViewport({ scale: p.scale });
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.floor(viewport.width * ratio);
-  canvas.height = Math.floor(viewport.height * ratio);
-  try {
-    await p.page.render({ canvas, viewport, transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0] }).promise;
-  } catch (error) {
-    console.log(`page ${p.n} not drawn: ${error?.message ?? error}`);
-  }
-  p.drawnAt = at;
-  // Swapped in once drawn, so a page never goes blank while it's drawn again.
-  if (p.canvas) p.canvas.replaceWith(canvas); else p.el.prepend(canvas);
-  p.canvas = canvas;
-  if (!p.text) {
-    p.text = true;
-    const layer = Object.assign(document.createElement('div'), { className: 'textLayer' });
-    p.el.append(layer);
-    renderTextLayer({ textContent: await p.page.getTextContent(), container: layer, viewport: p.page.getViewport({ scale: 1 }) });
-  }
-}
-
-// The card resized (by the user, or gliding): fitted again at once, drawn again once it settles,
-// keeping the same place in the document in view.
-let settle = 0;
-new ResizeObserver(() => {
-  if (!pages.length || holder.clientWidth - 2 * PAD === width) return;
-  const at = holder.scrollTop / Math.max(1, holder.scrollHeight);
-  fit();
-  holder.scrollTop = at * holder.scrollHeight;
-  clearTimeout(settle);
-  settle = setTimeout(drawNear, 200);
-}).observe(holder);
-
-open();
-</script>
+<div id="pages" tabindex="-1"></div>
+<div id="notes" hidden><div id="notes-text"></div><button class="icon" id="notes-close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<form id="find" hidden>
+  <svg class="grip" viewBox="0 0 12 20"><circle cx="3.5" cy="5" r="1.2"/><circle cx="8.5" cy="5" r="1.2"/><circle cx="3.5" cy="10" r="1.2"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="3.5" cy="15" r="1.2"/><circle cx="8.5" cy="15" r="1.2"/></svg>
+  <input id="find-text" type="text" placeholder="Find" autocomplete="off" spellcheck="false">
+  <span id="find-count"></span>
+  <button type="button" class="icon" id="find-back" title="Previous (⇧⌘G)"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+  <button type="button" class="icon" id="find-on" title="Next (⌘G)"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button type="button" class="icon" id="find-close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</form>
+<script type="module" src="pdf.js"></script>
 </body>
 </html>

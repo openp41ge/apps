@@ -1,0 +1,519 @@
+// A PDF card's page: see pdf.html.
+import { getDocument, renderTextLayer } from './reader/read/viewer.js';
+
+const { invoke } = window.__TAURI__.core;
+const { emitTo, listen } = window.__TAURI__.event;
+const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
+const params = new URLSearchParams(location.search);
+const DOC = params.get('doc');
+const $ = (id) => document.getElementById(id);
+const holder = $('pages');
+const PAD = 16, GAP = 12;
+document.title = params.get('name') || 'PDF';
+const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
+const say = (text) => holder.replaceChildren(el('div', 'say', text));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// Fonts a PDF names without embedding them, from SmartDoc's bundled stand-ins.
+const fontFiles = new Map();
+const fonts = (file) => {
+  if (!fontFiles.has(file)) fontFiles.set(file, fetch(`reader/fonts/${file}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+  return fontFiles.get(file);
+};
+
+// What's remembered on this Mac: how pages are laid out, for every document; and for each document
+// its zoom and the place it was read to (those last open, up to 100).
+const kept = (key, usual) => { try { return JSON.parse(localStorage.getItem(key)) ?? usual; } catch { return usual; } };
+const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+const place = kept('pdf-places', {})[DOC];
+let placing = 0;
+function keepPlace() {
+  clearTimeout(placing);
+  placing = setTimeout(() => {
+    const top = pages.length && spotAt(holder.getBoundingClientRect().top + PAD);
+    if (!top) return;
+    const all = { ...kept('pdf-places', {}), [DOC]: { zoom, page: top.p.n, within: top.fy, at: Date.now() } };
+    keep('pdf-places', Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 100)));
+  }, 400);
+}
+
+// Each page: { n, page (the reader's), w, h (its size at scale 1), el, scale (as laid out), canvas,
+// drawnAt (the scale its canvas was drawn at), content (a promise of its text), model (its text laid
+// over it: { text, spans }), marks }.
+let pages = [];
+
+async function open() {
+  if (params.get('problem')) return say(`“${document.title}” can’t be shown. ${params.get('problem')}`);
+  let doc;
+  try {
+    doc = await getDocument({ data: new Uint8Array(await invoke('doc_bytes', { id: DOC })), fonts }).promise;
+  } catch (error) {
+    return say(`This document can’t be opened: ${error?.message ?? error}`);
+  }
+  const all = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const { width: w, height: h } = page.getViewport({ scale: 1 });
+    const node = el('div', 'page');
+    node.dataset.page = n;
+    all.push({ n, page, w, h, el: node, canvas: null, drawnAt: 0, content: null, model: null, marks: null });
+  }
+  holder.replaceChildren(...all.map((p) => p.el));
+  pages = all;
+  if (place?.zoom) zoom = clamp(place.zoom, ZOOMS[0], ZOOMS.at(-1));
+  arrange();
+  fit();
+  const at = pages[(place?.page ?? 0) - 1];
+  if (at) holder.scrollTop = at.el.offsetTop + place.within * at.el.offsetHeight - PAD;
+  holder.focus({ preventScroll: true }); // (for the keys that scroll)
+  pages.forEach((p) => seen.observe(p.el));
+  holder.addEventListener('scroll', keepPlace, { passive: true });
+  if (params.get('fresh')) showNotes();
+  // Every page's text laid out in time, so Select All takes the whole document (a very long one's as
+  // it's read).
+  if (pages.length <= 100) for (const p of pages) { await layText(p); await new Promise((r) => setTimeout(r)); }
+}
+
+// What didn't come out as it is, said once, as a converted document first opens.
+async function showNotes() {
+  const info = await invoke('doc_info', { id: DOC });
+  if (!info?.notes?.length) return;
+  const from = { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', markdown: 'Markdown', text: 'text' }[info.kind];
+  $('notes-text').replaceChildren(el('b', '', from ? `Converted from ${from}` : 'Converted'), ...info.notes.map((line) => el('div', '', line)));
+  $('notes').hidden = false;
+  makeRoom();
+}
+$('notes-close').addEventListener('click', () => { $('notes').hidden = true; makeRoom(); });
+// Room over the first page for the note floating at the top, so it covers
+// nothing that can't be scrolled clear of it; what's in view stays where it is.
+function makeRoom() {
+  const room = $('notes').hidden ? PAD : Math.round($('notes').getBoundingClientRect().bottom) + GAP;
+  const was = parseFloat(holder.style.paddingTop) || PAD, at = holder.scrollTop;
+  holder.style.paddingTop = `${room}px`;
+  if (at > 0) holder.scrollTop = at + room - was;
+}
+
+// --- Laying the pages out ------------------------------------------------------------------------
+
+// One page under another, two side by side (1 and 2, 3 and 4…), or as a printed book (the user's
+// choice in SmartDoc, for what's printed across facing pages): the first alone, then each left-hand
+// page touching its right-hand one, and a last left-hand page alone.
+let layout = kept('pdf-layout', 'single');
+const shownLayout = () => (layout === 'two' && pages.length >= 2) || (layout === 'book' && pages.length >= 3) ? layout : 'single';
+function arrange() {
+  const shown = shownLayout(), last = pages.length;
+  holder.className = shown;
+  for (const { n, el: node } of pages) {
+    const alone = shown === 'book' && (n === 1 || (n % 2 === 0 && n === last));
+    const left = (n % 2 === 1) === (shown === 'two');
+    node.className = `page ${shown === 'single' ? '' : alone ? 'alone' : left ? 'left' : 'right'}`;
+  }
+}
+const layOut = (name) => holding(null, () => {
+  layout = name;
+  keep('pdf-layout', layout);
+  arrange();
+  fit();
+  tellState();
+});
+
+// Every page as wide as the card leaves room for, the same scale for all (the widest fits), times
+// the zoom.
+let width = 0; // the room they're fitted to
+function fit() {
+  const room = holder.clientWidth - 2 * PAD;
+  if (!pages.length || room <= 0) return;
+  width = room;
+  const shown = shownLayout();
+  const each = shown === 'single' ? room : (room - (shown === 'two' ? GAP : 0)) / 2;
+  const scale = (each / Math.max(...pages.map((p) => p.w))) * zoom;
+  for (const p of pages) {
+    p.scale = scale;
+    p.el.style.width = `${Math.round(p.w * scale)}px`;
+    p.el.style.height = `${Math.round(p.h * scale)}px`;
+    p.el.style.setProperty('--total-scale-factor', String(scale));
+  }
+}
+
+// The page at a height in the view (or the nearest), and how far down it that is.
+function spotAt(y, x = null) {
+  let best = null;
+  for (const p of pages) {
+    const r = p.el.getBoundingClientRect();
+    const dy = Math.max(r.top - y, y - r.bottom, 0), dx = x === null ? 0 : Math.max(r.left - x, x - r.right, 0);
+    if (!best || dy + dx < best.off) best = { p, off: dy + dx, fx: x === null ? 0 : (x - r.left) / r.width, fy: (y - r.top) / r.height };
+    if (r.top > y + holder.clientHeight) break;
+  }
+  return best;
+}
+// Changes how the pages are laid out with what's at a point of the view staying there (the pointer's
+// when zooming; without one, what's at the top).
+function holding(at, change) {
+  const view = holder.getBoundingClientRect();
+  const y = at?.y ?? view.top + PAD, x = at?.x ?? null;
+  // (At the very top, it stays there.)
+  const top = !at && holder.scrollTop <= 0;
+  const spot = pages.length && !top ? spotAt(y, x) : null;
+  change();
+  if (top) holder.scrollTop = 0;
+  if (spot) {
+    const r = spot.p.el.getBoundingClientRect();
+    holder.scrollTop += r.top + spot.fy * r.height - y;
+    if (x !== null) holder.scrollLeft += r.left + spot.fx * r.width - x;
+  }
+  drawSoon();
+  keepPlace();
+}
+
+// The card resized (by the user, or gliding): fitted again at once, drawn again once it settles.
+new ResizeObserver(() => {
+  if (pages.length && holder.clientWidth - 2 * PAD !== width) holding(null, fit);
+}).observe(holder);
+
+// --- Zoom ----------------------------------------------------------------------------------------
+
+// From the fitted size (100%): the card's menu, ⌘+ ⌘− ⌘0, and a pinch or ⌘ and
+// scrolling, which keep what's under the pointer where it is. (The steps are the card menu's.)
+const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+let zoom = 1;
+// What the card's menu shows of it (its ⋯: the zoom, the layouts and Find are there, not over the
+// pages, where the dock's cards got in their way; the user's choice, 2026-12-18).
+function tellState() {
+  emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: pages.length, layout: shownLayout() });
+}
+function zoomTo(next, at = null) {
+  next = clamp(next, ZOOMS[0], ZOOMS.at(-1));
+  if (!pages.length || Math.abs(next - zoom) < 1e-3) return;
+  const view = holder.getBoundingClientRect();
+  holding(at ?? { x: view.left + view.width / 2, y: view.top + view.height / 2 }, () => { zoom = next; fit(); });
+  tellState();
+}
+const acts = {
+  'zoom-in': () => zoomTo(ZOOMS.find((z) => z > zoom + 1e-3) ?? zoom),
+  'zoom-out': () => zoomTo(ZOOMS.findLast((z) => z < zoom - 1e-3) ?? zoom),
+  'zoom-reset': () => zoomTo(1),
+  'layout-single': () => layOut('single'), 'layout-two': () => layOut('two'), 'layout-book': () => layOut('book'),
+  find: () => openFind(),
+};
+// (Every view hears every event: only those for this one.)
+listen('pdf-act', ({ payload }) => { if (payload.view === VIEW && pages.length) acts[payload.action]?.(); });
+holder.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  zoomTo(zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY });
+}, { passive: false });
+// (WebKit gives a pinch as gestures, not as a wheel.)
+let pinchedFrom = 1;
+addEventListener('gesturestart', (e) => { e.preventDefault(); pinchedFrom = zoom; });
+addEventListener('gesturechange', (e) => { e.preventDefault(); zoomTo(pinchedFrom * e.scale, { x: e.clientX, y: e.clientY }); });
+addEventListener('gestureend', (e) => e.preventDefault());
+
+// --- Drawing -------------------------------------------------------------------------------------
+
+// Pages are drawn as they come near the view, one at a time, at the screen's pixels; one drawn at
+// another scale is drawn again (its picture stretched meanwhile). Of those no longer near, only the
+// last few keep their pictures, so a long document doesn't hold them all.
+const MOST_PIXELS = 24e6, KEEP_DRAWN = 8;
+const near = new Set();
+let drawn = []; // the pages with pictures, the last near at the end
+const wanted = (p) => Math.min(p.scale * (devicePixelRatio || 1), Math.sqrt(MOST_PIXELS / (p.w * p.h)));
+const seen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const p = pages[e.target.dataset.page - 1];
+    if (e.isIntersecting) near.add(p); else near.delete(p);
+  }
+  drawNear();
+}, { root: holder, rootMargin: '100% 0px' });
+
+let settle = 0;
+function drawSoon() { clearTimeout(settle); settle = setTimeout(drawNear, 200); }
+// (Moved to a screen with other pixels, or the card shown larger or smaller.)
+addEventListener('resize', drawSoon);
+
+let drawing = false;
+async function drawNear() {
+  if (drawing) return;
+  drawing = true;
+  try {
+    for (;;) {
+      const p = [...near].sort((a, b) => a.n - b.n).find((x) => Math.abs(x.drawnAt - wanted(x)) > 1e-6);
+      if (!p) break;
+      await draw(p);
+    }
+  } finally {
+    drawing = false;
+  }
+}
+async function draw(p) {
+  const at = wanted(p);
+  const viewport = p.page.getViewport({ scale: at });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+  try {
+    await p.page.render({ canvas, viewport }).promise;
+  } catch (error) {
+    console.log(`page ${p.n} not drawn: ${error?.message ?? error}`);
+  }
+  p.drawnAt = at;
+  // Swapped in once drawn, so a page never goes blank while it's drawn again.
+  if (p.canvas) p.canvas.replaceWith(canvas); else p.el.prepend(canvas);
+  p.canvas = canvas;
+  drawn = [...drawn.filter((x) => x !== p), p];
+  for (const old of drawn.filter((x) => !near.has(x)).slice(0, -KEEP_DRAWN)) {
+    old.canvas.remove();
+    old.canvas = null;
+    old.drawnAt = 0;
+    drawn = drawn.filter((x) => x !== old);
+  }
+  await layText(p);
+}
+
+// --- Text and links ------------------------------------------------------------------------------
+
+// A page's text: its items joined, a line break after each that ends a line. (Places in it, page and
+// offsets, are SmartDoc's.)
+const contentOf = (p) => (p.content ??= p.page.getTextContent().catch(() => ({ items: [], styles: {} })));
+const textOf = (content) => content.items.filter((i) => typeof i.str === 'string').map((i) => i.str + (i.hasEOL ? '\n' : '')).join('');
+
+// Lays a page's text over it, to select, and its links over that.
+function layText(p) {
+  return (p.laying ??= (async () => {
+    const content = await contentOf(p);
+    const viewport = p.page.getViewport({ scale: 1 });
+    const layer = el('div', 'textLayer');
+    const divs = renderTextLayer({ textContent: content, container: layer, viewport });
+    let at = 0;
+    const spans = content.items.filter((i) => typeof i.str === 'string').map((i, k) => {
+      const span = { el: divs[k], start: at, end: at + i.str.length };
+      at = span.end + (i.hasEOL ? 1 : 0);
+      return span;
+    });
+    // While selecting, what can't be selected fills the gaps between the lines (as pdf.js's viewer
+    // does), so the selection doesn't jump to the page's end over them.
+    layer.append(el('div', 'endOfContent'));
+    layer.addEventListener('mousedown', () => layer.classList.add('selecting'));
+    p.el.append(layer);
+    p.model = { text: textOf(content), spans };
+    mark(p);
+    for (const link of await p.page.getLinks().catch(() => [])) addLink(p, link, viewport);
+  })());
+}
+addEventListener('mouseup', () => { for (const l of document.querySelectorAll('.textLayer.selecting')) l.classList.remove('selecting'); });
+
+const onPage = ({ transform: [a, b, c, d, e, f] }, x, y) => [a * x + c * y + e, b * x + d * y + f];
+function addLink(p, link, viewport) {
+  if (link.url && !/^https?:/i.test(link.url)) return;
+  const [x1, y1] = onPage(viewport, link.rect[0], link.rect[1]), [x2, y2] = onPage(viewport, link.rect[2], link.rect[3]);
+  const a = el('div', 'link');
+  a.title = link.url ?? `Page ${link.page + 1}`;
+  if (link.url) a.dataset.address = link.url; // (for its right-click menu: main.rs's `menus`)
+  const share = (v, of) => `${(v / of) * 100}%`;
+  Object.assign(a.style, { left: share(Math.min(x1, x2), p.w), top: share(Math.min(y1, y2), p.h), width: share(Math.abs(x2 - x1), p.w), height: share(Math.abs(y2 - y1), p.h) });
+  a.addEventListener('click', () => {
+    // A site's, in a new tab, as any link from outside the sites is; or a place in the document.
+    if (link.url) return emitTo('main', 'open-link', { url: link.url });
+    const to = pages[link.page];
+    const down = link.top == null ? 0 : onPage(to.page.getViewport({ scale: 1 }), to.page.view[0], link.top)[1];
+    holder.scrollTop = to.el.offsetTop + clamp(down, 0, to.h) * to.scale - PAD;
+  });
+  p.el.append(a);
+}
+
+// The place in a page's text nearest a point: on the same line if there's one, else the nearest
+// line. { node, offset }, or null if it has none.
+function nearestText(p, x, y) {
+  let best = null;
+  for (const { el: span } of p?.model?.spans ?? []) {
+    const node = span?.firstChild;
+    if (node?.nodeType !== Node.TEXT_NODE || !node.length) continue;
+    const r = span.getBoundingClientRect();
+    const off = Math.max(r.top - y, y - r.bottom, 0) * 1000 + Math.max(r.left - x, x - r.right, 0);
+    if (!best || off < best.off) best = { off, node, r };
+  }
+  if (!best) return null;
+  const { node, r } = best;
+  if (x <= r.left) return { node, offset: 0 };
+  if (x >= r.right) return { node, offset: node.length };
+  const caret = document.caretRangeFromPoint(x, clamp(y, r.top + 1, r.bottom - 1));
+  if (caret?.startContainer === node) return { node, offset: caret.startOffset };
+  return { node, offset: Math.round(((x - r.left) / r.width) * node.length) };
+}
+// A selection can start anywhere on a page, not only on its text: from the nearest character, and
+// on to the one nearest the pointer, across pages too. (On the text itself, the browser's own.)
+holder.addEventListener('mousedown', (e) => {
+  const on = (node) => pages[node?.closest?.('.page')?.dataset.page - 1];
+  const p = on(e.target);
+  if (e.button !== 0 || !p || e.target.closest('.link') || [...e.target.childNodes].some((c) => c.nodeType === Node.TEXT_NODE)) return;
+  const from = nearestText(p, e.clientX, e.clientY);
+  if (!from) return;
+  e.preventDefault();
+  holder.focus({ preventScroll: true });
+  const selection = getSelection();
+  if (e.shiftKey && !selection.isCollapsed) return selection.extend(from.node, from.offset);
+  selection.setBaseAndExtent(from.node, from.offset, from.node, from.offset);
+  let last = p;
+  const move = (m) => {
+    last = on(document.elementFromPoint(m.clientX, m.clientY)) ?? last;
+    const to = nearestText(last, m.clientX, m.clientY);
+    if (to) selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+  };
+  addEventListener('mousemove', move);
+  addEventListener('mouseup', () => removeEventListener('mousemove', move), { once: true });
+});
+
+// --- Find ----------------------------------------------------------------------------------------
+
+// Case and spacing don't matter, so a phrase is found across a line's end, and straight and curly
+// quotes are the same.
+const ALIKE = { "'": "['’‘]", '’': "['’‘]", '‘': "['’‘]", '"': '["“”]', '“': '["“”]', '”': '["“”]' };
+function patternFor(query) {
+  const words = query.trim().split(/\s+/).filter(Boolean).map((w) => [...w].map((c) => ALIKE[c] ?? c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(''));
+  return words.length ? new RegExp(words.join('\\s+'), 'gi') : null;
+}
+let query = '', matches = [], current = -1, search = 0; // matches: { p, start, end }
+
+async function find(text) {
+  const mine = ++search;
+  query = text.trim();
+  matches = [];
+  current = -1;
+  pages.forEach(mark);
+  const pattern = patternFor(query);
+  showCount(!pattern);
+  if (!pattern) return;
+  // From the page at the top of the view on: the first match there is gone to as it's found.
+  const from = spotAt(holder.getBoundingClientRect().top + PAD)?.p.n ?? 1;
+  for (const p of pages) {
+    const all = [...textOf(await contentOf(p)).matchAll(pattern)].map((m) => ({ p, start: m.index, end: m.index + m[0].length }));
+    if (mine !== search) return;
+    if (!all.length) continue;
+    matches.push(...all);
+    mark(p);
+    if (current < 0 && p.n >= from) goTo(matches.length - all.length); else showCount();
+  }
+  if (current < 0 && matches.length) goTo(0);
+  showCount(true);
+}
+function showCount(done = false) {
+  $('find-count').textContent = !query ? '' : matches.length ? `${Math.max(current, 0) + 1} of ${matches.length}` : done ? 'No matches' : '';
+  $('find-back').disabled = $('find-on').disabled = !matches.length;
+}
+async function goTo(i) {
+  const was = matches[current], m = matches[i];
+  current = i;
+  if (was) mark(was.p);
+  showCount();
+  await layText(m.p);
+  if (matches[current] !== m) return;
+  mark(m.p);
+  // Brought to the middle, unless it's in view already, and out from under Find.
+  const r = m.p.marks?.querySelector('.current')?.getBoundingClientRect();
+  const view = holder.getBoundingClientRect();
+  if (!r) { m.p.el.scrollIntoView({ block: 'start' }); return; }
+  if (r.top < view.top + 24 || r.bottom > view.bottom - 24) holder.scrollTop += r.top - view.top - view.height / 2;
+  const over = $('find').getBoundingClientRect(), now = m.p.marks.querySelector('.current').getBoundingClientRect();
+  if (now.bottom > over.top && now.top < over.bottom && now.right > over.left && now.left < over.right) {
+    holder.scrollTop += now.top - view.top - view.height * (over.top + over.height / 2 < view.top + view.height / 2 ? 0.7 : 0.3);
+  }
+  if (r.left < view.left || r.right > view.right) holder.scrollLeft += r.left - view.left - view.width / 3;
+}
+const step = (by) => { if (matches.length) goTo((current + by + matches.length) % matches.length); };
+
+// Marks a page's matches on it, once its text is laid out: in shares of the page, so they stay put
+// as it's zoomed.
+function mark(p) {
+  p.marks?.remove();
+  p.marks = null;
+  const here = p.model ? matches.filter((m) => m.p === p) : [];
+  if (!here.length) return;
+  p.marks = el('div', 'marks');
+  const box = p.el.getBoundingClientRect(), range = document.createRange();
+  for (const m of here) for (const span of p.model.spans) {
+    const node = span.el?.firstChild;
+    if (span.end <= m.start || span.start >= m.end || !node) continue;
+    range.setStart(node, Math.max(0, m.start - span.start));
+    range.setEnd(node, Math.min(node.length, m.end - span.start));
+    for (const r of range.getClientRects()) {
+      if (r.width < 0.5) continue;
+      const one = el('div', m === matches[current] ? 'mark current' : 'mark');
+      Object.assign(one.style, { left: `${((r.left - box.left) / box.width) * 100}%`, top: `${((r.top - box.top) / box.height) * 100}%`, width: `${(r.width / box.width) * 100}%`, height: `${(r.height / box.height) * 100}%` });
+      p.marks.append(one);
+    }
+  }
+  p.el.append(p.marks);
+}
+
+// Where Find floats: in shares of the room there is for it, so it stays put as the card's resized;
+// where the user last dragged it, in any PDF, else the top right (under the note, if it shows).
+const EDGE = 12;
+let findAt = kept('pdf-find-at', null);
+function placeFind() {
+  if ($('find').hidden) return;
+  const r = $('find').getBoundingClientRect(), w = Math.max(0, innerWidth - r.width - 2 * EDGE), h = Math.max(0, innerHeight - r.height - 2 * EDGE);
+  const under = $('notes').hidden ? 0 : $('notes').getBoundingClientRect().bottom - 4;
+  $('find').style.left = `${EDGE + (findAt?.x ?? 1) * w}px`;
+  $('find').style.top = `${EDGE + (findAt ? findAt.y * h : Math.min(under, h))}px`;
+}
+addEventListener('resize', placeFind);
+$('find').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || e.target.closest('input, button')) return;
+  e.preventDefault(); // (the field keeps the typing)
+  const box = $('find'), r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  box.setPointerCapture(e.pointerId);
+  const move = (m) => {
+    const w = innerWidth - r.width - 2 * EDGE, h = innerHeight - r.height - 2 * EDGE;
+    findAt = { x: w > 0 ? clamp((m.clientX - dx - EDGE) / w, 0, 1) : 1, y: h > 0 ? clamp((m.clientY - dy - EDGE) / h, 0, 1) : 0 };
+    placeFind();
+  };
+  const end = () => {
+    box.removeEventListener('pointermove', move);
+    for (const type of ['pointerup', 'pointercancel']) box.removeEventListener(type, end);
+    if (findAt) keep('pdf-find-at', findAt);
+  };
+  box.addEventListener('pointermove', move);
+  for (const type of ['pointerup', 'pointercancel']) box.addEventListener(type, end);
+});
+
+function openFind() {
+  if (!pages.length) return;
+  const picked = getSelection().toString().trim().replace(/\s+/g, ' ');
+  $('find').hidden = false;
+  placeFind();
+  if (picked && document.activeElement !== $('find-text')) $('find-text').value = picked;
+  // (Let go of first, in case it was left with the focus while the card hadn't the keys.)
+  if (document.activeElement === $('find-text')) $('find-text').blur();
+  $('find-text').focus();
+  $('find-text').select();
+  if ($('find-text').value.trim() !== query) find($('find-text').value);
+}
+function closeFind() {
+  $('find').hidden = true;
+  clearTimeout(typing);
+  find('');
+  holder.focus({ preventScroll: true });
+}
+let typing = 0;
+$('find-text').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => find($('find-text').value), 120); });
+$('find').addEventListener('submit', (e) => e.preventDefault());
+$('find-text').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  clearTimeout(typing);
+  if (e.target.value.trim() !== query) find(e.target.value); else step(e.shiftKey ? -1 : 1);
+});
+$('find-back').addEventListener('click', () => step(-1));
+$('find-on').addEventListener('click', () => step(1));
+$('find-close').addEventListener('click', closeFind);
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('find').hidden) { e.preventDefault(); return closeFind(); }
+  if (!e.metaKey || e.ctrlKey || e.altKey) return;
+  const does = { f: openFind, g: () => ($('find').hidden ? openFind() : step(e.shiftKey ? -1 : 1)), '=': acts['zoom-in'], '+': acts['zoom-in'], '-': acts['zoom-out'], 0: acts['zoom-reset'] }[e.key.toLowerCase()];
+  if (!does) return;
+  e.preventDefault();
+  does();
+});
+
+tellState();
+open().then(tellState);

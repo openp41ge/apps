@@ -56,6 +56,9 @@ const handlers = {
   text({ doc, n }) {
     return getTextContent(page(doc, n).p);
   },
+  links({ doc, n }) {
+    return page(doc, n).p.links();
+  },
   info({ doc }) {
     return docs.get(doc)?.doc.info() ?? {};
   },

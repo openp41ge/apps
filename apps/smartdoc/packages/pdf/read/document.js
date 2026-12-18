@@ -485,14 +485,23 @@ export class PdfDocument {
 
   // The 0-based page a destination goes to, or null.
   destinationPage(dest) {
+    return this.destination(dest)?.page ?? null;
+  }
+
+  // Where a destination goes: its page (0-based) and how far up it in the page's own space (`top`,
+  // null when it doesn't say), or null.
+  destination(dest) {
     if (typeof dest === 'string' || dest instanceof Name) dest = this.namedDestination(dest instanceof Name ? dest.name : dest);
     if (dest instanceof Dict) dest = dest.get('D');
     if (!Array.isArray(dest) || !dest.length) return null;
     const target = dest[0];
-    if (typeof target === 'number') return target >= 0 && target < this.pages.length ? target : null;
+    const kind = dest[1] instanceof Name ? dest[1].name : null;
+    const at = this.fetchIfRef(dest[{ XYZ: 3, FitH: 2, FitBH: 2, FitR: 5 }[kind]]);
+    const top = typeof at === 'number' ? at : null;
+    if (typeof target === 'number') return target >= 0 && target < this.pages.length ? { page: target, top } : null;
     const page = target instanceof Ref ? this.fetch(target) : target;
     const index = this.pages.findIndex((p) => p.dict === page);
-    return index >= 0 ? index : null;
+    return index >= 0 ? { page: index, top } : null;
   }
 
   namedDestination(name) {
@@ -541,6 +550,27 @@ export class PdfPage {
     const rotate = typeof inherited.Rotate === 'number' ? inherited.Rotate : 0;
     this.rotate = rotate % 90 !== 0 ? 0 : ((rotate % 360) + 360) % 360;
     this.userUnit = dict.number('UserUnit', 1);
+  }
+
+  // The page's links, each where it is in the page's own space ([left, bottom, right, top]), and
+  // where it goes: { rect, url }, or { rect, page (0-based), top } for a place in the document.
+  links() {
+    const out = [];
+    for (const annot of this.dict.array('Annots') ?? []) {
+      if (!(annot instanceof Dict) || annot.name('Subtype') !== 'Link' || annot.number('F', 0) & 2) continue;
+      const r = annot.array('Rect');
+      if (r?.length !== 4 || r.some((x) => typeof x !== 'number')) continue;
+      const rect = [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
+      const action = annot.dict('A');
+      const url = action?.name('S') === 'URI' ? action.get('URI') : null;
+      if (typeof url === 'string') {
+        out.push({ rect, url: textString(url) });
+        continue;
+      }
+      const to = this.doc.destination(annot.get('Dest') ?? (action?.name('S') === 'GoTo' ? action.get('D') : null));
+      if (to) out.push({ rect, ...to });
+    }
+    return out;
   }
 
   // The page's content: its streams' data joined, a line break between each.

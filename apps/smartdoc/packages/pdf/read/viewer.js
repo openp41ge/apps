@@ -182,6 +182,10 @@ class WorkerPage {
     this.text ??= this.owner.call('text', { n: this.n });
     return this.text;
   }
+  // The page's links (document.js's `links`; not in pdf.js's API).
+  getLinks() {
+    return this.owner.call('links', { n: this.n });
+  }
   cleanup() {}
 }
 
@@ -242,6 +246,9 @@ class PageProxy {
   async getTextContent() {
     this.text ??= getTextContent(this.page);
     return this.text;
+  }
+  async getLinks() {
+    return this.page.links();
   }
   cleanup() {}
 }

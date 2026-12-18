@@ -2,40 +2,529 @@
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, sync::{LazyLock, Mutex}};
+use std::{collections::HashMap, fs, sync::Mutex};
 use tauri::{
   Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewBuilder, WebviewUrl,
 };
 
-/// Documents the user has given the window (a PDF dropped on it), kept by an id of their own while
-/// a card shows them: a card's page asks for its document's bytes by that id, never by a path, so
-/// our pages can read only what the user gave them.
-static DOCS: LazyLock<Mutex<(u64, HashMap<String, Vec<u8>>)>> = LazyLock::new(|| Mutex::new((0, HashMap::new())));
-
-/// Keeps a document's bytes (the request's body), giving its id.
-#[tauri::command]
-fn doc_keep(request: tauri::ipc::Request) -> Result<String, String> {
-  let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected the document's bytes".into()) };
-  Ok(keep_doc(bytes.clone()))
+/// Documents the user has given the window, as PDFs: each kept in the app's data as docs/<id>.pdf
+/// while a card shows it (or is kept for next time), beside what's known of it (docs/<id>.json: its
+/// name, its kind, and what didn't come out as it is when it was converted). A card's page asks for
+/// its document by that id, never by a path, so our pages can read only what the user gave them.
+fn docs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(store_dir(app).ok_or("no data folder")?.join("docs")) }
+fn doc_file(app: &tauri::AppHandle, id: &str, ext: &str) -> Result<std::path::PathBuf, String> {
+  if !plain_key(id) { return Err("bad id".into()); }
+  Ok(docs_dir(app)?.join(format!("{id}.{ext}")))
 }
-fn keep_doc(bytes: Vec<u8>) -> String {
-  let mut docs = DOCS.lock().unwrap();
-  docs.0 += 1;
-  let id = format!("d{}", docs.0);
-  docs.1.insert(id.clone(), bytes);
-  id
+
+/// The files that can be a PDF card's document (converted to a PDF, if they aren't one), and older
+/// Office files, which can't, so the card can say why.
+const DOC_TYPES: &[&str] = &["pdf", "docx", "xlsx", "pptx", "md", "markdown", "txt", "png", "jpg", "jpeg", "doc", "xls", "ppt"];
+
+/// Keeps a file the user gave as a PDF, converted if it isn't one: { doc (its id), name, kind,
+/// notes (what didn't come out as it is) }, or why it can't be, a sentence for the user.
+fn keep_doc(app: &tauri::AppHandle, bytes: Vec<u8>, name: &str) -> Result<Value, String> {
+  use std::sync::atomic::{AtomicU64, Ordering};
+  static NEXT: AtomicU64 = AtomicU64::new(0);
+  // On a thread of its own, so a damaged file that stops the converter stops nothing else, and one
+  // nested deeply has the room it needs.
+  let (file, locale) = (name.to_string(), locale());
+  let converted = std::thread::Builder::new().stack_size(64 << 20).spawn(move || openp41ge_convert::convert(&bytes, &file, &locale))
+    .map_err(|e| e.to_string())?.join().unwrap_or_else(|_| Err("This file is damaged, or holds something that can’t be converted yet.".into()))?;
+  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
+  let id = format!("d{now}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+  let title = std::path::Path::new(name).file_stem().map_or(name.into(), |s| s.to_string_lossy());
+  let info = json!({ "doc": id, "name": title, "kind": format!("{:?}", converted.kind).to_lowercase(), "notes": converted.report });
+  fs::create_dir_all(docs_dir(app)?).map_err(|e| e.to_string())?;
+  fs::write(doc_file(app, &id, "pdf")?, converted.pdf).map_err(|e| e.to_string())?;
+  fs::write(doc_file(app, &id, "json")?, info.to_string()).map_err(|e| e.to_string())?;
+  Ok(info)
+}
+
+/// The user's locale, as macOS says it ("en_GB"): for paper sizes, and Excel's currencies and dates.
+fn locale() -> String {
+  #[cfg(target_os = "macos")]
+  return objc2_foundation::NSLocale::currentLocale().localeIdentifier().to_string();
+  #[cfg(not(target_os = "macos"))]
+  "en_US".into()
 }
 
 /// A kept document's bytes, as an ArrayBuffer in the page.
+#[tauri::command(async)]
+fn doc_bytes(app: tauri::AppHandle, id: String) -> Result<tauri::ipc::Response, String> {
+  fs::read(doc_file(&app, &id, "pdf")?).map(tauri::ipc::Response::new).map_err(|_| "it’s no longer kept on this Mac".into())
+}
+/// What's known of a kept document (`keep_doc`'s answer).
 #[tauri::command]
-fn doc_bytes(id: String) -> Result<tauri::ipc::Response, String> {
-  DOCS.lock().unwrap().1.get(&id).map(|b| tauri::ipc::Response::new(b.clone())).ok_or_else(|| format!("no document {id}"))
+fn doc_info(app: tauri::AppHandle, id: String) -> Option<Value> {
+  serde_json::from_str(&fs::read_to_string(doc_file(&app, &id, "json").ok()?).ok()?).ok()
 }
 
-/// Lets a document go once no card shows it.
+/// Lets documents go once no card shows them; with `keep`, every one but those.
 #[tauri::command]
-fn doc_forget(id: String) {
-  DOCS.lock().unwrap().1.remove(&id);
+fn docs_drop(app: tauri::AppHandle, ids: Option<Vec<String>>, keep: Option<Vec<String>>) {
+  for id in ids.unwrap_or_default() {
+    for ext in ["pdf", "json"] { if let Ok(file) = doc_file(&app, &id, ext) { let _ = fs::remove_file(file); } }
+  }
+  if let (Some(keep), Some(list)) = (keep, docs_dir(&app).ok().and_then(|d| fs::read_dir(d).ok())) {
+    for file in list.flatten().map(|f| f.path()) {
+      if !file.file_stem().is_some_and(|s| keep.iter().any(|k| s == k.as_str())) { let _ = fs::remove_file(file); }
+    }
+  }
+}
+
+/// The web address some text is, as words highlighted in a page are ("example.com", "(www.a.org/b)."),
+/// or None. Not an email address, nor a file's name ("letter.docx", which reads like a domain).
+fn address_in(text: &str) -> Option<String> {
+  const FILES: &[&str] = &["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "json", "xml", "png", "jpg", "jpeg", "gif", "svg", "js", "ts", "css", "html", "htm", "py", "rs", "sh", "zip", "dmg", "exe", "mp3", "mp4", "mov"];
+  let text = text.trim().trim_start_matches(['(', '[', '<', '{', '"', '\'', '“', '‘']).trim_end_matches([')', ']', '>', '}', '"', '\'', '”', '’', '.', ',', ';', ':', '!', '?']);
+  // One broken over lines, as a long one is in a document: joined where a break comes at its
+  // punctuation (elsewhere, what follows is other words).
+  let mut one = String::new();
+  for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+    let joins = |c: Option<char>| c.is_some_and(|c| "/-?&=._%#".contains(c));
+    if !one.is_empty() && !joins(one.chars().last()) && !joins(line.chars().next()) { return None; }
+    one.push_str(line);
+  }
+  if one.is_empty() || one.len() > 2048 || one.chars().any(|c| c.is_whitespace() || c.is_control()) { return None; }
+  let lower = one.to_ascii_lowercase();
+  if lower.starts_with("http://") || lower.starts_with("https://") { return Url::parse(&one).ok().filter(|u| u.has_host()).map(|u| u.to_string()); }
+  let host = one.split(['/', '?', '#']).next()?;
+  let name = host.split_once(':').map_or(Some(host), |(name, port)| port.parse::<u16>().ok().map(|_| name))?;
+  let parts: Vec<&str> = name.split('.').collect();
+  let last = parts.last()?.to_lowercase();
+  let plain = parts.len() >= 2 && parts.iter().all(|p| !p.is_empty() && p.len() <= 63 && p.chars().all(|c| c.is_alphanumeric() || c == '-'));
+  let ends = last.starts_with("xn--") || last.chars().count() >= 2 && last.chars().all(char::is_alphabetic);
+  if !plain || !ends || (host == one && parts[0] != "www" && FILES.contains(&last.as_str())) { return None; }
+  Url::parse(&format!("https://{one}")).ok().map(|u| u.to_string())
+}
+/// An address as a menu or a card says it: short, without its scheme.
+fn address_shown(url: &str) -> String {
+  let plain = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
+  let plain = plain.strip_prefix("www.").unwrap_or(plain);
+  if plain.chars().count() > 40 { format!("{}…", plain.chars().take(39).collect::<String>()) } else { plain.into() }
+}
+
+/// The web cards on the board showing, told by the bar's page as they change: what a highlighted
+/// address can be opened in. [{ view, head, title }]
+#[derive(Clone, serde::Deserialize)]
+struct WebCard { view: String, head: String, title: String }
+static WEB_CARDS: Mutex<Vec<WebCard>> = Mutex::new(Vec::new());
+#[tauri::command]
+fn web_cards(cards: Vec<WebCard>) { *WEB_CARDS.lock().unwrap() = cards; }
+
+/// A card's right-click menu, aware of what was right-clicked and what else is on the board (the
+/// user's choice, 2026-12-18): with a web address highlighted, it starts with opening it in a new
+/// web card, or in one already there. What's highlighted is sent by a script in a world of its own
+/// in every page (a site can't see it, nor send anything by it) as the click is heard, which WebKit
+/// delivers ahead of asking for the menu.
+#[cfg(target_os = "macos")]
+mod menus {
+  use super::*;
+  use objc2::{class, define_class, msg_send, rc::Retained, runtime::{AnyClass, AnyObject, Imp, Sel}, sel, AllocAnyThread};
+  use objc2_app_kit::{NSMenu, NSMenuItem};
+  use objc2_foundation::NSString;
+  use std::{sync::OnceLock, time::{Duration, Instant}};
+
+  static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+  /// What was right-clicked last: in which page, and the words highlighted there (or a PDF's link's).
+  static CLICKED: Mutex<Option<(usize, String, Instant)>> = Mutex::new(None);
+  const SCRIPT: &str = "addEventListener('contextmenu', (e) => {
+    const link = e.target.closest?.('[data-address]')?.dataset.address;
+    webkit.messageHandlers.openp41geMenu.postMessage((link || getSelection().toString()).slice(0, 4096));
+  }, true);";
+
+  define_class!(
+    #[unsafe(super(objc2::runtime::NSObject))]
+    #[name = "Openp41geMenu"]
+    struct Heard;
+    impl Heard {
+      #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+      fn clicked(&self, _from: &AnyObject, message: &AnyObject) {
+        let (view, body): (*const AnyObject, Retained<AnyObject>) = unsafe { (msg_send![message, webView], msg_send![message, body]) };
+        if let Ok(text) = body.downcast::<NSString>() { *CLICKED.lock().unwrap() = Some((view as usize, text.to_string(), Instant::now())); }
+      }
+      #[unsafe(method(openAddress:))]
+      fn open(&self, item: &NSMenuItem) {
+        let what = item.representedObject().and_then(|o| o.downcast::<NSString>().ok()).and_then(|s| serde_json::from_str::<Value>(&s.to_string()).ok());
+        if let (Some(app), Some(what)) = (APP.get(), what) { let _ = app.emit_to("main", "address-open", what); }
+      }
+    }
+  );
+  // (One for every page and menu, kept for the app's life; only ever used on the main thread.)
+  fn heard() -> &'static AnyObject {
+    static ONE: OnceLock<usize> = OnceLock::new();
+    let at = *ONE.get_or_init(|| { let one: Retained<Heard> = unsafe { msg_send![Heard::alloc(), init] }; Retained::into_raw(one) as usize });
+    unsafe { &*(at as *const AnyObject) }
+  }
+
+  type Opening = unsafe extern "C-unwind" fn(&AnyObject, Sel, &NSMenu, *mut AnyObject);
+  /// Has every web view of wry's class (`class`) ask here as its menu opens.
+  pub unsafe fn take(app: &tauri::AppHandle, class: &AnyClass) {
+    let _ = APP.set(app.clone());
+    let types = c"v@:@@";
+    objc2::ffi::class_addMethod(class as *const AnyClass as *mut AnyClass, sel!(willOpenMenu:withEvent:), std::mem::transmute::<Opening, Imp>(opening), types.as_ptr());
+  }
+  /// Has a card's page say what's right-clicked in it.
+  pub unsafe fn listen(view: *mut std::ffi::c_void) {
+    let view = &*(view as *const AnyObject);
+    let world: Retained<AnyObject> = msg_send![class!(WKContentWorld), defaultClientWorld];
+    let source = NSString::from_str(SCRIPT);
+    let script: *mut AnyObject = msg_send![class!(WKUserScript), alloc];
+    let script: *mut AnyObject = msg_send![script, initWithSource: &*source, injectionTime: 0isize, forMainFrameOnly: false, inContentWorld: &*world];
+    let config: Retained<AnyObject> = msg_send![view, configuration];
+    let pages: Retained<AnyObject> = msg_send![&config, userContentController];
+    let _: () = msg_send![&pages, addScriptMessageHandler: heard(), contentWorld: &*world, name: &*NSString::from_str("openp41geMenu")];
+    let _: () = msg_send![&pages, addUserScript: script];
+    let _: () = msg_send![script, release];
+  }
+
+  unsafe extern "C-unwind" fn opening(view: &AnyObject, sel: Sel, menu: &NSMenu, event: *mut AnyObject) {
+    if let Some(theirs) = AnyClass::get(c"WKWebView").and_then(|c| c.instance_method(sel)) {
+      std::mem::transmute::<Imp, Opening>(theirs.implementation())(view, sel, menu, event);
+    }
+    let clicked = CLICKED.lock().unwrap().take().filter(|(of, _, at)| *of == view as *const AnyObject as usize && at.elapsed() < Duration::from_secs(2));
+    if let Some(url) = clicked.and_then(|(_, text, _)| address_in(&text)) {
+      let own = holder::label_of(view as *const AnyObject as usize);
+      let shown = address_shown(&url);
+      let mut items = vec![(format!("Open “{shown}” in a New Web Card"), json!({ "url": url }))];
+      for card in WEB_CARDS.lock().unwrap().iter().filter(|c| own.as_deref() != Some(&c.view)) {
+        let title: String = if card.title.chars().count() > 40 { card.title.chars().take(39).chain(['…']).collect() } else { card.title.clone() };
+        items.push((format!("Open “{shown}” in “{title}”"), json!({ "url": url, "card": card.view })));
+      }
+      let mtm = objc2::MainThreadMarker::new().unwrap();
+      for (i, (title, what)) in items.iter().enumerate() {
+        let item = NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(title));
+        item.setTarget(Some(heard()));
+        item.setAction(Some(sel!(openAddress:)));
+        item.setRepresentedObject(Some(&NSString::from_str(&what.to_string())));
+        menu.insertItem_atIndex(&item, i as isize);
+      }
+      menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), items.len() as isize);
+    }
+    // (Development's `menu`: what's in it said, and one chosen.)
+    #[cfg(debug_assertions)]
+    if let Some(pick) = PROBE.lock().unwrap().take() {
+      let titles: Vec<String> = menu.itemArray().iter().map(|i| if i.isSeparatorItem() { "—".into() } else { i.title().to_string() }).collect();
+      eprintln!("eval menu: {titles:?}");
+      if let Some(n) = pick { menu.performActionForItemAtIndex(n); }
+      // (Shown for a moment, then dismissed, as by a person: emptied, WebKit took it as still open.)
+      let modes = objc2_foundation::NSArray::from_slice(&[objc2_foundation::NSRunLoopCommonModes]);
+      let none: *const AnyObject = std::ptr::null();
+      let _: () = msg_send![menu, performSelector: sel!(cancelTrackingWithoutAnimation), withObject: none, afterDelay: 0.2f64, inModes: &*modes];
+    }
+  }
+  #[cfg(debug_assertions)]
+  pub static PROBE: Mutex<Option<Option<isize>>> = Mutex::new(None);
+  /// A right-click at a point of the window, its menu said, then dismissed (OPENP41GE_EVAL's
+  /// `menu <x> <y> [the item to choose]`).
+  #[cfg(debug_assertions)]
+  pub unsafe fn probe(ns: usize, what: &str) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+    let n: Vec<f64> = what.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let [x, y, pick @ ..] = &n[..] else { return };
+    let Some((view, at)) = files::view_at(&*(ns as *const NSWindow), *x, *y) else { return };
+    *PROBE.lock().unwrap() = Some(pick.first().map(|p| *p as isize));
+    for kind in [NSEventType::RightMouseDown, NSEventType::RightMouseUp] {
+      let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, at, NSEventModifierFlags::empty(), 0.0, (*(ns as *const NSWindow)).windowNumber(), None, 0, 1, 1.0);
+      if let Some(event) = event { if kind == NSEventType::RightMouseDown { view.rightMouseDown(&event) } else { view.rightMouseUp(&event) } }
+    }
+  }
+
+  /// A press, a drag if there's a second point, and letting go, given to the app as macOS gives them.
+  #[cfg(debug_assertions)]
+  pub unsafe fn clicked(ns: usize, what: &str) -> String {
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+    let app = NSApplication::sharedApplication(objc2_foundation::MainThreadMarker::new_unchecked());
+    let window = &*(ns as *const NSWindow);
+    let n: Vec<f64> = what.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let [x, y, to @ ..] = &n[..] else { return "click <window> <x> <y>".into() };
+    let (tx, ty) = if let [a, b] = to { (*a, *b) } else { (*x, *y) };
+    let height = window.contentView().map(|v| v.frame().size.height).unwrap_or(0.0);
+    let mut steps = vec![(NSEventType::LeftMouseDown, *x, *y)];
+    if to.len() == 2 { for i in 1..=8 { let k = i as f64 / 8.0; steps.push((NSEventType::LeftMouseDragged, x + (tx - x) * k, y + (ty - y) * k)); } }
+    steps.push((NSEventType::LeftMouseUp, tx, ty));
+    for (kind, x, y) in steps {
+      let at = objc2_foundation::NSPoint::new(x, height - y);
+      let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, at, NSEventModifierFlags::empty(), objc2_foundation::NSProcessInfo::processInfo().systemUptime(), window.windowNumber(), None, 0, 1, 1.0);
+      if let Some(event) = event { app.postEvent_atStart(&event, false); }
+    }
+    "clicked".into()
+  }
+
+  /// Words typed, for checking where typing goes: to the window with the keys, if one has them.
+  #[cfg(debug_assertions)]
+  pub unsafe fn typed(words: &str) -> String {
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+    let app = NSApplication::sharedApplication(objc2_foundation::MainThreadMarker::new_unchecked());
+    let Some(window) = app.keyWindow() else { return format!("no window has the keys (app active: {})", app.isActive()) };
+    for c in words.chars() {
+      let c = objc2_foundation::NSString::from_str(&c.to_string());
+      for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+          kind, objc2_foundation::NSPoint::new(0.0, 0.0), NSEventModifierFlags::empty(), 0.0, window.windowNumber(), None, &c, &c, false, 0);
+        if let Some(event) = event { app.postEvent_atStart(&event, false); }
+      }
+    }
+    let first: *const objc2::runtime::AnyObject = objc2::msg_send![&*window, firstResponder];
+    let who = if first.is_null() { "nothing".into() } else { holder::label_of(first as usize).unwrap_or_else(|| (*first).class().name().to_string_lossy().into_owned()) };
+    format!("to “{}”, {who}", window.title())
+  }
+}
+
+/// Files dragged over the window (the user's choice, 2026-12-18: what's dropped where is shown as a
+/// card while they're over it). Every view in it is a web view, each hearing only the drags over it,
+/// so wry's class of them answers for all of them here, in the window's own points: the bar's page
+/// is told where the files are (`file-drag`), draws where they'd go, and takes them when they're let
+/// go (`file-drop`, then `doc-dropped` for each). A site that takes files itself where they are (an
+/// attachment, an upload) has them, as in Safari: WebKit says which, None being "not here".
+///
+/// A web address dragged the same way (words highlighted in a card, or a link) over a web card opens
+/// in that card (the user's choice, 2026-12-18), the bar's page showing so (`address-drag`,
+/// `address-drop`); a site's own text field there takes it as text.
+#[cfg(target_os = "macos")]
+mod files {
+  use super::*;
+  use objc2::{ffi::objc_getClass, msg_send, rc::Retained, runtime::{AnyClass, AnyObject, Imp, Sel}, sel};
+  use objc2_app_kit::{NSPasteboard, NSWindow};
+  use objc2_foundation::{NSArray, NSPoint, NSURL};
+  use std::{path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, OnceLock}};
+
+  type Over = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize;
+  type Left = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject);
+  type Drop = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> bool;
+  const COPY: usize = 1;
+
+  static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+  /// wry's own answers, for a drag that isn't of files.
+  static WRY: OnceLock<[Imp; 4]> = OnceLock::new();
+  /// The drag going on: its number, whether it's of files, those that can be a card's document,
+  /// and whether the site under it is taking them.
+  struct Drag { number: isize, files: bool, docs: Vec<PathBuf>, theirs: bool, address: Option<String> }
+  static DRAG: Mutex<Drag> = Mutex::new(Drag { number: -1, files: false, docs: Vec::new(), theirs: false, address: None });
+
+  fn sels() -> [Sel; 4] { [sel!(draggingEntered:), sel!(draggingUpdated:), sel!(draggingExited:), sel!(performDragOperation:)] }
+
+  /// Takes over drags for every web view of `view`'s class (a WKWebView's).
+  pub unsafe fn take(app: &tauri::AppHandle, view: *mut std::ffi::c_void) {
+    if APP.set(app.clone()).is_err() { return; }
+    // (The class that answers them itself: the view's own may be one macOS made from it.)
+    let webkit = class();
+    let mut class: &AnyClass = (*(view as *const AnyObject)).class();
+    while let Some(up) = class.superclass().filter(|up| *up != webkit) { class = up; }
+    menus::take(app, class);
+    let [entered, updated, exited, perform] = sels().map(|s| class.instance_method(s).expect("a web view takes drags"));
+    let _ = WRY.set([entered, updated, exited, perform].map(|m| m.implementation()));
+    entered.set_implementation(std::mem::transmute::<Over, Imp>(over));
+    updated.set_implementation(std::mem::transmute::<Over, Imp>(over));
+    exited.set_implementation(std::mem::transmute::<Left, Imp>(left));
+    perform.set_implementation(std::mem::transmute::<Drop, Imp>(dropped));
+  }
+  fn class() -> &'static AnyClass { unsafe { &*(objc_getClass(c"WKWebView".as_ptr()) as *const AnyClass) } }
+  fn wry(sel: Sel) -> Imp { WRY.get().unwrap()[sels().iter().position(|s| *s == sel).unwrap()] }
+  fn webkit(sel: Sel) -> Imp { class().instance_method(sel).unwrap().implementation() }
+
+  /// Whether a drag is of files, read once as it starts.
+  unsafe fn of_files(info: &AnyObject) -> bool {
+    let number: isize = msg_send![info, draggingSequenceNumber];
+    let mut drag = DRAG.lock().unwrap();
+    if drag.number != number {
+      let board: Retained<NSPasteboard> = msg_send![info, draggingPasteboard];
+      let urls = board.readObjectsForClasses_options(&NSArray::from_slice(&[objc2::class!(NSURL)]), None);
+      let paths: Vec<PathBuf> = urls.iter().flat_map(|all| all.iter()).filter_map(|u| u.downcast::<NSURL>().ok())
+        .filter(|u| u.isFileURL()).filter_map(|u| Some(PathBuf::from(u.filePathURL()?.path()?.to_string()))).collect();
+      let docs = paths.iter().filter(|p| p.extension().is_some_and(|e| DOC_TYPES.iter().any(|t| e.eq_ignore_ascii_case(t)))).cloned().collect();
+      // (Not a picture, whose address is the picture's.)
+      let picture = board.types().is_some_and(|all| all.iter().any(|t| matches!(t.to_string().as_str(), "public.tiff" | "public.png" | "public.jpeg")));
+      let address = board.stringForType(unsafe { objc2_app_kit::NSPasteboardTypeString }).filter(|_| paths.is_empty() && !picture).and_then(|s| address_in(&s.to_string()));
+      *drag = Drag { number, files: !paths.is_empty(), docs, theirs: false, address };
+    }
+    drag.files
+  }
+  unsafe fn is_site(view: &AnyObject) -> bool {
+    let url: Option<Retained<NSURL>> = msg_send![view, URL];
+    url.and_then(|u| u.scheme()).is_some_and(|s| s.to_string().starts_with("http"))
+  }
+  /// Where a drag is, in the window's points from its content's top left, and the files' names.
+  unsafe fn place(info: &AnyObject) -> Option<Value> {
+    let window: Retained<NSWindow> = msg_send![info, draggingDestinationWindow];
+    let at: NSPoint = msg_send![info, draggingLocation];
+    let main = &*(APP.get()?.get_window("main")?.ns_window().ok()? as *const NSWindow);
+    let content = main.contentView()?;
+    let p = content.convertPoint_fromView(main.convertPointFromScreen(window.convertPointToScreen(at)), None);
+    let y = if content.isFlipped() { p.y } else { content.bounds().size.height - p.y };
+    let names: Vec<_> = DRAG.lock().unwrap().docs.iter().map(|d| name_of(d)).collect();
+    Some(json!({ "x": p.x, "y": y, "names": names }))
+  }
+  /// The web card under a dragged address, and the address: none over the card it came from.
+  unsafe fn address_over(view: &AnyObject, info: &AnyObject) -> Option<(String, String)> {
+    let url = DRAG.lock().unwrap().address.clone()?;
+    let source: *const AnyObject = msg_send![info, draggingSource];
+    if source == view as *const AnyObject { return None; }
+    let label = holder::label_of(view as *const AnyObject as usize)?;
+    let card = WEB_CARDS.lock().unwrap().iter().find(|c| c.view == label || c.head == label)?.view.clone();
+    Some((card, url))
+  }
+  unsafe fn address_dragged(view: &AnyObject, sel: Sel, info: &AnyObject) -> Option<usize> {
+    let (card, url) = address_over(view, info)?;
+    let op = std::mem::transmute::<Imp, Over>(webkit(sel))(view, sel, info);
+    DRAG.lock().unwrap().theirs = op != 0;
+    tell("address-drag", if op != 0 { Value::Null } else { json!({ "card": card, "url": url, "shown": address_shown(&url) }) });
+    Some(if op != 0 { op } else { COPY })
+  }
+  fn name_of(path: &std::path::Path) -> String { path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() }
+  fn tell(event: &str, what: Value) { if let Some(app) = APP.get() { let _ = app.emit_to("main", event, what); } }
+
+  unsafe extern "C-unwind" fn over(view: &AnyObject, sel: Sel, info: &AnyObject) -> usize {
+    if !of_files(info) { return address_dragged(view, sel, info).unwrap_or_else(|| std::mem::transmute::<Imp, Over>(wry(sel))(view, sel, info)); }
+    let op = if is_site(view) { std::mem::transmute::<Imp, Over>(webkit(sel))(view, sel, info) } else { 0 };
+    let none = { let mut drag = DRAG.lock().unwrap(); drag.theirs = op != 0; drag.docs.is_empty() };
+    if op != 0 || none { tell("file-drag", Value::Null); return op; }
+    if let Some(at) = place(info) { tell("file-drag", at); }
+    COPY
+  }
+  unsafe extern "C-unwind" fn left(view: &AnyObject, sel: Sel, info: &AnyObject) {
+    // (Nothing said of the drag, as it can be once it's cancelled: wry's way.)
+    if !of_files(info) {
+      if address_over(view, info).is_some() { tell("address-drag", Value::Null); }
+      return std::mem::transmute::<Imp, Left>(wry(sel))(view, sel, info);
+    }
+    if is_site(view) { std::mem::transmute::<Imp, Left>(webkit(sel))(view, sel, info); }
+    tell("file-drag", Value::Null);
+  }
+  unsafe extern "C-unwind" fn dropped(view: &AnyObject, sel: Sel, info: &AnyObject) -> bool {
+    if !of_files(info) {
+      if let Some((card, url)) = address_over(view, info).filter(|_| !DRAG.lock().unwrap().theirs) {
+        std::mem::transmute::<Imp, Left>(webkit(sel!(draggingExited:)))(view, sel!(draggingExited:), info);
+        tell("address-drop", json!({ "card": card, "url": url }));
+        return true;
+      }
+      return std::mem::transmute::<Imp, Drop>(wry(sel))(view, sel, info);
+    }
+    let (theirs, docs) = { let drag = DRAG.lock().unwrap(); (drag.theirs, drag.docs.clone()) };
+    if theirs { return std::mem::transmute::<Imp, Drop>(webkit(sel))(view, sel, info); }
+    // (The site it was over never has it: for its page, the drag went away.)
+    if is_site(view) { std::mem::transmute::<Imp, Left>(webkit(sel!(draggingExited:)))(view, sel!(draggingExited:), info); }
+    let Some(mut at) = place(info).filter(|_| !docs.is_empty()) else { return false };
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    at["drop"] = json!(id);
+    tell("file-drop", at);
+    let app = APP.get().unwrap().clone();
+    std::thread::spawn(move || {
+      for (i, path) in docs.iter().enumerate() {
+        let name = name_of(path);
+        let mut kept = fs::read(path).map_err(|e| format!("It couldn’t be read: {e}.")).and_then(|bytes| keep_doc(&app, bytes, &name)).unwrap_or_else(|problem| json!({ "name": name, "problem": problem }));
+        kept["drop"] = json!(id);
+        kept["last"] = json!(i + 1 == docs.len());
+        let _ = app.emit_to("main", "doc-dropped", kept);
+      }
+    });
+    true
+  }
+
+  // Development's own drag, for checking all this with no hand on a mouse (OPENP41GE_EVAL's
+  // `drag <x> <y> <path>`, again elsewhere, then `drag drop` or `drag leave`): the view at that
+  // point told as macOS tells it.
+  #[cfg(debug_assertions)]
+  pub struct Fake { at: std::cell::Cell<NSPoint>, number: isize, window: usize, board: Retained<NSPasteboard> }
+  #[cfg(debug_assertions)]
+  objc2::define_class!(
+    #[unsafe(super(objc2::runtime::NSObject))]
+    #[name = "Openp41geFakeDrag"]
+    #[ivars = Fake]
+    struct FakeDrag;
+    impl FakeDrag {
+      #[unsafe(method(draggingLocation))]
+      fn location(&self) -> NSPoint { objc2::DefinedClass::ivars(self).at.get() }
+      #[unsafe(method(draggingSequenceNumber))]
+      fn number(&self) -> isize { objc2::DefinedClass::ivars(self).number }
+      #[unsafe(method(draggingSourceOperationMask))]
+      fn mask(&self) -> usize { 1 | 4 | 16 } // (copy, generic and move, as WebKit's own drags)
+      #[unsafe(method(draggingDestinationWindow))]
+      fn window(&self) -> *mut AnyObject { objc2::DefinedClass::ivars(self).window as *mut AnyObject }
+      #[unsafe(method(draggingPasteboard))]
+      fn board(&self) -> *mut NSPasteboard { Retained::as_ptr(&objc2::DefinedClass::ivars(self).board) as *mut NSPasteboard }
+      #[unsafe(method(draggingSource))]
+      fn source(&self) -> *mut AnyObject { std::ptr::null_mut() }
+      #[unsafe(method(numberOfValidItemsForDrop))]
+      fn valid(&self) -> isize { 1 }
+      #[unsafe(method(draggingFormation))]
+      fn formation(&self) -> isize { 0 }
+      #[unsafe(method(setDraggingFormation:))]
+      fn set_formation(&self, _f: isize) {}
+      #[unsafe(method(animatesToDestination))]
+      fn animates(&self) -> bool { false }
+      #[unsafe(method(setAnimatesToDestination:))]
+      fn set_animates(&self, _a: bool) {}
+      #[unsafe(method(draggedImage))]
+      fn image(&self) -> *mut AnyObject { std::ptr::null_mut() }
+      #[unsafe(method(draggedImageLocation))]
+      fn image_at(&self) -> NSPoint { objc2::DefinedClass::ivars(self).at.get() }
+      #[unsafe(method(setNumberOfValidItemsForDrop:))]
+      fn set_valid(&self, _n: isize) {}
+      // (WebKit counts the items by it, for the number on the pointer.)
+      #[unsafe(method(enumerateDraggingItemsWithOptions:forView:classes:searchOptions:usingBlock:))]
+      fn each(&self, _options: usize, _view: *mut AnyObject, _classes: *mut AnyObject, _search: *mut AnyObject, _block: *mut AnyObject) {}
+      #[unsafe(method(doesNotRecognizeSelector:))]
+      fn unknown(&self, sel: Sel) { eprintln!("eval drag: asked for {sel:?}, which this hasn't"); std::process::abort() }
+    }
+  );
+  /// The web view at a point of the window (from its content's top left), and that point as events say it.
+  #[cfg(debug_assertions)]
+  pub unsafe fn view_at(window: &NSWindow, x: f64, y: f64) -> Option<(Retained<objc2_app_kit::NSView>, NSPoint)> {
+    let content = window.contentView()?;
+    let local = if content.isFlipped() { NSPoint::new(x, y) } else { NSPoint::new(x, content.bounds().size.height - y) };
+    let mut view = content.hitTest(content.convertPoint_toView(local, content.superview().as_deref()))?;
+    loop {
+      let web: bool = msg_send![&view, isKindOfClass: class()];
+      if web { return Some((view, content.convertPoint_toView(local, None))); }
+      view = view.superview()?;
+    }
+  }
+  #[cfg(debug_assertions)]
+  pub unsafe fn fake(ns: usize, what: &str) -> String {
+    use objc2::{AllocAnyThread, DefinedClass};
+    use objc2_app_kit::NSView;
+    thread_local! { static NOW: std::cell::RefCell<Option<(Retained<FakeDrag>, Retained<NSView>)>> = const { std::cell::RefCell::new(None) }; }
+    let send = |view: &NSView, sel: Sel, info: &FakeDrag| -> String {
+      let view: &AnyObject = view;
+      if sel == sel!(draggingExited:) { let _: () = msg_send![view, draggingExited: info]; return "left".into(); }
+      if sel == sel!(performDragOperation:) { let done: bool = msg_send![view, performDragOperation: info]; return format!("dropped {done}"); }
+      let op: usize = if sel == sel!(draggingEntered:) { msg_send![view, draggingEntered: info] } else { msg_send![view, draggingUpdated: info] };
+      format!("op {op}")
+    };
+    NOW.with_borrow_mut(|now| {
+      let end = match what { "drop" => Some(sel!(performDragOperation:)), "leave" => Some(sel!(draggingExited:)), _ => None };
+      if let Some(sel) = end { return now.take().map_or("no drag".into(), |(info, view)| send(&view, sel, &info)); }
+      let mut parts = what.splitn(3, ' ');
+      let (Some(x), Some(y)) = (parts.next().and_then(|v| v.parse::<f64>().ok()), parts.next().and_then(|v| v.parse::<f64>().ok())) else { return "drag <x> <y> <path>".into() };
+      let window = &*(ns as *const NSWindow);
+      let Some((view, at)) = view_at(window, x, y) else { return "no view there".into() };
+      if let Some((info, last)) = now.as_mut() {
+        info.ivars().at.set(at);
+        if *last == view { return send(&view, sel!(draggingUpdated:), info); }
+        send(last, sel!(draggingExited:), info);
+        *last = view;
+        return send(last, sel!(draggingEntered:), info);
+      }
+      let Some(path) = parts.next() else { return "no path".into() };
+      static NUMBER: AtomicU64 = AtomicU64::new(1 << 40);
+      let board = NSPasteboard::pasteboardWithUniqueName();
+      board.clearContents();
+      // (`text:…`, words rather than files.)
+      if let Some(text) = path.strip_prefix("text:") { board.setString_forType(&objc2_foundation::NSString::from_str(text), objc2_app_kit::NSPasteboardTypeString); }
+      let path = if path.starts_with("text:") { "" } else { path };
+      let urls: Vec<_> = path.split('|').filter(|p| !p.is_empty()).map(|p| objc2::runtime::ProtocolObject::from_retained(NSURL::fileURLWithPath(&objc2_foundation::NSString::from_str(p)))).collect();
+      if !urls.is_empty() { board.writeObjects(&NSArray::from_retained_slice(&urls)); }
+      let info = FakeDrag::alloc().set_ivars(Fake { at: std::cell::Cell::new(at), number: NUMBER.fetch_add(1, Ordering::Relaxed) as isize, window: ns, board });
+      let info: Retained<FakeDrag> = msg_send![super(info), init];
+      let said = send(&view, sel!(draggingEntered:), &info);
+      *now = Some((info, view));
+      said
+    })
+  }
 }
 
 /// Makes a tab's view: `home.html?…` (ours) or a URL, with a script run before the page's own.
@@ -51,25 +540,7 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
     // commits, just before it finishes), until its WKWebView says it isn't loading.
     .on_navigation({
       let (app, label) = (app.clone(), label.clone());
-      move |url| {
-        // A PDF dropped on a card's page: WebKit would load it there, in the card's place. It
-        // becomes a PDF card of its own instead, the card dropped on staying as it was.
-        if url.scheme() == "file" {
-          if let Ok(path) = url.to_file_path() {
-            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
-              let app = app.clone();
-              std::thread::spawn(move || match fs::read(&path) {
-                Ok(bytes) => {
-                  let doc = keep_doc(bytes);
-                  let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                  let _ = app.emit_to("main", "doc-dropped", json!({ "doc": doc, "name": name }));
-                }
-                Err(e) => eprintln!("dropped {} not read: {e}", path.display()),
-              });
-              return false;
-            }
-          }
-        }
+      move |_url| {
         watch_loading(&app, &label);
         true
       }
@@ -101,7 +572,9 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
     // files), and a link dragged out of it reaching the window's page (a new card at the top).
     builder = builder.disable_drag_drop_handler();
   }
-  window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
+  let view = window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
+  #[cfg(target_os = "macos")]
+  if clear != Some(true) { let _ = view.with_webview(|page| unsafe { menus::listen(page.inner()) }); }
   Ok(())
 }
 
@@ -298,6 +771,10 @@ mod holder {
     }
   }
   pub fn page_of(label: &str) -> Option<usize> { PAGES.lock().unwrap().as_ref().and_then(|m| m.get(label).copied()) }
+  /// The card's page or head a web view is, by its label.
+  pub fn label_of(view: usize) -> Option<String> {
+    [&PAGES, &HEADS].iter().find_map(|all| all.lock().unwrap().as_ref()?.iter().find(|(_, v)| **v == view).map(|(l, _)| l.clone()))
+  }
   static HITS: Mutex<Option<HashMap<usize, Hits>>> = Mutex::new(None);
 
   define_class!(
@@ -592,6 +1069,32 @@ mod holder {
   // theirs), and that one to take it. The move itself goes on as usual. (Handing each move to
   // the web view under it ourselves broke hovering: no cursors, no hover styles.)
   static UNDER: Mutex<usize> = Mutex::new(0);
+  /// A card's menu closed by a press anywhere outside it, or by leaving the app (2026-12-18: it
+  /// closed only as it lost the keys, which it hadn't always been given, so it stayed open).
+  pub fn close_menu_outside(app: &tauri::AppHandle, menu: *mut c_void) {
+    use block2::RcBlock;
+    use objc2_app_kit::{NSEvent, NSEventMask, NSWindow};
+    use std::ptr::NonNull;
+    let menu = menu as usize;
+    let close = { let app = app.clone(); move || {
+      // SAFETY: the menu's window lasts as long as the app; both are called on the main thread.
+      if unsafe { (*(menu as *const NSWindow)).isVisible() } { let _ = app.emit_to("main", "menu-close", ()); }
+    } };
+    let leaving = close.clone();
+    let press = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+      let window: Option<Retained<NSWindow>> = unsafe { msg_send![event.as_ref(), window] };
+      if window.map(|w| Retained::as_ptr(&w) as usize) != Some(menu) { close(); }
+      event.as_ptr()
+    });
+    let left = RcBlock::new(move |_: NonNull<objc2_foundation::NSNotification>| leaving());
+    unsafe {
+      let monitor = NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown, &press);
+      let watch = objc2_foundation::NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(objc2_app_kit::NSApplicationDidResignActiveNotification), None, None, &left);
+      // Kept for the app's life.
+      std::mem::forget((monitor, watch));
+    }
+  }
+
   pub fn route_moves(ns_window: *mut c_void) {
     use block2::RcBlock;
     use objc2::runtime::{AnyClass, Sel};
@@ -716,10 +1219,26 @@ fn handles_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>) {
         }
       }
     } else if !overlay && window.is_visible().unwrap_or(false) {
+      #[cfg(target_os = "macos")]
+      keys_back(&main, &window);
       let _ = window.hide();
     }
     if overlay { clear(&window, !shown); }
   }
+}
+
+/// The main window given the keys before a window of the app's that has them (a card's menu) is
+/// hidden. Left to macOS to pass on as it went, what was typed next went nowhere, though the page
+/// showed its caret (the user's find, 2026-12-18: Find, from a PDF's menu).
+#[cfg(target_os = "macos")]
+fn keys_back(main: &tauri::Window, from: &tauri::WebviewWindow) {
+  let window_app = main.app_handle().clone();
+  let (Ok(main), Ok(from)) = (main.ns_window(), from.ns_window()) else { return };
+  let (main, from) = (main as usize, from as usize);
+  let _ = window_app.run_on_main_thread(move || unsafe {
+    let (main, from) = (&*(main as *const objc2_app_kit::NSWindow), &*(from as *const objc2_app_kit::NSWindow));
+    if from.isKeyWindow() { main.makeKeyWindow(); }
+  });
 }
 
 /// Marks one of the main window's floating windows (the overlay, the focus zone's bars) transient,
@@ -994,8 +1513,17 @@ fn view_close(app: tauri::AppHandle, label: String) {
 }
 
 #[tauri::command]
-fn view_focus(app: tauri::AppHandle, label: String) {
-  if let Some(view) = app.get_webview(&label) { let _ = view.set_focus(); }
+fn view_focus(app: tauri::AppHandle, label: String, again: Option<bool>) {
+  let Some(view) = app.get_webview(&label) else { return };
+  // (`again`: let go of first, so typing is set up afresh even if macOS thinks it has it already.)
+  #[cfg(target_os = "macos")]
+  if again == Some(true) {
+    if let Ok(ns) = view.window().ns_window() {
+      let ns = ns as usize;
+      let _ = app.run_on_main_thread(move || unsafe { (*(ns as *const objc2_app_kit::NSWindow)).makeFirstResponder(None); });
+    }
+  }
+  let _ = view.set_focus();
 }
 
 /// A card's page's zoom (the card's menu): WebKit's page zoom, apart from the card's scale.
@@ -1430,7 +1958,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_keep, doc_bytes, doc_forget, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -1447,6 +1975,14 @@ fn main() {
         objc2_foundation::NSProcessInfo::processInfo().setProcessName(&objc2_foundation::NSString::from_str(NAME));
       }
       make_menu(app)?;
+      #[cfg(target_os = "macos")]
+      if let Some(view) = app.get_webview("main") {
+        let app = app.handle().clone();
+        let _ = view.with_webview(move |page| unsafe { files::take(&app, page.inner()) });
+      }
+      // The fonts that stand in for a document's own: the reader's, among the interface's files.
+      let assets = app.asset_resolver();
+      openp41ge_convert::use_bundled(move |file| assets.get(format!("reader/fonts/{file}")).map(|a| a.bytes));
       watch_updates(app.handle());
       watch_spaces(app.handle());
       // The focus zone's half bars, at the top and bottom of each of its edges, over the cards (its
@@ -1502,7 +2038,11 @@ fn main() {
         .visible(false)
         .inner_size(260.0, 160.0)
         .build()?;
-      if let Some(menu) = app.get_webview_window("menu") { transient(&menu); }
+      if let Some(menu) = app.get_webview_window("menu") {
+        transient(&menu);
+        #[cfg(target_os = "macos")]
+        if let Ok(ns) = menu.ns_window() { holder::close_menu_outside(app.handle(), ns); }
+      }
       if let Ok(ns_window) = dock.ns_window() { hover::watch_dock(app.handle(), ns_window); }
       // Where a card dragged to the board's top would go, drawn over the pages, which cover this page.
       // Not attached to the main window, as the bars are: Mission Control frames a window with the
@@ -1552,6 +2092,35 @@ fn main() {
                 let ns = ns as usize;
                 let _ = handle.run_on_main_thread(move || eprintln!("hit {x} {y}: {}", holder::hit_at(ns as *mut std::ffi::c_void, x, y)));
               }
+            }
+            continue;
+          }
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(what) = js.strip_prefix("menu ").map(String::from) {
+            if let Some(ns) = handle.get_window("main").and_then(|w| w.ns_window().ok()).map(|ns| ns as usize) {
+              let _ = handle.run_on_main_thread(move || unsafe { menus::probe(ns, &what) });
+            }
+            continue;
+          }
+          // (`click <window> <x> <y> [<x> <y>]`: pressed there, dragged to the second if given, let go.)
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(what) = js.strip_prefix("click ").map(String::from) {
+            let name = what.split_whitespace().next().unwrap_or("main").to_string();
+            if let Some(ns) = handle.get_window(&name).and_then(|w| w.ns_window().ok()).map(|ns| ns as usize) {
+              let _ = handle.run_on_main_thread(move || eprintln!("eval drag: {}", unsafe { menus::clicked(ns, &what) }));
+            }
+            continue;
+          }
+          // (`type <words>`: typed as by hand, to whichever of the app's windows has the keys.)
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(what) = js.strip_prefix("type ").map(String::from) {
+            let _ = handle.run_on_main_thread(move || eprintln!("eval drag: typed, {}", unsafe { menus::typed(&what) }));
+            continue;
+          }
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(what) = js.strip_prefix("drag ").map(|w| w.trim().to_string()) {
+            if let Some(ns) = handle.get_window("main").and_then(|w| w.ns_window().ok()).map(|ns| ns as usize) {
+              let _ = handle.run_on_main_thread(move || eprintln!("eval drag: {}", unsafe { files::fake(ns, &what) }));
             }
             continue;
           }
@@ -1613,8 +2182,20 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-  use super::rank;
+  use super::{address_in, address_shown, rank};
   fn v(s: &str) -> semver::Version { semver::Version::parse(s).unwrap() }
+  #[test]
+  fn addresses_in_highlighted_words() {
+    for (text, url) in [
+      ("example.com", "https://example.com/"), ("  www.Example.co.uk. ", "https://www.example.co.uk/"), ("(news.site.org/a?b=1),", "https://news.site.org/a?b=1"),
+      ("http://a.com/x.pdf", "http://a.com/x.pdf"), ("a.com/letter.pdf", "https://a.com/letter.pdf"), ("example.com:8080/x", "https://example.com:8080/x"),
+      ("https://a.com/one-\n  two/three", "https://a.com/one-two/three"), ("“münchen.de”", "https://xn--mnchen-3ya.de/"),
+    ] { assert_eq!(address_in(text).as_deref(), Some(url), "{text}"); }
+    for text in ["", "hello", "two words.com", "me@example.com", "letter.docx", "e.g.", "v1.2", "3.14", "a..com", "https://a.com\nNext", "javascript:alert(1)", "file:///etc/hosts", "https://"] {
+      assert_eq!(address_in(text), None, "{text}");
+    }
+    assert_eq!(address_shown("https://www.example.com/"), "example.com");
+  }
   #[test]
   fn tracks_rank_dev_then_beta_then_stable() {
     let order = ["0.34.0", "0.35.0-dev.1", "0.35.0-dev.3", "0.35.0-beta.1", "0.35.0-beta.2", "0.35.0", "0.35.1-dev.1", "0.36.0"];

@@ -175,11 +175,9 @@ if (HOME) {
   document.body.classList.add('home');
   document.getElementById('overview').hidden = false;
   addEventListener('focus', () => { if (!document.activeElement || document.activeElement === document.body) document.getElementById('address').focus(); });
-  // (Files left to WebKit: a PDF dropped here becomes a card of its own, in a new tab, by the app.)
-  const isFiles = (event) => event.dataTransfer.types.includes('Files');
-  addEventListener('dragover', (event) => { if (!isFiles(event)) event.preventDefault(); });
+  // (Files never come here: the app takes them, main.rs's `files`.)
+  addEventListener('dragover', (event) => event.preventDefault());
   addEventListener('drop', (event) => {
-    if (isFiles(event)) return;
     event.preventDefault();
     const list = (event.dataTransfer.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#'));
     const url = list || (event.dataTransfer.getData('text/plain') || '').trim();
