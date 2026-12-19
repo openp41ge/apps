@@ -16,6 +16,9 @@
    * rows with it (the user's find, 2026-12-19). (Up and down alone: sideways is for going back.) */
   html { overflow: hidden; overscroll-behavior-y: none; }
   html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; }
+  /* (The new thread and the list under it scroll in the body, as the page doesn't: cut off in a small
+   * card, the user's find, 2026-12-19. A thread's own talk scrolls by itself.) */
+  body { overflow-y: auto; overscroll-behavior-y: contain; }
   main { max-width: 760px; margin: 0 auto; padding: 36px 24px 32px; }
   h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 30px 0 10px; }
   h2:first-child { margin-top: 0; }

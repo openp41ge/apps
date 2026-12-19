@@ -185,11 +185,11 @@ for (const b of $('ai').children) b.addEventListener('click', async () => {
   localStorage.setItem('thread-ai', ai);
   if (tab?.ai) await invoke('thread_tab_ai', { ai }).catch(() => {});
   showAi();
-  ask.focus();
+  ask.focus({ preventScroll: true });
 });
 
 // (Chosen in Settings, or in another card: taken by a card with nothing written in it yet, such as
-// the one kept ready in the dock.)
+// the one kept ready for the foot.)
 addEventListener('storage', (e) => { if (e.key === 'thread-ai' && AIS[e.newValue] && !tab?.ai && !thread && !ask.value.trim()) { ai = e.newValue; showAi(); } });
 
 // A box grows with what's typed; Return sends it (Shift-Return a new line).
@@ -332,7 +332,7 @@ function takeLeft() {
   showAbout($('about'), left.among);
   ask.placeholder = 'Ask about this passage…';
   showAi();
-  ask.focus();
+  ask.focus({ preventScroll: true });
   return true;
 }
 addEventListener('storage', (e) => { if (e.key === `thread-take-${CARD}` && e.newValue && !thread) takeLeft(); });
@@ -608,7 +608,7 @@ $('stop').addEventListener('click', () => {
 addEventListener('focus', () => {
   lookAtTab();
   if (!thread) { look(); showList(); }
-  if (document.activeElement === document.body && getSelection().isCollapsed) (thread ? next : ask).focus();
+  if (document.activeElement === document.body && getSelection().isCollapsed) (thread ? next : ask).focus({ preventScroll: true });
 });
 
 showAi();
@@ -616,4 +616,4 @@ lookAtTab();
 const mine = params.get('thread');
 if (takeLeft()) look();
 else if (mine) invoke('thread_get', { id: mine }).then(open, () => { look(); showList(); });
-else { look(); showList(); ask.focus(); }
+else { look(); showList(); ask.focus({ preventScroll: true }); }
