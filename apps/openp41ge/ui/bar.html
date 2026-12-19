@@ -119,6 +119,7 @@
 <div id="strip" data-tauri-drag-region></div>
 <div id="tabs"></div>
 <div id="stage"></div>
+<script src="tooltips.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -275,6 +276,11 @@ function removeCard(t, card) {
 }
 // Takes a card out of its tab, its views kept (closed, or moved to another tab).
 function detachCard(t, card) {
+  // (Those it sent aside come back as it goes: nothing else would bring them.)
+  if (t.boxes[card.id]?.alone) {
+    anim = { tab: t.id, from: Object.fromEntries(lastFrames.map((f) => [f.card.id, f])), start: performance.now() };
+    othersBack(t, card.id);
+  }
   const snap = t.boxes[card.id]?.snap;
   t.cards.splice(t.cards.indexOf(card), 1);
   delete t.boxes[card.id];
@@ -705,6 +711,7 @@ function between(a, f, p) {
 }
 
 function render() {
+  fitBoard();
   const t = tab();
   if (t) pinsOnTop(t);
   if (menuOf && !t?.cards.some((c) => c.id === menuOf)) closeMenu();
@@ -928,7 +935,7 @@ function recordOf(t) {
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
     return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, variation: c.variation ?? undefined, thread: c.thread ?? undefined, title: c.title, app: c.app || undefined, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
-  return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
+  return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, size: boxesFor, cards } : null;
 }
 let sessionSent = '', sessionTimer = null;
 function saveSession() {
@@ -975,7 +982,10 @@ async function reopenSaved(key) {
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
     const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title, { variation: c.variation }) : c.app === 'smartdoc' ? { kind: 'app', url: 'smartdoc.html', title: 'SmartDoc' } : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
-    const card = await newCard(t, { ...what, key: c.key }, { ...c.box });
+    // (The window may be another size than it was then.)
+    const box = structuredClone(c.box);
+    if (r.size?.W && r.size?.H) fitBox(t, box, r.size);
+    const card = await newCard(t, { ...what, key: c.key }, box);
     if (c.pinned) card.pinned = c.pinned;
     if (c.apart) card.apart = true;
     // (A PDF's page remembers its own.)
@@ -1274,7 +1284,11 @@ listen('passage-open', async ({ payload }) => {
   if (!t || t !== tab()) return;
   const had = payload.thread && tabs.flatMap((o) => o.cards.map((card) => ({ t: o, card }))).find(({ card }) => card.thread === payload.thread);
   const now = asking = { view: payload.view, card: null, over: asking?.view === payload.view && asking.again && asking.over };
-  if (had) { cardFront(had.t, had.card); now.card = had.card; return keysToAsking(); }
+  // (One at a side comes out of it, beside its passage: the user's choice, 2026-12-19.)
+  const out = had?.t === t && isAside(t, had.card.id);
+  // (Pinned, in front of the others pinned too: it's the one asked for.)
+  if (had?.card.pinned) had.card.pinned = Date.now();
+  if (had && !out) { cardFront(had.t, had.card); now.card = had.card; return keysToAsking(); }
   // (Filling the window, the PDF goes back to its place first, then says where the passage is.)
   if (t.full || t.mode !== 'focus') {
     t.full = null;
@@ -1287,6 +1301,13 @@ listen('passage-open', async ({ payload }) => {
   if (!f) return;
   const k = f.w / payload.wide, y = f.y + f.head, { on } = payload;
   const box = besidePassage(t, { left: f.x + on.left * k, right: f.x + on.right * k, top: Math.max(y, y + on.top * k), bottom: Math.min(f.y + f.h, y + on.bottom * k) });
+  if (out) {
+    const b = t.boxes[had.card.id];
+    glide(t, () => { for (const k of ['shift', 'grab', 'held', 'aside']) delete b[k]; Object.assign(b, box, { off: null }); });
+    cardFront(t, had.card);
+    now.card = had.card;
+    return keysToAsking();
+  }
   let card = !payload.thread && t.cards.find((c) => c.draft && !c.thread);
   const spare = !card && !!spares.thread;
   if (card) {
@@ -1576,6 +1597,7 @@ let appActive = true;
 listen('app-active', ({ payload }) => {
   appActive = payload.on;
   if (appActive) return;
+  dropTip();
   unlightDivider();
   cancelLight();
   if (edgeLit && !resizing) { edgeLit = null; soon(); }
@@ -1712,9 +1734,65 @@ function sendAside(t, by, keep) {
 }
 const OPEN_ZONE = 0.6; // (the sides opened by an edge's double-click)
 const sidesOpen = (t) => fullFrom(t) > SMALLEST_BY + 0.005;
+// A card of its own in the focus area, at full size, as the area changes from `was` to `now` (each
+// `{ W, H, zone }`): it keeps its size in points (the user's choice, 2026-12-19), and its place by
+// its share of the room either side of it, so one against an edge stays against it. Only one bigger
+// than there's room for is made smaller. What it was is kept (`fit`), so it has it back once there's
+// room, and a window dragged smaller and back leaves it exactly where it was, unless it's been
+// resized or moved since.
+function keepSize(box, start, was, now) {
+  const f = start.fit, same = (k) => f && Math.abs(f.to[k] - start[k]) < 1e-9;
+  const fit = { to: {} };
+  for (const [c, d, D] of [['cx', 'w', 'W'], ['cy', 'h', 'H']]) {
+    const room = (o) => (d === 'w' && sidesOpen(o) ? o.zone : 1) * o[D] - 2 * GAP;
+    const size = start[d] * was[D], spare = room(was) - size;
+    const wants = same(d) ? f[d] : size;
+    const share = same(d) && same(c) ? f[c] : spare > 1 ? clamp((start[c] * was[D] - size / 2 - (was[D] - room(was)) / 2) / spare, 0, 1) : 0.5;
+    const s = Math.min(wants, room(now));
+    box[d] = s / now[D];
+    box[c] = ((now[D] - room(now)) / 2 + share * (room(now) - s) + s / 2) / now[D];
+    Object.assign(fit, { [d]: wants, [c]: share });
+    Object.assign(fit.to, { [d]: box[d], [c]: box[c] });
+  }
+  box.fit = fit;
+}
+// The window resized (the user's choice, 2026-12-19): the boxes are shares of the board, so each
+// tab's are worked out again for its new size, those in columns alone stretching with it. `boxesFor`
+// is the size they're shares of.
+let boxesFor = null;
+function fitBoard() {
+  const { W, H } = board(), was = boxesFor;
+  if (W < 1 || H < 1 || (was?.W === W && was.H === H)) return;
+  boxesFor = { W, H };
+  if (!was) return;
+  for (const t of tabs) { const seen = new Set(); for (const id of t.order) fitBox(t, t.boxes[id], was, seen); }
+}
+// (As they were on a board of another size.)
+function onBoard({ W, H }, look) {
+  const kept = viewSize;
+  viewSize = { w: W, h: H + TOP };
+  try { return look(); } finally { viewSize = kept; }
+}
+function fitBox(t, box, was, seen = new Set()) {
+  if (!box || seen.has(box)) return;
+  seen.add(box);
+  const { W, H } = board(), b = onBoard(was, () => shown(t, box));
+  // What it goes back to, and what the cards it sent aside do.
+  for (const o of [box.was, ...(box.sent ?? []).map((o) => o.was), ...(box.alone ?? []).map((o) => o.was)]) if (o) fitBox(t, o, was, seen);
+  const scaled = (o) => Object.assign(o, { w: (o.w * was.W) / W, h: (o.h * was.H) / H });
+  if (box.restore && !seen.has(box.restore)) { seen.add(box.restore); scaled(box.restore); }
+  if (!box.snap && !box.off && b.s >= 0.999) return keepSize(box, { ...box }, { ...was, zone: t.zone }, { W, H, zone: t.zone });
+  scaled(box);
+  if (box.snap || box.off) return;
+  // On a side: as small as it was, its outer edge as far across the side, and as far down it.
+  const left = box.cx < 0.5, e = (left ? b.x : was.W - b.x - b.w) / was.W, w = (box.w * b.s) / 2, h = box.h * b.s;
+  box.cx = left ? e + w : 1 - e - w;
+  box.cy = clamp(b.y / Math.max(was.H - b.h, 1), 0, 1) * Math.max(1 - h, 0) + h / 2;
+  keepScale(t, box, b.s);
+}
 // The focus area set to `zone` by the user, from how the cards were (`from`, a copy of the boxes,
-// at `was`): a card in it keeps its share of it and its place there, stretching with it as the
-// halves do; closing the sides sends what's on them off the screen, opening them brings in
+// at `was`): a card of its own in it keeps its size and its place there, those in columns
+// stretching with it; closing the sides sends what's on them off the screen, opening them brings in
 // what's off it.
 function setZone(t, zone, from = structuredClone(t.boxes), was = t.zone) {
   const before = Object.fromEntries(t.order.map((id) => [id, shown({ ...t, zone: was }, from[id])]));
@@ -1743,9 +1821,9 @@ function setZone(t, zone, from = structuredClone(t.boxes), was = t.zone) {
       box.cx = side === 'left' ? e + w / 2 : 1 - e - w / 2;
       continue;
     }
-    const k = zone / was;
-    box.cx = 0.5 + (start.cx - 0.5) * k;
-    box.w = start.w * k;
+    // A card of its own keeps its size (the user's choice, 2026-12-19: only those in columns change
+    // theirs).
+    keepSize(box, start, { ...board(), zone: was }, { ...board(), zone });
   }
   if (sidesOpen(t)) for (const id of t.order) if (t.boxes[id].off) (t.boxes[id].aside ? backToSide(t, id) : downSide(t, id, t.boxes[id].off));
   for (const id of t.order) if (!t.boxes[id].snap && !t.boxes[id].off && !aside.has(id)) keepInside(t, t.boxes[id]);
@@ -1776,6 +1854,65 @@ function bringBack(t, id) {
   const box = t.boxes[id];
   for (const { id: other, was } of box.sent ?? []) if (t.boxes[other]) Object.assign(t.boxes[other], was, { sent: t.boxes[other].sent, off: null });
   box.sent = null;
+}
+// One thread alone (the user's choice, 2026-12-19: to focus on one thing): its card shaken as it's
+// dragged, every other thread card in the tab goes aside, as cards do for one filling the window,
+// and a button in its head brings them back. What it sent is kept with it (`alone`, by the cards'
+// keys, so it lasts a restart): where each was.
+const isAside = (t, id) => !!t.boxes[id].off || (sidesOpen(t) && shown(t, t.boxes[id]).s < 0.999);
+// Those it sent that are still aside: not one closed, moved, or brought out since.
+const sentBy = (t, id) => (t.boxes[id]?.alone ?? []).map((o) => ({ ...o, id: t.cards.find((c) => c.key === o.key)?.id })).filter((o) => o.id && o.id !== id && isAside(t, o.id));
+function aloneNow(t, id) {
+  const others = t.order.filter((o) => o !== id && cardOf(o).kind === 'thread');
+  const moving = others.filter((o) => !isAside(t, o));
+  if (!moving.length) return false;
+  // (Those another thread had sent are this one's to bring back now.)
+  const before = [id, ...others].flatMap((o) => sentBy(t, o)).filter((o) => o.id !== id);
+  for (const o of others) delete t.boxes[o].alone;
+  const { W, H } = board(), list = new Map(before.map(({ key, was }) => [key, { key, was }]));
+  for (const o of moving) {
+    const box = t.boxes[o], q = shown(t, box), rect = { cx: (q.x + q.w / 2) / W, cy: (q.y + q.h / 2) / H, w: q.w / W, h: q.h / H };
+    const key = keyOf(cardOf(o));
+    list.set(key, { key, was: { ...rect, snap: box.snap ?? null, n: box.snap ? slotOf(box.snap)[1] : null } });
+    const side = rect.cx < 0.5 ? 'left' : 'right';
+    Object.assign(box, rect, { snap: null });
+    for (const k of ['shift', 'grab', 'held', 'aside']) delete box[k];
+    if (sidesOpen(t)) downSide(t, o, side, moving.slice(moving.indexOf(o)));
+    else box.off = side;
+  }
+  t.boxes[id].alone = [...list.values()];
+  return true;
+}
+function othersBack(t, id) {
+  for (const { id: o, was: { n, snap, ...rect } } of sentBy(t, id)) {
+    const box = t.boxes[o], cols = columnsOf(t, o);
+    // (Back in its column only if that's still free, among as many; else loose, where it was.)
+    const free = snap && cols.every((c) => c.n === n && t.boxes[c.id].snap !== snap);
+    for (const k of ['shift', 'grab', 'held', 'aside']) delete box[k];
+    Object.assign(box, rect, { off: null, snap: free ? snap : null });
+    if (!free) { keepInside(t, box); insetBox(t, box); }
+  }
+  if (t.boxes[id]) delete t.boxes[id].alone;
+}
+// Whether a drag is a shake: to and fro, either way, four turns in under a second, each about where
+// the one before last was (so not a quick drag across, nor a place being looked for).
+const SHAKE = { stroke: 40, turns: 4, within: 900 };
+function shakes() {
+  const axes = [0, 1].map(() => ({ from: null, dir: 0, far: 0, turns: [] }));
+  return (x, y) => axes.some((a, i) => {
+    const v = i ? y : x, now = performance.now();
+    if (a.from === null) a.from = a.far = v;
+    if (!a.dir) { if (Math.abs(v - a.from) >= SHAKE.stroke) { a.dir = Math.sign(v - a.from); a.far = v; } return false; }
+    if ((v - a.far) * a.dir > 0) { a.far = v; return false; }
+    if ((a.far - v) * a.dir < SHAKE.stroke) return false;
+    a.turns = [...a.turns, { at: a.far, t: now }].slice(-SHAKE.turns);
+    Object.assign(a, { dir: -a.dir, far: v });
+    const { turns } = a;
+    if (turns.length < SHAKE.turns || now - turns[0].t > SHAKE.within) return false;
+    if (turns.some((o, k) => k > 1 && Math.abs(o.at - turns[k - 2].at) > 0.6 * Math.abs(o.at - turns[k - 1].at))) return false;
+    a.turns = [];
+    return true;
+  });
 }
 // A card let go at the top (`target`, from snapTarget): into a column, the card there going aside
 // (the whole focus area sending everything in it aside), or in as a new column, those in columns
@@ -1828,7 +1965,7 @@ function tellHead(t, f) {
   const lit = null; // (the lit edge is the overlay's now, over the head too)
   const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
     // (Its top corners, in its own points: it's drawn at the head's scale.)
-    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), loading: !!card.loading };
+    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading };
   const key = JSON.stringify(state);
   if (told[card.id] === key) return;
   told[card.id] = key;
@@ -1941,6 +2078,7 @@ listen('head', ({ payload }) => {
       render();
       return setTimeout(() => invoke('view_focus', { label: card.head }), 60);
     case 'full': t.full = t.full === card.id ? null : card.id; return render();
+    case 'others': return glide(t, () => othersBack(t, card.id));
     case 'close': return removeCard(t, card);
     case 'menu': return toggleMenu(t, card, f, payload);
     case 'crumb': return invoke('view_go', { label: card.view, url: new URL(payload.to, location.href).href }).catch((error) => say(`go failed ${error}`));
@@ -2036,6 +2174,40 @@ function hold(event, move, up) {
 // dragged to the top would go, or, while a focus bar is dragged, the focus area and the sides
 // (fainter). Each rect is the board's: { x, y, w, h, faint }.
 let overlaid = 'none', overlayRects = [], overlayLine = null;
+// What a page's tooltip says (tooltips.js), and where its button is on the board, from its place in
+// that page. It goes once the pointer's off it, asked of the app, as a page isn't always told.
+let tip = null, tipWatch = null;
+function pageRect(view) {
+  const { W, H } = board();
+  if (view === 'main') return { x: 0, y: -TOP, w: W, h: H + TOP };
+  if (tab()?.page === view) return { x: 0, y: 0, w: W, h: H };
+  const f = lastFrames.find((o) => o.card.view === view || o.card.head === view);
+  return !f ? null : f.card.head === view ? { x: f.x, y: f.y, w: f.w, h: f.head } : { x: f.x, y: f.y + f.head, w: f.w, h: f.h - f.head };
+}
+function showTip(next) {
+  if (!next && !tip) return;
+  tip = next;
+  clearInterval(tipWatch);
+  if (tip) tipWatch = setInterval(async () => {
+    const of = tip, at = await invoke('pointer_at').catch(() => null);
+    if (!of || of !== tip || !at) return;
+    const x = at[0], y = at[1] - TOP, near = 4;
+    if (x < of.x - near || x > of.x + of.w + near || y < of.y - near || y > of.y + of.h + near) dropTip();
+  }, 120);
+  syncOverlay();
+}
+function dropTip() {
+  if (!tip) return;
+  window.__TAURI__.event.emitTo(tip.view, 'tip-gone', {});
+  showTip(null);
+}
+listen('tip', ({ payload: { view, text, box } }) => {
+  if (!text) { if (tip?.view === view) showTip(null); return; }
+  const r = appActive && !dragging && !resizing && pageRect(view);
+  if (!r) return;
+  const [a, b, c, d] = box;
+  showTip({ view, text, x: r.x + a * r.w, y: r.y + b * r.h, w: (c - a) * r.w, h: (d - b) * r.h });
+});
 function showOverlay(rects) {
   rects = (Array.isArray(rects) ? rects : rects ? [rects] : []).filter((r) => r.w >= 4 && r.h >= 4);
   const { W } = board();
@@ -2076,12 +2248,12 @@ function syncOverlay() {
   }
   // (The overlay isn't attached to the window: placed again each time it starts drawing after
   // resting, as its size changes then, so a window moved meanwhile has it on it again.)
-  const key = JSON.stringify([W, H, overReach, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
+  const key = JSON.stringify([W, H, overReach, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)]), tip && [tip.text, r(tip.x), r(tip.y), r(tip.w), r(tip.h)]]);
   if (key === overlaid) return;
   overlaid = key;
   const M = overReach, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
   invoke('handles_place', { places: [{ label: 'overlay', x: -M, y: TOP - M, w: W + 2 * M, h: H + 2 * M, shown: true }] });
-  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
+  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), tip: tip && at(tip), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
 }
 let overReach = OVER_PAST, overShrink = 0; // how far the overlay reaches past the board now
 // The focus area and the two sides, as the zone is dragged.
@@ -2116,6 +2288,7 @@ function beginDrag(t, card, sx, sy) {
   const gy = sy - TOP - g0.top, inHead = gy < g0.head;
   const fHead = gy / g0.head, fPage = (gy - g0.head) / Math.max(g0.page, 1);
   let moved = false, target = null, lastX = null;
+  const shaken = card.kind === 'thread' ? shakes() : () => false;
   const column = box.snap; // (its column, left empty while it's dragged)
   // Gone to another tab: the column it left closes up, as for a card closed.
   const leaveColumn = () => { if (column && !columnsOf(t, card.id).some((c) => t.boxes[c.id].snap === column)) box.snap = column; };
@@ -2170,6 +2343,7 @@ function beginDrag(t, card, sx, sy) {
         const a = sd - r.w / 2 + g.u * r.w - box.shift, b = a + box.shift;
         if ((a >= g.P0 && b >= g.P0) || (a <= g.P2 && b <= g.P2)) delete box.shift;
       }
+      if (shaken(x, y)) glide(t, () => aloneNow(t, card.id));
       const { W, H } = board();
       const px = x, py = y - TOP;
       for (let i = 0; i < 6; i++) {
