@@ -1804,7 +1804,7 @@ function closeMenu() {
 // The app's own word, at a press outside it, can come just after the press has opened one: not
 // about that one.)
 listen('menu-close', ({ payload }) => { if (payload?.card ? payload.card === menuOf : performance.now() - menuOpened > 150) closeMenu(); });
-// (Hidden as it starts: macOS had it showing, clear, over the cards.)
+// (Hidden as it starts, should macOS have it showing, clear, over the cards: main.rs sees to it too.)
 listen('menu-ready', () => { if (!menuOf) invoke('handles_place', { places: [{ label: 'menu', shown: false }] }); });
 listen('menu-size', ({ payload }) => { if (Math.abs(payload.h - MENU.h) > 1) { MENU.h = payload.h; placeMenu(); } });
 listen('menu-act', ({ payload }) => {

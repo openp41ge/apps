@@ -2473,7 +2473,18 @@ fn main() {
       if let Some(menu) = app.get_webview_window("menu") {
         transient(&menu);
         #[cfg(target_os = "macos")]
-        if let Ok(ns) = menu.ns_window() { holder::close_menu_outside(app.handle(), ns); }
+        if let Ok(ns) = menu.ns_window() {
+          holder::close_menu_outside(app.handle(), ns);
+          // Let go of by the main window until it's opened (`handles_place` attaches it then): macOS
+          // shows a window's attached ones with it, and this one, clear, then lay over the cards in
+          // the middle of the screen, taking every press there (the user's find, 2026-12-19). It was
+          // hidden once its page was ready, but the bar's page could miss being told.
+          if let Ok(main) = main.ns_window() {
+            let (main, menu) = unsafe { (&*(main as *const objc2_app_kit::NSWindow), &*(ns as *const objc2_app_kit::NSWindow)) };
+            main.removeChildWindow(menu);
+            menu.orderOut(None);
+          }
+        }
       }
       if let Ok(ns_window) = dock.ns_window() { hover::watch_dock(app.handle(), ns_window); }
       // Where a card dragged to the board's top would go, drawn over the pages, which cover this page.
