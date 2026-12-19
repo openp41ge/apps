@@ -86,10 +86,16 @@
   .small.go { border-color: transparent; background: var(--accent); color: #fff; }
   #problem .sureness, .note .sureness { color: var(--text); }
   /* The record: what the manager was given and decided, and its sub agents. */
-  #record { display: none; height: 100%; overflow-y: auto; }
-  body.recording main, body.recording #thread { display: none; }
-  body.recording #record { display: block; }
-  #record header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--page-bg); border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+  /* (A card of its own over the whole of this one, whose edge shows round it, rather than in place of
+   * what's there: the user's choice, 2026-12-19.) */
+  #record { display: none; position: fixed; inset: 8px; z-index: 20; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; border: 1px solid var(--border); border-radius: 10px; background: var(--page-bg); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45), 0 10px 36px rgb(0 0 0 / 0.45); }
+  body.recording #record { display: block; animation: record-up 160ms ease-out; }
+  @keyframes record-up { from { opacity: 0; transform: translateY(10px); } }
+  #record header span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #record-close { flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; }
+  #record-close:hover, #record-close:focus-visible { background: var(--border); color: var(--text); outline: 0; }
+  #record-close svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  #record header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; background: var(--page-bg); border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
   #entries { padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.45; -webkit-user-select: text; user-select: text; }
   .entry { padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); overflow-wrap: anywhere; }
   .entry .top { display: flex; gap: 8px; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
@@ -98,8 +104,14 @@
   .entry p { margin: 6px 0 0; }
   .entry .dim { color: var(--muted); }
   .entry .bad { color: light-dark(#b3261e, #ff8f85); }
-  .entry details { margin-top: 7px; }
-  .entry summary { color: var(--accent); font-size: 12.5px; cursor: default; -webkit-user-select: none; user-select: none; }
+  .entry details { margin-top: 5px; }
+  /* A button, shaded as it's pointed at, its words in line with those over it (the user's choice, 2026-12-19). */
+  .entry summary { display: flex; align-items: center; gap: 6px; width: fit-content; height: 26px; box-sizing: border-box; margin-left: -8px; padding: 0 10px 0 8px; border-radius: 6px; color: var(--accent); font-size: 12.5px; cursor: default; list-style: none; -webkit-user-select: none; user-select: none; }
+  .entry summary::-webkit-details-marker { display: none; }
+  .entry summary::before { content: ''; width: 5px; height: 5px; margin: 0 2px 0 1px; border: solid currentColor; border-width: 1.8px 1.8px 0 0; rotate: 45deg; transition: rotate 120ms; }
+  .entry details[open] > summary::before { rotate: 135deg; }
+  .entry summary:hover, .entry summary:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: 0; }
+  .entry summary:active { background: color-mix(in srgb, var(--accent) 26%, transparent); }
   .entry pre { margin: 6px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--tile); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px ui-monospace, Menlo, monospace; max-height: 420px; overflow-y: auto; }
   .under { align-self: flex-end; margin-top: -11px; font-size: 12px; color: var(--muted); -webkit-user-select: none; user-select: none; }
   .trouble { border-radius: 10px; padding: 10px 12px; border: 1px solid light-dark(#e7b6b1, #6b3631); font-size: 13px; display: flex; align-items: center; gap: 12px; }
@@ -129,24 +141,70 @@
   #foot { padding: 4px var(--pad) var(--pad); }
   #foot textarea { min-height: 44px; }
   /* (What's shared is said over the box, read before writing: the user's choice, 2026-12-18.) */
-  #shared { margin: 0 2px 10px; }
+  #shared { margin: 0 0 10px; }
+  /* Said as a notice, which can be put away; the ⓘ by the box brings it back (the user's choice,
+   * 2026-12-19). */
+  .notice { display: flex; align-items: flex-start; gap: 8px; box-sizing: border-box; padding: 8px 6px 8px 10px; border: 1px solid light-dark(#e3b341, #7a5c1c); border-radius: 6px; background: light-dark(#fff6dc, #2e2614); color: light-dark(#5c4300, #ecd9a8); font-size: 12px; line-height: 1.45; }
+  .notice > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; fill: none; stroke: light-dark(#b07800, #f0b83c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .notice > span { flex: 1; min-width: 0; }
+  .notice .link { color: inherit; text-decoration: underline; }
+  .notice .shut { flex: none; width: 22px; height: 22px; margin: -2px 0; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; display: grid; place-items: center; }
+  .notice .shut:hover, .notice .shut:focus-visible { background: color-mix(in srgb, currentColor 16%, transparent); outline: 0; }
+  .notice .shut svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+  .tell { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); display: grid; place-items: center; }
+  .tell:hover, .tell:focus-visible { background: var(--hover); color: var(--text); outline: 0; }
+  .tell svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
   #foot .note { margin: 0 2px 8px; font-size: 12px; }
+  #foot .notice { margin: 0 0 10px; }
   #foot .who { height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 12.5px; color: var(--muted); }
   #foot .who:hover, #foot .who:focus-visible { background: var(--hover); color: var(--text); outline: 0; }
-  #foot .who { margin-right: auto; }
+  #foot .tell { margin-right: auto; }
   #foot .start { margin-left: 0; }
+  /* The passage a thread's about, as SmartDoc's was (the user's choice, 2026-12-19): until something's
+   * asked, the page's words, faded, the passage's strong, with a pin at each end to drag; then its
+   * words alone, folded to a few lines. */
+  .about { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow: hidden; margin: 0 0 12px; }
+  .about:empty { display: none; }
+  .about header { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; min-height: 26px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .about header b { color: var(--text); font-weight: 600; }
+  .about .where { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .about .where:hover, .about .where:focus-visible { color: var(--accent); outline: 0; }
+  .about .hint { margin-left: auto; padding-right: 6px; white-space: nowrap; }
+  .about .another { flex: none; margin-left: auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; display: grid; place-items: center; }
+  .about .another:hover, .about .another:focus-visible { background: var(--hover); color: var(--text); outline: 0; }
+  .about .another svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .about .words { margin: 9px 12px; font-size: 12.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .about .words.open { display: block; }
+  .among { position: relative; height: 168px; max-height: 38vh; min-height: 84px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 14px; color: color-mix(in srgb, var(--text) 42%, transparent); font-size: 12.5px; line-height: 1.65; }
+  .among.dragging, .among.dragging * { cursor: grabbing; }
+  .among .word { white-space: nowrap; } /* (its pin wraps with it) */
+  .among .chosen { color: var(--text); background: color-mix(in srgb, #2882ff 34%, transparent); border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .pin { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: -0.2em; outline: 0; cursor: grab; touch-action: none; }
+  .pin::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: #2882ff; pointer-events: none; }
+  /* (Taken hold of by its knob, with room round it wider than what's drawn.) */
+  .pin::after { content: ''; position: absolute; left: -11px; width: 10px; height: 10px; border: 6px solid transparent; border-radius: 50%; background: #2882ff; background-clip: padding-box; }
+  .pin.start::after { top: -14px; }
+  .pin.end::after { bottom: -14px; }
+  .pin:focus-visible::after { border-color: color-mix(in srgb, #2882ff 40%, transparent); }
+  /* (First in the conversation, and scrolled with it: the user's choice, 2026-12-19.) */
+  #its-about { margin: var(--pad) var(--pad) 0; max-width: 720px; }
+  /* Begun on a passage, it's about that: no list of the others. */
+  body.asking main { padding: 14px; }
+  body.asking :is(h2, .threads, .empty) { display: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
   <h2>New thread</h2>
+  <div class="about" id="about"></div>
   <div id="lists"></div>
-  <p class="note" id="shared"></p>
+  <div class="notice" id="shared" role="note" hidden></div>
   <form class="compose" id="compose">
     <textarea id="ask" placeholder="Ask your AI anything…" spellcheck="true"></textarea>
     <div class="bar">
       <div class="ai" id="ai"><button type="button" data-ai="claude">Claude</button><button type="button" data-ai="chatgpt">ChatGPT</button></div>
+      <button type="button" class="tell" title="What’s shared, and with whom" aria-label="What’s shared, and with whom"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/></svg></button>
       <button class="start" id="start" title="Start the thread" aria-label="Start the thread" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
     </div>
   </form>
@@ -156,18 +214,19 @@
   <p class="empty" id="none" hidden>Your threads show here, the latest first, to pick up where you left off.</p>
 </main>
 <section id="thread">
-  <div id="talk"><div id="said"></div></div>
+  <div id="talk"><div class="about" id="its-about"></div><div id="said"></div></div>
   <div id="foot">
     <div id="switch"></div>
-    <p class="note" id="sharing"></p>
+    <div class="notice" id="sharing" role="note" hidden></div>
+    <p class="note problem" id="unsent"></p>
     <form class="compose" id="more">
       <textarea id="next" placeholder="Write a message…" spellcheck="true" rows="1"></textarea>
-      <div class="bar"><button type="button" class="who" id="who" title="This tab’s AI: press to change it"></button><button type="button" class="start" id="stop" title="Stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button><button class="start" id="send" title="Send" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button></div>
+      <div class="bar"><button type="button" class="who" id="who" title="This tab’s AI: press to change it"></button><button type="button" class="tell" title="What’s shared, and with whom" aria-label="What’s shared, and with whom"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/></svg></button><button type="button" class="start" id="stop" title="Stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button><button class="start" id="send" title="Send" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button></div>
     </form>
   </div>
 </section>
-<section id="record">
-  <header><button class="small" id="record-back">Back</button><span id="record-title"></span></header>
+<section id="record" role="dialog" aria-modal="true" aria-labelledby="record-title">
+  <header><span id="record-title"></span><button id="record-close" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div id="entries"></div>
 </section>
 <script type="module" src="thread.js"></script>

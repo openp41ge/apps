@@ -1,8 +1,9 @@
 // A thread card: a new thread and those before it, then the thread itself. It isn't a chat with an
 // AI: it shows a history the app keeps and the tab's manager, an AI, curates (src/manager.rs).
+import { quoteCard } from './quote.js';
 import { written } from './written.js';
 const { invoke } = window.__TAURI__.core;
-const { emitTo, listen } = window.__TAURI__.event;
+const { emit, emitTo, listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const params = new URLSearchParams(location.search), CARD = params.get('card');
@@ -10,14 +11,35 @@ const params = new URLSearchParams(location.search), CARD = params.get('card');
 const AIS = { claude: { name: 'Claude', maker: 'Anthropic', tool: 'Claude Code', get: 'claude.com/claude-code', signIn: 'claude auth login' }, chatgpt: { name: 'ChatGPT', maker: 'OpenAI', tool: 'Codex', get: 'developers.openai.com/codex', signIn: 'codex login' } };
 // What's shared, and with whom: the tab's PDFs, named in a list where each can be kept out, and what's
 // written in its threads, which share it.
+// A notice, which the user can put away, for that AI, in every thread on this Mac; the ⓘ by the box
+// brings it back, or puts it away.
+const TRIANGLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 20h18.4zM12 10v4.5M12 17.2v.1"/></svg>';
+const awayKey = (ai) => `thread-notice-away-${ai}`, isAway = (ai) => localStorage.getItem(awayKey(ai)) === '1';
+function putAway(ai, away) {
+  if (away) localStorage.setItem(awayKey(ai), '1'); else localStorage.removeItem(awayKey(ai));
+  showAi();
+  if (thread) showWho();
+}
+for (const b of document.querySelectorAll('.tell')) b.addEventListener('click', () => { const its = thread ? tab?.ai ?? thread.ai : ai; putAway(its, !isAway(its)); });
+addEventListener('storage', (e) => { if (e.key?.startsWith('thread-notice-away-')) { showAi(); if (thread) showWho(); } });
 function sharing(where, ai, list) {
+  const words = el('span'), shut = Object.assign(el('button', 'shut'), { type: 'button', title: 'Put this away (the ⓘ below brings it back)', innerHTML: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' });
+  shut.setAttribute('aria-label', 'Put this away');
+  shut.addEventListener('click', () => putAway(ai, true));
+  where.innerHTML = TRIANGLE;
+  where.append(words, shut);
+  where.hidden = isAway(ai);
+  say(words, ai, list);
+}
+function say(where, ai, list) {
   const all = tab?.pdfs ?? [], read = all.filter((p) => !p.apart).length, { name, maker } = AIS[ai];
-  const sent = ` is sent to ${maker}, and can be used in any of this tab’s threads.`;
+  // (A passage the user picked is sent even from a PDF kept out: said so.)
+  const sent = `${about ? ', and the passage above, are' : ' is'} sent to ${maker}, and can be used in any of this tab’s threads.`;
   if (!all.length) return where.replaceChildren(`${name} can read PDFs in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
   const open = el('button', 'link', all.length === 1 ? (read ? 'the PDF' : 'PDF') : read === all.length ? `the ${all.length} PDFs` : read ? `${read} of the ${all.length} PDFs` : `${all.length} PDFs`);
   open.type = 'button';
   open.addEventListener('click', () => (list.querySelector('.choose') ? list.replaceChildren() : choose(list)));
-  where.replaceChildren(...(read ? [`${name} can read `, open, ` in this tab, but not web pages. What it reads, and what you write,${sent}`] : [`You’re keeping this tab’s `, open, ` out of threads, and ${name} can’t see web pages. What you write${sent}`]));
+  where.replaceChildren(...(read ? [`${name} can read `, open, ` in this tab, but not web pages. What it reads, ${about ? '' : 'and '}what you write${about ? sent : `,${sent}`}`] : [`You’re keeping this tab’s `, open, ` out of threads, and ${name} can’t see web pages. What you write${sent}`]));
   if (list.querySelector('.choose')) choose(list);
 }
 function choose(list) {
@@ -55,7 +77,7 @@ function readings(did) {
 }
 const readLines = (did) => readings(did).map((text) => el('div', 'did', text));
 // The card's tab: its AI, once it has one, and how many threads it has.
-let tab = null;
+let tab = null, about = null, from = null; // (and the passage it's about, if it is; and the PDF card's view it's begun from)
 const lookAtTab = async () => {
   tab = await invoke('thread_tab').catch(() => null);
   if (tab?.ai) ai = tab.ai;
@@ -120,7 +142,7 @@ $('compose').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (start.disabled) return;
   start.disabled = true; // (pressed twice, one thread)
-  try { open(await invoke('thread_send', { id: null, ai, text: ask.value })); ask.value = ''; fitAsk(); } catch (error) { $('problem').textContent = `The thread couldn’t be started: ${error}`; start.disabled = false; }
+  try { open(await invoke('thread_send', { id: null, ai, text: ask.value, about })); ask.value = ''; fitAsk(); } catch (error) { $('problem').textContent = `The thread couldn’t be started: ${error}`; start.disabled = false; }
 });
 
 const when = (at) => {
@@ -159,12 +181,66 @@ async function showList() {
 // --- A thread -----------------------------------------------------------------------------------
 
 let thread = null;
+const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+// The passage it's about: among its page's words (`among`), to change, until something's asked.
+function showAbout(where, among = null) {
+  if (!about) return where.replaceChildren();
+  const pages = about.parts.map((p) => p.page), head = el('header');
+  const go = Object.assign(el('button', 'where', `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button', title: 'Show it in the PDF' });
+  go.addEventListener('click', () => inPdf(go, false));
+  head.append(el('b', '', 'About'), go);
+  if (among) {
+    head.append(el('span', 'hint', 'Drag the pins to change it'));
+    const [part] = about.parts;
+    return where.replaceChildren(head, quoteCard({ ...among, start: part.start, end: part.end }, (start, end) => {
+      Object.assign(part, { start, end, text: among.text.slice(start, end) });
+      emit('passage-moved', { view: from, parts: about.parts });
+    }));
+  }
+  if (thread) {
+    const more = Object.assign(el('button', 'another'), { type: 'button', title: 'Start another thread about this', innerHTML: PLUS });
+    more.setAttribute('aria-label', more.title);
+    more.addEventListener('click', () => inPdf(go, true));
+    head.append(more);
+  }
+  const words = el('p', 'words', about.parts.map((p) => p.text.replace(/\s+/g, ' ').trim()).join('\n'));
+  words.addEventListener('click', () => { if (getSelection().isCollapsed) words.classList.toggle('open'); });
+  where.replaceChildren(head, words);
+}
+// Asked of the PDF's own card, which says it's there; if none does, the PDF isn't open.
+let here = 0;
+function inPdf(go, another) {
+  clearTimeout(here);
+  here = setTimeout(() => { const was = go.textContent; go.textContent = 'Open the PDF in this tab first'; setTimeout(() => { go.textContent = was; }, 2500); }, 500);
+  emit('passage-show', { ...about, card: CARD, another });
+}
+listen('passage-here', ({ payload }) => { if (payload.card === CARD) clearTimeout(here); });
+// What a PDF's card leaves this one, through the window's page: a passage to ask about, whatever's
+// typed already kept, or the thread about one.
+function takeLeft() {
+  const key = `thread-take-${CARD}`, left = JSON.parse(localStorage.getItem(key) ?? 'null');
+  if (!left) return false;
+  localStorage.removeItem(key);
+  if (left.thread) { invoke('thread_get', { id: left.thread }).then(open, (error) => { $('problem').textContent = `${error}`; }); return true; }
+  ({ about, from } = left);
+  document.body.classList.add('asking');
+  showAbout($('about'), left.among);
+  ask.placeholder = 'Ask about this passage…';
+  showAi();
+  ask.focus();
+  return true;
+}
+addEventListener('storage', (e) => { if (e.key === `thread-take-${CARD}` && e.newValue && !thread) takeLeft(); });
 const writing = new Map(); // each reply being written, by its task: { text, el, box }
 const talk = $('talk'), next = $('next');
 function open(t) {
   thread = null;
+  if (from) emit('passage-done', { view: from });
+  about = from = null;
   writing.clear();
+  document.body.classList.remove('asking');
   document.body.classList.add('talking');
+  $('its-about').replaceChildren();
   show(t);
   talk.scrollTop = talk.scrollHeight;
   // Its card is this thread's now, named after it, and comes back with it next time.
@@ -178,8 +254,9 @@ const atEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
 function showWho() {
   const with_ = tab?.ai ?? thread.ai, ask = thread.confirm;
   $('who').textContent = AIS[with_].name;
-  if (!$('sharing').dataset.problem) sharing($('sharing'), with_, $('switch'));
-  $('more').hidden = $('sharing').hidden = !!ask;
+  sharing($('sharing'), with_, $('switch'));
+  $('more').hidden = !!ask;
+  if (ask) $('sharing').hidden = true;
   if (!ask) { if ($('switch').dataset.brought) { $('switch').replaceChildren(); delete $('switch').dataset.brought; } return; }
   if ($('switch').dataset.brought) return;
   $('switch').dataset.brought = 1;
@@ -196,6 +273,7 @@ const working = (words) => { const w = Object.assign(el('div', 'working'), { inn
 function show(t) {
   const stay = atEnd();
   thread = t;
+  if (t.about && !about) { about = t.about; showAbout($('its-about')); }
   const all = [], name = AIS[tab?.ai ?? t.ai].name, still = new Set();
   // What's being done for each message that's not been answered, under it.
   const trouble = (words, problem) => {
@@ -285,7 +363,9 @@ listen('thread-piece', ({ payload }) => {
 listen('thread', ({ payload }) => { if (payload.id === thread?.id) show(payload); else if (!thread) showList(); });
 // Back to the list, the card no thread's.
 function close() {
-  thread = null;
+  thread = about = null;
+  showAbout($('about'));
+  ask.placeholder = 'Ask your AI anything…';
   writing.clear();
   document.body.classList.remove('talking');
   emitTo('main', 'thread-card', { card: CARD, thread: null, title: 'New thread card' });
@@ -339,7 +419,7 @@ function shared(entries) {
   for (const ai of Object.keys(AIS)) {
     const its = entries.filter((e) => e.ai === ai);
     if (!its.length) continue;
-    box.append(el('p', '', `With ${AIS[ai].maker}: what’s written in its threads, and the names of the PDFs threads can read.`));
+    box.append(el('p', '', `With ${AIS[ai].maker}: what’s written in its threads, the passages they’re about, and the names of the PDFs threads can read.`));
     for (const text of readings(its.flatMap((e) => e.did ?? []))) box.append(el('p', 'dim', `${text}.`));
   }
   box.append(el('p', 'dim', 'What can’t be promised: what’s read is in its maker’s hands, and a document written to mislead can make an answer wrong. Check what matters against the page.'));
@@ -348,7 +428,11 @@ function shared(entries) {
 let recorded = null; // (what the record shows: { run } for one reply's, null for the tab's)
 async function openRecord(run = null) {
   recorded = { run };
+  if (!document.body.classList.contains('recording')) $('record').scrollTop = 0;
   document.body.classList.add('recording');
+  // (What's under it can't be reached meanwhile.)
+  for (const under of [document.querySelector('main'), $('thread')]) under.inert = true;
+  if (!$('record').contains(document.activeElement)) $('record-close').focus({ preventScroll: true });
   $('record-title').textContent = run ? 'How this was answered' : 'What the manager did in this tab';
   const { entries, titles } = await invoke('thread_record', { id: thread?.id ?? null, run }).catch(() => ({ entries: [], titles: {} }));
   const stay = $('record').scrollHeight - $('record').scrollTop - $('record').clientHeight < 40;
@@ -358,7 +442,16 @@ async function openRecord(run = null) {
 }
 listen('record-open', ({ payload }) => { if (payload.card === CARD) openRecord(); });
 listen('tab-record', ({ payload }) => { if (recorded && !recorded.run && payload === tab?.tab && !document.querySelector('#entries details[open]')) openRecord(); });
-$('record-back').addEventListener('click', () => { recorded = null; document.body.classList.remove('recording'); if (thread) talk.scrollTop = talk.scrollHeight; });
+function closeRecord() {
+  recorded = null;
+  document.body.classList.remove('recording');
+  for (const under of [document.querySelector('main'), $('thread')]) under.inert = false;
+  (thread ? next : ask).focus({ preventScroll: true });
+}
+$('record-close').addEventListener('click', closeRecord);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && recorded) { e.preventDefault(); closeRecord(); } });
+// (Pressed outside it, on the edge of the card under it.)
+addEventListener('pointerdown', (e) => { if (recorded && e.target !== $('record') && !$('record').contains(e.target)) { e.preventDefault(); closeRecord(); } });
 
 // --- Writing more ---------------------------------------------------------------------------------
 
@@ -373,6 +466,9 @@ function showButton() {
   $('send').disabled = !words;
 }
 const fitNext = box(next, $('more'), showButton);
+// (Measured again at its new width, as the card's resized, or first given its size.)
+let wide = innerWidth;
+addEventListener('resize', () => { if (wide !== innerWidth) { wide = innerWidth; fitAsk(); fitNext(); } });
 $('more').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = next.value;
@@ -380,12 +476,12 @@ $('more').addEventListener('submit', async (e) => {
   next.value = '';
   fitNext();
   // (Kept in the box if it couldn't be sent, over anything typed since.)
-  delete $('sharing').dataset.problem;
+  $('unsent').textContent = '';
   try { show(await invoke('thread_send', { id: thread.id, ai: null, text })); talk.scrollTop = talk.scrollHeight; } catch (error) {
     next.value = [text, next.value].filter(Boolean).join('\n');
     fitNext();
-    $('sharing').dataset.problem = 1; // (there until something else is sent)
-    $('sharing').textContent = `That wasn’t sent: ${error}`;
+    // (There until something else is sent.)
+    $('unsent').textContent = `That wasn’t sent: ${error}`;
   }
 });
 $('stop').addEventListener('click', () => {
@@ -405,5 +501,6 @@ addEventListener('focus', () => {
 showAi();
 lookAtTab();
 const mine = params.get('thread');
-if (mine) invoke('thread_get', { id: mine }).then(open, () => { look(); showList(); });
+if (takeLeft()) look();
+else if (mine) invoke('thread_get', { id: mine }).then(open, () => { look(); showList(); });
 else { look(); showList(); ask.focus(); }

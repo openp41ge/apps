@@ -271,6 +271,7 @@ function removeCard(t, card) {
   invoke('view_close', { label: card.view });
   invoke('view_close', { label: card.head });
   if (card.doc) invoke('docs_drop', { ids: [card.doc] });
+  if (card.draft) window.__TAURI__.event.emit('passage-done', { view: card.draft });
   detachCard(t, card);
 }
 // Takes a card out of its tab, its views kept (closed, or moved to another tab).
@@ -1238,10 +1239,79 @@ async function openAddress({ url, card: view }) {
 listen('thread-card', ({ payload }) => {
   const card = cardOf(payload.card);
   if (card?.kind !== 'thread') return;
-  Object.assign(card, { thread: payload.thread, title: payload.title });
+  Object.assign(card, { thread: payload.thread, title: payload.title, draft: payload.thread ? null : card.draft });
   render();
   saveSession();
 });
+// --- A passage's thread, from a long press on it (pdf.js) -----------------------------------------
+
+const withView = (view) => { const t = tabs.find((o) => o.cards.some((c) => c.view === view)); return t && { t, card: t.cards.find((c) => c.view === view) }; };
+function cardFront(t, card) {
+  if (t !== tab()) showTab(t);
+  if (t.full && t.full !== card.id) t.full = null;
+  focusedCard = card.id;
+  toFront(t, card.id);
+  render();
+}
+listen('card-front', ({ payload }) => { const at = withView(payload.view); if (at && at.t === tab()) cardFront(at.t, at.card); });
+// Where a card goes beside a passage (both in the board): to its right, its left, under it or over
+// it, the first that's clear of it and in the columns' room; if none is, where it covers least of it.
+const ASKING = { w: 400, h: 480, least: 320 };
+function besidePassage(t, on) {
+  const { W, H } = board(), side = fullFrom(t) * W, M = 12, w = Math.min(ASKING.w, W - 2 * side - 2 * GAP), most = Math.min(ASKING.h, H - 2 * GAP);
+  const x0 = side + GAP, x1 = W - side - GAP - w, level = clamp(on.top - HEAD, GAP, H - GAP - most), along = clamp(on.left, x0, x1);
+  const under = clamp(H - GAP - on.bottom - M, ASKING.least, most), over = clamp(on.top - M - GAP, ASKING.least, most);
+  const places = [
+    { x: Math.min(on.right + M, x1), y: level, h: most }, { x: Math.max(on.left - M - w, x0), y: level, h: most },
+    { x: along, y: Math.min(on.bottom + M, H - GAP - under), h: under }, { x: along, y: Math.max(on.top - M - over, GAP), h: over },
+  ].map((p) => ({ ...p, covers: Math.max(0, Math.min(p.x + w, on.right) - Math.max(p.x, on.left)) * Math.max(0, Math.min(p.y + p.h, on.bottom) - Math.max(p.y, on.top)) }));
+  const { x, y, h } = places.reduce((a, b) => (b.covers < a.covers - 1 ? b : a));
+  return { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: w / W, h: h / H, snap: null };
+}
+// Its card: where the thread's shown already, or a new one beside the passage, pinned, so it stays on
+// top as the PDF's pressed (the user's choice, 2026-12-19). One not asked yet is used again, with
+// what's typed in it. Given the keys once the press that opened it is over.
+let asking = null; // { view, card, over }
+const keysToAsking = () => { if (asking?.card && asking.over) { invoke('view_focus', { label: asking.card.view }); asking = null; } };
+listen('passage-let-go', ({ payload }) => { if (asking?.view === payload.view) { asking.over = true; keysToAsking(); } });
+listen('passage-open', async ({ payload }) => {
+  const from = withView(payload.view), t = from?.t;
+  if (!t || t !== tab()) return;
+  const had = payload.thread && tabs.flatMap((o) => o.cards.map((card) => ({ t: o, card }))).find(({ card }) => card.thread === payload.thread);
+  const now = asking = { view: payload.view, card: null, over: asking?.view === payload.view && asking.again && asking.over };
+  if (had) { cardFront(had.t, had.card); now.card = had.card; return keysToAsking(); }
+  // (Filling the window, the PDF goes back to its place first, then says where the passage is.)
+  if (t.full || t.mode !== 'focus') {
+    t.full = null;
+    t.mode = 'focus';
+    now.again = true;
+    render();
+    return setTimeout(() => window.__TAURI__.event.emitTo(payload.view, 'passage-again', { view: payload.view }), 400);
+  }
+  const f = lastFrames.find((o) => o.card.id === from.card.id);
+  if (!f) return;
+  const k = f.w / payload.wide, y = f.y + f.head, { on } = payload;
+  const box = besidePassage(t, { left: f.x + on.left * k, right: f.x + on.right * k, top: Math.max(y, y + on.top * k), bottom: Math.min(f.y + f.h, y + on.bottom * k) });
+  let card = !payload.thread && t.cards.find((c) => c.draft && !c.thread);
+  const spare = !card && !!spares.thread;
+  if (card) {
+    if (card.draft !== payload.view) window.__TAURI__.event.emit('passage-done', { view: card.draft });
+    if (!t.boxes[card.id].snap) glide(t, () => { t.boxes[card.id] = box; });
+  } else {
+    card = spare ? adoptSpare(t, box, 'thread') : await newCard(t, { kind: 'thread', title: 'New thread card' }, box);
+    card.pinned = Date.now();
+  }
+  Object.assign(card, payload.thread ? { thread: payload.thread, title: payload.title ?? card.title } : { draft: payload.view });
+  localStorage.setItem(`thread-take-${card.id}`, JSON.stringify(payload.take));
+  focusedCard = card.id;
+  toFront(t, card.id);
+  render();
+  saveSession();
+  if (spare) setTimeout(() => makeSpare('thread'), 600);
+  now.card = card;
+  keysToAsking();
+});
+
 // A PDF kept out of its tab's threads, or let back in, from a thread card's list of them.
 listen('card-apart', ({ payload }) => {
   const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.view);

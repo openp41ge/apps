@@ -1,9 +1,9 @@
 // A PDF card's page: see pdf.html.
-import { blocksOf, passageAt } from './passages.js';
+import { blocksOf, breaksOf, passageAt } from './passages.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
 
 const { invoke } = window.__TAURI__.core;
-const { emitTo, listen } = window.__TAURI__.event;
+const { emit, emitTo, listen } = window.__TAURI__.event;
 const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
 const params = new URLSearchParams(location.search);
 const DOC = params.get('doc');
@@ -42,12 +42,17 @@ function keepPlace() {
 // drawnAt (the scale its canvas was drawn at), content (a promise of its text), model (its text laid
 // over it: { text, spans }), marks }.
 let pages = [];
+// What the document's known by to its threads, whichever card it's opened in: its bytes' SHA-256.
+let print = null;
+const printOf = async (data) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 async function open() {
   if (params.get('problem')) return say(`“${document.title}” can’t be shown. ${params.get('problem')}`);
   let doc;
   try {
-    doc = await getDocument({ data: new Uint8Array(await invoke('doc_bytes', { id: DOC })), fonts }).promise;
+    const data = new Uint8Array(await invoke('doc_bytes', { id: DOC }));
+    print = await printOf(data);
+    doc = await getDocument({ data, fonts }).promise;
   } catch (error) {
     return say(`This document can’t be opened: ${error?.message ?? error}`);
   }
@@ -68,6 +73,7 @@ async function open() {
   if (at) holder.scrollTop = at.el.offsetTop + place.within * at.el.offsetHeight - PAD;
   holder.focus({ preventScroll: true }); // (for the keys that scroll)
   pages.forEach((p) => seen.observe(p.el));
+  findThreads();
   holder.addEventListener('scroll', keepPlace, { passive: true });
   if (params.get('fresh')) showNotes();
   // Every page's text laid out in time, so Select All takes the whole document (a very long one's as
@@ -280,7 +286,7 @@ const textOf = (content) => content.items.filter((i) => typeof i.str === 'string
 // Lays a page's text over it, to select, and its links over that.
 function layText(p) {
   return (p.laying ??= (async () => {
-    const content = await contentOf(p);
+    const content = p.items = await contentOf(p);
     const viewport = p.page.getViewport({ scale: 1 });
     const layer = el('div', 'textLayer');
     const divs = renderTextLayer({ textContent: content, container: layer, viewport });
@@ -297,6 +303,7 @@ function layText(p) {
     p.el.append(layer);
     p.model = { text: textOf(content), spans };
     mark(p);
+    markThreads(p);
     for (const link of await p.page.getLinks().catch(() => [])) addLink(p, link, viewport);
   })());
 }
@@ -460,7 +467,7 @@ function boxOver(p, r, className) {
 // closes, calls it off. No ring shows where there's nothing to pick.
 const HOLD = 500, SHOW_AFTER = 130, STILL = 4;
 let held = false; // (from when it's picked until the press that did it is over)
-let passage = null; // what's picked: [{ p, start, end }], a part for each page it's on
+// (What's picked: [{ p, start, end }], a part for each page it's on.)
 
 // The highlighted words, if the point's on them.
 function highlightAt(x, y) {
@@ -485,37 +492,37 @@ function highlightAt(x, y) {
 }
 async function guessAt(p, x, y) {
   await layText(p);
-  const content = await contentOf(p), box = p.el.getBoundingClientRect();
-  p.blocks ??= blocksOf(content, p.page.getViewport({ scale: 1 }).transform);
-  const found = passageAt(p.model.text, p.blocks, (x - box.left) / p.scale, (y - box.top) / p.scale);
+  const box = p.el.getBoundingClientRect();
+  const found = passageAt(p.model.text, blocksIn(p), (x - box.left) / p.scale, (y - box.top) / p.scale);
   return found && [{ p, ...found }];
 }
-const wordsOf = (parts) => parts.map(({ p, start, end }) => p.model.text.slice(start, end)).join('\n');
 
 function showPassage(parts) {
   for (const old of document.querySelectorAll('.passage')) old.remove();
-  passage = parts;
   for (const { p, start, end } of parts ?? []) {
     const over = el('div', 'marks passage');
-    // One bar a line, over the spaces between its pieces and whatever their sizes.
-    const lines = [];
-    for (const r of placesOf(p, start, end)) {
-      const l = lines.findLast((o) => Math.min(o.bottom, r.bottom) - Math.max(o.top, r.top) > 0.4 * Math.min(o.bottom - o.top, r.height) && r.left - o.right < 3 * r.height && o.left - r.right < 3 * r.height);
-      if (l) Object.assign(l, { left: Math.min(l.left, r.left), right: Math.max(l.right, r.right), top: Math.min(l.top, r.top), bottom: Math.max(l.bottom, r.bottom) });
-      else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-    }
-    over.append(...lines.map((l) => boxOver(p, { left: l.left - 2, right: l.right + 2, top: l.top - 1, bottom: l.bottom + 1 }, 'bar')));
+    over.append(...barsOf(p, start, end).map((r) => boxOver(p, r, 'bar')));
     p.el.append(over);
   }
 }
+// One bar a line, over the spaces between its pieces and whatever their sizes.
+function barsOf(p, start, end) {
+  const lines = [];
+  for (const r of placesOf(p, start, end)) {
+    const l = lines.findLast((o) => Math.min(o.bottom, r.bottom) - Math.max(o.top, r.top) > 0.4 * Math.min(o.bottom - o.top, r.height) && r.left - o.right < 3 * r.height && o.left - r.right < 3 * r.height);
+    if (l) Object.assign(l, { left: Math.min(l.left, r.left), right: Math.max(l.right, r.right), top: Math.min(l.top, r.top), bottom: Math.max(l.bottom, r.bottom) });
+    else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+  }
+  return lines.map((l) => ({ left: l.left - 2, right: l.right + 2, top: l.top - 1, bottom: l.bottom + 1 }));
+}
 
 holder.addEventListener('pointerdown', async (down) => {
-  if (passage && down.button === 0) showPassage(null);
+  if (down.target.closest?.('.to-thread')) return;
   const p = pages[down.target.closest?.('.page')?.dataset.page - 1];
   if (down.button !== 0 || !down.isPrimary || !p || down.shiftKey || down.metaKey || down.ctrlKey || down.altKey) return;
   const { clientX: x, clientY: y } = down, began = performance.now();
   // (Looked at before the press itself lets go of what was highlighted.)
-  let parts = highlightAt(x, y), ring = null, over = false;
+  let parts = highlightAt(x, y), chosen = !!parts, ring = null, over = false;
   const timers = [];
   const off = () => {
     over = true;
@@ -545,14 +552,111 @@ holder.addEventListener('pointerdown', async (down) => {
     held = true;
     document.body.classList.add('held');
     getSelection().removeAllRanges();
-    showPassage(parts);
+    // (A passage with a thread opens that one: the user's go-ahead, 2026-12-19. Its card has a button for another.)
+    const had = threadAt(parts, chosen);
+    openThread(had ? had.parts : parts, had?.id);
   });
 }, true);
 // What ends the press that picked it, a click, a menu or a drag of the words, does nothing more.
-const letGo = () => setTimeout(() => { held = false; document.body.classList.remove('held'); });
+const letGo = () => { if (held) emitTo('main', 'passage-let-go', { view: VIEW }); return setTimeout(() => { held = false; document.body.classList.remove('held'); }); };
 for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, letGo, true);
 addEventListener('blur', (e) => { if (e.target === window) letGo(); });
 for (const kind of ['click', 'contextmenu', 'dragstart', 'selectstart']) addEventListener(kind, (e) => { if (held) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+// --- The passages' threads -------------------------------------------------------------------------
+
+// The threads about this document: each a line under its passage and a button beside it, which opens
+// it again. Found by place, and by its words if the place no longer holds them.
+let threads = []; // [{ id, title, parts: [{ p, start, end }] }]
+async function findThreads() {
+  const all = print && pages.length ? await invoke('threads_about', { doc: print }).catch(() => []) : [];
+  const found = [];
+  for (const t of all) {
+    const parts = [];
+    for (const { page, start, end, text } of t.parts) {
+      const p = pages[page - 1];
+      if (!p) continue;
+      const words = textOf(await contentOf(p)), at = words.slice(start, end) === text ? start : words.indexOf(text);
+      if (at >= 0) parts.push({ p, start: at, end: at + text.length });
+    }
+    if (parts.length) found.push({ id: t.id, title: t.title, parts });
+  }
+  threads = found;
+  pages.forEach(markThreads);
+}
+const BUBBLE = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>';
+function markThreads(p) {
+  for (const old of p.el.querySelectorAll('.threaded, .to-thread')) old.remove();
+  if (!p.model) return;
+  const taken = [];
+  // (The one used last nearest its passage.)
+  for (const t of threads) for (const part of t.parts.filter((o) => o.p === p)) {
+    const bars = barsOf(p, part.start, part.end);
+    if (!bars.length) continue;
+    const over = el('div', 'marks threaded');
+    over.append(...bars.map((r) => boxOver(p, r, 'bar')));
+    p.el.append(over);
+    if (part !== t.parts[0]) continue;
+    // Beside its first line, clear of the column's words.
+    const block = blocksIn(p).find((b) => part.start >= b.start && part.start < b.end), box = p.el.getBoundingClientRect();
+    const spot = { left: Math.max(bars[0].right, box.left + (block ? Math.max(...block.lines.map((l) => l.x1)) * p.scale : 0)), top: bars[0].top };
+    while (taken.some((o) => Math.abs(o.left - spot.left) < 22 && Math.abs(o.top - spot.top) < 18)) spot.left += 24;
+    spot.left = Math.min(spot.left, box.right - 28);
+    taken.push(spot);
+    const button = boxOver(p, { ...spot, right: spot.left, bottom: spot.top }, 'to-thread'), open = el('button', 'to-thread');
+    Object.assign(open, { innerHTML: BUBBLE, title: `Open the thread: ${t.title}` });
+    open.style.left = button.style.left;
+    open.style.top = button.style.top;
+    open.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
+    p.el.append(open);
+  }
+}
+const blocksIn = (p) => (p.blocks ??= blocksOf(p.items, p.page.getViewport({ scale: 1 }).transform));
+// The thread a press on a passage means: one about just that, or, with nothing highlighted, one
+// whose passage was pressed.
+const threadAt = (parts, chosen) => threads.find((t) => t.parts.length === parts.length && t.parts.every((o, i) => o.p === parts[i].p && o.start === parts[i].start && o.end === parts[i].end))
+  ?? (chosen ? null : threads.find((t) => t.parts.some((o) => o.p === parts[0].p && parts[0].at >= o.start && parts[0].at < o.end)));
+listen('thread-gone', ({ payload }) => { if (threads.some((t) => t.id === payload)) findThreads(); });
+listen('thread', ({ payload }) => { if (print && payload.about?.doc === print && !threads.some((t) => t.id === payload.id)) findThreads(); });
+async function showSpot(p, start, end) {
+  await layText(p);
+  const r = barsOf(p, start, end)[0], view = holder.getBoundingClientRect();
+  if (r && (r.top < view.top + PAD || r.bottom > view.bottom - 80)) holder.scrollBy({ top: r.top - view.top - 0.25 * view.height, behavior: 'smooth' });
+}
+
+// A thread about a passage, in a card of its own beside it, pinned (bar.html; the user's choice,
+// 2026-12-19): the one it has, or a new one, given the page's words too, so there the passage can be
+// changed among them (thread.js), its highlight here following.
+const aboutOf = (parts) => ({ doc: print, title: document.title, parts: parts.map(({ p, start, end }) => ({ page: p.n, start, end, text: p.model.text.slice(start, end) })) });
+let asked = null; // what was last opened: { parts, thread }
+async function openThread(parts, thread = null) {
+  for (const { p } of parts) await layText(p);
+  asked = { parts, thread };
+  if (!thread) showPassage(parts);
+  const bars = barsOf(parts[0].p, parts[0].start, parts[0].end), [one] = parts;
+  if (!bars.length) return;
+  const on = { left: Math.min(...bars.map((r) => r.left)), right: Math.max(...bars.map((r) => r.right)), top: bars[0].top, bottom: Math.max(...bars.map((r) => r.bottom)) };
+  emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on, thread, title: threads.find((t) => t.id === thread)?.title,
+    take: thread ? { thread } : { from: VIEW, about: aboutOf(parts), among: parts.length === 1 ? { text: one.p.model.text, breaks: breaksOf(one.p.model.text, blocksIn(one.p)) } : null } });
+}
+// (The card has moved to make room for the thread's: said again, from where the passage is now.)
+listen('passage-again', ({ payload }) => { if (payload.view === VIEW && asked) openThread(asked.parts, asked.thread); });
+listen('passage-moved', ({ payload }) => {
+  if (payload.view !== VIEW) return;
+  const parts = payload.parts.map(({ page, start, end }) => ({ p: pages[page - 1], start, end }));
+  if (parts.every((o) => o.p?.model)) showPassage(parts);
+});
+// Asked about, or its card closed: the thread's mark takes the highlight's place, or nothing does.
+listen('passage-done', ({ payload }) => { if (payload.view === VIEW) showPassage(null); });
+// From a thread's card: its passage shown, or another thread begun on it.
+listen('passage-show', async ({ payload }) => {
+  const parts = payload.doc === print ? payload.parts.map((o) => ({ ...o, p: pages[o.page - 1] })) : [];
+  if (!parts.length || parts.some((o) => !o.p)) return;
+  emit('passage-here', { card: payload.card });
+  if (payload.another) return openThread(parts).then(() => emitTo('main', 'passage-let-go', { view: VIEW }));
+  emitTo('main', 'card-front', { view: VIEW });
+  showSpot(parts[0].p, parts[0].start, parts[0].end);
+});
 
 // Where Find floats: in shares of the room there is for it, so it stays put as the card's resized;
 // where the user last dragged it, in any PDF, else the top right (under the note, if it shows).
@@ -617,7 +721,6 @@ $('find-on').addEventListener('click', () => step(1));
 $('find-close').addEventListener('click', closeFind);
 
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && passage) { e.preventDefault(); return showPassage(null); }
   if (e.key === 'Escape' && !$('find').hidden) { e.preventDefault(); return closeFind(); }
   if (!e.metaKey || e.ctrlKey || e.altKey) return;
   const does = { f: openFind, g: () => ($('find').hidden ? openFind() : step(e.shiftKey ? -1 : 1)), '=': acts['zoom-in'], '+': acts['zoom-in'], '-': acts['zoom-out'], 0: acts['zoom-reset'] }[e.key.toLowerCase()];

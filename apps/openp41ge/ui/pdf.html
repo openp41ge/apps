@@ -12,7 +12,7 @@
   html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
   :root { --border: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14)); --panel: light-dark(#fff, #2a2a2d); --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.09)); --accent: light-dark(#0a66d8, #5aa2ff); }
   [hidden] { display: none !important; }
-  #pages { height: 100%; overflow: auto; box-sizing: border-box; padding: 16px; display: grid; align-content: start; justify-content: safe center; justify-items: center; gap: 12px; }
+  #pages { position: relative; height: 100%; overflow: auto; box-sizing: border-box; padding: 16px; display: grid; align-content: start; justify-content: safe center; justify-items: center; gap: 12px; }
   /* Two side by side, or a book, whose facing pages touch: two columns, each page against the
      middle; a page alone (a book's first, and a last left-hand page) across both. */
   #pages.two, #pages.book { grid-template-columns: auto auto; }
@@ -27,14 +27,19 @@
   #pages:has(.say) { align-content: center; }
   .link { position: absolute; z-index: 3; border-radius: 2px; cursor: pointer; }
   .link:hover { background: rgb(10 102 216 / 0.12); }
-  .marks { position: absolute; inset: 0; z-index: 2; pointer-events: none; mix-blend-mode: multiply; }
-  .mark { position: absolute; border-radius: 2px; background: #ffe35c; }
-  .mark.current { background: #ff9d2e; }
+  .marks { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  /* (Every mark is laid over, not multiplied in: that only darkens, so on a dark page none showed.) */
+  .mark { position: absolute; border-radius: 2px; background: rgb(255 208 0 / 0.45); }
+  .mark.current { background: rgb(255 122 0 / 0.6); }
   /* What a long press has picked, and the ring drawn round the pointer until it has. */
-  /* (Laid over, not multiplied in: that only darkens, so on a dark page it wouldn't show.) */
-  .passage { mix-blend-mode: normal; animation: picked 160ms ease-out; }
+  .passage { animation: picked 160ms ease-out; }
   .passage .bar { position: absolute; border-radius: 3px; background: rgb(40 130 255 / 0.36); }
   @keyframes picked { from { opacity: 0; } }
+  /* A passage with a thread: a line under it, and a button beside it that opens the thread. */
+  .threaded .bar { position: absolute; box-sizing: border-box; border-bottom: 2px solid rgb(40 130 255 / 0.75); }
+  .to-thread { position: absolute; z-index: 4; width: 20px; height: 20px; margin: -2px 0 0 5px; border-radius: 10px 10px 10px 3px; display: grid; place-items: center; background: #0a6cff; box-shadow: 0 0 0 1.5px #fff, 0 1px 4px rgb(0 0 0 / 0.5); }
+  .to-thread:hover, .to-thread:focus-visible { background: #0054d1; }
+  .to-thread svg { width: 11px; height: 11px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   body.held, body.held * { -webkit-user-select: none !important; user-select: none !important; }
   /* (The user's, 2026-12-19: nothing there ahead of the line being drawn, and plain to see on blue
    * too. So the blue has a white edge that's drawn with it, and that a thin dark one, so one of the
@@ -76,7 +81,6 @@
     --min-font-size: 1; --scale-round-x: 1px; --scale-round-y: 1px;
     --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
     --min-font-size-inv: calc(1 / var(--min-font-size));
-    mix-blend-mode: multiply;
   }
   .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; }
   .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
@@ -86,7 +90,7 @@
   }
   .textLayer .markedContent { display: contents; }
   .textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
-  .textLayer ::selection { background: color-mix(in srgb, AccentColor 45%, white); color: transparent; }
+  .textLayer ::selection { background: color-mix(in srgb, AccentColor 40%, transparent); color: transparent; }
   .textLayer br::selection { background: transparent; }
   .textLayer.selecting .endOfContent { top: 0 !important; }
   .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }

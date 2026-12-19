@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { blocksOf, passageAt, sentencesOf } from '../ui/passages.js';
+import { blocksOf, breaksOf, passageAt, sentencesOf } from '../ui/passages.js';
 import { getDocument } from '../ui/reader/read/viewer.js';
 
 async function page(file, n = 1) {
@@ -92,4 +92,11 @@ test('every block lies within the page’s text, in order', async () => {
     assert.ok(blocks.length && all.every(Boolean), f);
     for (const b of blocks) assert.ok(b.start < b.end && b.end <= text.length, f);
   }
+});
+test('lines run on in a paragraph, and break where one ends', async () => {
+  const { text, blocks } = await page('word/letter');
+  const breaks = breaksOf(text, blocks), plain = [...text].map((c, i) => (c === '\n' && !breaks.includes(i) ? ' ' : c)).join('');
+  assert.ok(breaks.every((i) => text[i] === '\n'));
+  assert.match(plain, /\n *Dear Ms Taylor, *\n/);
+  assert.match(plain, /I have spent twelve years/);
 });

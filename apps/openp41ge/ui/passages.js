@@ -131,7 +131,8 @@ export function sentencesOf(text, { start, end }) {
 }
 
 // The passage at a point of the page (at scale 1), as { start, end }: the sentence there, or the whole
-// of a block that's only one. Null where there's nothing near enough to mean.
+// of a block that's only one, and `at`, the character pressed. Null where there's nothing near enough
+// to mean.
 export function passageAt(text, blocks, x, y) {
   let best = null;
   for (const block of blocks) for (const line of block.lines) {
@@ -147,5 +148,12 @@ export function passageAt(text, blocks, x, y) {
   if (!all.length) return null;
   // (On the space between two: the one before it.)
   const [start, end] = all.findLast(([from]) => from <= at) ?? all[0];
-  return { start, end };
+  return { start, end, at };
+}
+
+// Where a line break in the page's text ends a block, rather than just a line.
+export function breaksOf(text, blocks) {
+  const out = new Set();
+  for (const { start, end } of blocks) for (const at of [text.lastIndexOf('\n', start - 1), text.indexOf('\n', end)]) if (at >= 0 && start > 0) out.add(at);
+  return [...out].sort((a, b) => a - b);
 }
