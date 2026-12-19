@@ -1,0 +1,19 @@
+/* Our buttons with words, in every page that has them: quiet, and made of layers, so none is a flat
+ * block of colour (the user's choice, 2026-12-19, in place of bright blue ones): a face shaded from
+ * top to bottom, a fine edge, light caught along its top, and a little shadow under it. The one that
+ * goes ahead has the same layers, its face a deep blue; one that deletes, a deep red. */
+.small, .button, .sheet div button, #accept, .update {
+  --face-top: light-dark(#ffffff, #3a3a40); --face: light-dark(#f2f2f5, #2d2d32); --edge: light-dark(rgb(0 0 0 / 0.17), rgb(255 255 255 / 0.13)); --words: light-dark(#1d1d1f, #ececf0); --glint: light-dark(#fff, rgb(255 255 255 / 0.09)); --lift: 0%;
+  box-sizing: border-box; border: 1px solid var(--edge); color: var(--words); background-clip: padding-box;
+  background-color: var(--face);
+  background-image: linear-gradient(light-dark(rgb(0 0 0 / var(--lift)), rgb(255 255 255 / var(--lift))) 0 100%), linear-gradient(var(--face-top), var(--face));
+  box-shadow: inset 0 1px 0 var(--glint), 0 1px 2px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.4));
+}
+.small.go, .sheet div .go, #accept, .update {
+  --face-top: light-dark(#4f7cc4, #39527f); --face: light-dark(#3a64a8, #2a3e64); --edge: light-dark(#2f5590, #5673a8); --words: light-dark(#fff, #dde8ff); --glint: light-dark(rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.13));
+}
+.small.red, .sheet div .danger {
+  --face-top: light-dark(#c25a52, #743d3b); --face: light-dark(#a8423b, #562c2c); --edge: light-dark(#8f352f, #96524f); --words: light-dark(#fff, #ffe3e0); --glint: light-dark(rgb(255 255 255 / 0.25), rgb(255 255 255 / 0.12));
+}
+:is(.small, .button, .sheet div button, #accept, .update):hover { --lift: 7%; }
+:is(.small, .button, .sheet div button, #accept, .update):active { --lift: 0%; background-image: linear-gradient(var(--face), var(--face)); box-shadow: inset 0 1px 3px light-dark(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0.45)); }

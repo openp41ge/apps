@@ -6,7 +6,8 @@ import { createMenuPicker, sortPicker } from './menu-picker.js';
 import { watchDrag } from './row-drag.js';
 
 const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+const { listen, emitTo } = window.__TAURI__.event;
+const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 // (The Electron app's own icons.)
 const line = (size, paths, width = 2) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -18,6 +19,7 @@ const ICONS = {
   document: line(15, `${PAGE}<path d="M9 13h6M9 17h4"/>`),
   newFolder: line(16, `${FOLDER}<path d="M12 11v5M9.5 13.5h5"/>`),
   newDocument: line(16, `${PAGE}<path d="M12 11.5v6M9 14.5h6"/>`),
+  newVariation: line(16, '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3a2 2 0 0 1 1.7 1M14.5 11.5v6M11.5 14.5h6"/>'),
   chevron: line(12, '<path d="M6 9l6 6 6-6"/>', 2.4),
   arrow: solid('M16.18,13H4V11H16.18l-5.6-5.6L12,4l8,8l-8,8l-1.42-1.4l5.6-5.6Z'),
   open: solid('M5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3h7V5H5V19H19V12h2v7q0,0.82-0.59,1.41T19,21H5Zm4.7-5.3L8.3,14.3L17.6,5H14V3h7v7H19V6.4L9.7,15.7Z'),
@@ -72,6 +74,24 @@ const readPlaces = () => { try { places = JSON.parse(localStorage.getItem('pdf-p
 const openedAt = (doc) => Math.max(doc.added, ...doc.variations.flatMap((v) => v.drafts.map((d) => places[d.id]?.at ?? 0)));
 // A folder comes where its most recent document, at any depth, would; an empty one last.
 const within = (id) => library.documents.filter((d) => pathTo(d.folder).some((f) => f.id === id));
+
+// --- What waits for the user ---
+// A draft preview, to accept or discard, or suggestions to decide on, of a variation's newest: said
+// on its row, and on those it's in, down to the folders (the Electron app's, and the user's choice).
+let undecided = new Set(); // the newest drafts with suggestions still to decide
+const newest = (v) => v.preview ?? v.drafts.at(-1);
+const waitsOn = (variations) => (variations.some((v) => v.preview) ? 'Draft preview' : variations.some((v) => undecided.has(newest(v).id)) ? 'Decide' : null);
+const waitsIn = (id) => waitsOn(within(id).flatMap((d) => d.variations));
+let looking = 0;
+function lookUndecided() {
+  clearTimeout(looking);
+  looking = setTimeout(async () => {
+    const found = new Set(await invoke('suggestions_open', { drafts: [...new Set(library.documents.flatMap((d) => d.variations.map((v) => newest(v).id)))] }).catch(() => []));
+    const same = found.size === undecided.size && [...found].every((id) => undecided.has(id));
+    undecided = found;
+    if (!same && !naming) draw();
+  }, 60);
+}
 
 // Where it was, for coming back to it from a document: kept in the page's address.
 function remember() {
@@ -197,7 +217,7 @@ function nameRow(list, glyph, value, label, save) {
   });
   input.addEventListener('blur', () => { if (document.hasFocus()) finish(true); });
   const title = el('div', 'title');
-  title.append(icon(glyph), input);
+  title.append(...(glyph ? [icon(glyph)] : []), input);
   item.append(title, el('i'));
   list.append(item);
   requestAnimationFrame(() => { input.focus(); input.select(); });
@@ -227,28 +247,46 @@ function fillFolder(list, sorted, place, open) {
     if (folder) {
       if (naming?.folder === folder.id) { nameRow(list, 'folder', folder.name, 'Folder name', (name) => change({ do: 'folder-rename', id: folder.id, name })); continue; }
       const count = library.folders.filter((f) => f.parent === folder.id).length + library.documents.filter((d) => d.folder === folder.id).length;
-      row(list, { glyph: 'folder', title: folder.name, meta: count ? `${count} item${count === 1 ? '' : 's'}` : 'Empty', pressed: folder.id === open, act: () => choose({ folder: folder.id }), drag: `folder:${folder.id}`, drop: folder.id,
+      row(list, { glyph: 'folder', title: folder.name, pill: waitsIn(folder.id), meta: count ? `${count} item${count === 1 ? '' : 's'}` : 'Empty', pressed: folder.id === open, act: () => choose({ folder: folder.id }), drag: `folder:${folder.id}`, drop: folder.id,
         menu: [['Rename', () => startNaming({ folder: folder.id })], null, ['Delete Folder', () => deleteFolder(folder), true]] });
     } else {
       if (naming?.doc === doc.id) { nameRow(list, 'document', doc.name, 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
-      row(list, { glyph: 'document', title: doc.name, meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => choose({ folder: place, doc: doc.id }), drag: `document:${doc.id}`,
+      row(list, { glyph: 'document', title: doc.name, pill: waitsOn(doc.variations), meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => choose({ folder: place, doc: doc.id }), drag: `document:${doc.id}`,
         menu: [['Rename', () => startNaming({ doc: doc.id })], null, ['Delete…', () => deleteDocument(doc), true]] });
     }
   }
 }
 function fillVariations(list, sorted, doc) {
   for (const v of sorted(doc.variations)) {
+    if (naming?.variation === v.id) { nameRow(list, null, v.name, 'Variation name', (name) => change({ do: 'variation-rename', id: doc.id, variation: v.id, name })); continue; }
     const count = v.drafts.length - 1; // (the first is what it was drafted from)
-    row(list, { title: v.name, meta: count ? `${count} draft${count === 1 ? '' : 's'}` : 'No drafts yet', summary: v.purpose, pressed: v.id === chosen.variation, act: () => choose({ ...chosen, variation: v.id }) });
+    row(list, { title: v.name, meta: count ? `${count} draft${count === 1 ? '' : 's'}` : 'No drafts yet', summary: v.purpose === v.name ? '' : v.purpose?.slice(0, 300), pill: waitsOn([v]), pressed: v.id === chosen.variation, act: () => choose({ ...chosen, variation: v.id }),
+      menu: [['New Variation from Latest Draft…', () => newVariation(doc, v)], ...(v.id === 'original' ? [] : [['Rename', () => startNaming({ variation: v.id })], null, ['Delete Variation…', () => deleteVariation(doc, v), true]])] });
   }
 }
 function fillDrafts(list, sorted, doc, variation) {
   // (What's waiting for the user first, however the rest are sorted.)
   const { preview } = variation;
-  if (preview) row(list, { title: `Draft ${variation.drafts.length}`, pill: 'Preview', meta: when(preview.at), summary: preview.summary || 'Your AI’s next draft, for you to accept or discard', leads: false, act: () => openDraft(doc, variation, preview) });
+  if (preview) row(list, { title: 'Draft preview', pill: 'Decide', meta: when(preview.at), summary: preview.summary || 'Your AI’s next draft, for you to accept or discard', leads: false, act: () => openDraft(doc, variation, preview) });
   sorted(variation.drafts.map((d, n) => ({ d, n }))).forEach(({ d, n }) => {
-    row(list, { title: n ? `Draft ${n}` : 'Original', meta: when(d.at), summary: d.summary, leads: false, act: () => openDraft(doc, variation, d) });
+    row(list, { title: n ? `Draft ${n}` : 'Original', meta: when(d.at), summary: d.summary, pill: d === newest(variation) ? waitsOn([variation]) : null, leads: false, act: () => openDraft(doc, variation, d), menu: [['New Variation…', () => newVariation(doc, variation, n)]] });
   });
+}
+// A variation of a document, for a purpose: a line of drafts of its own, from one of another's (its
+// newest, or the `n`th). The user says what it's for, and goes straight to a thread writing its first
+// draft beside it (the user's choice, 2026-12-19).
+function newVariation(doc, from, n = from.drafts.length - 1) {
+  const draft = from.drafts[n], which = `${n ? `Draft ${n}` : 'the original'}${from.id === 'original' ? '' : ` in “${from.name}”`}`;
+  ask('New variation', `Your AI writes it from ${which} of “${doc.name}”, in a thread beside it, for you to accept or discard. Everything else stays as it is.`, ['Start', async (purpose) => {
+    const had = new Set(doc.variations.map((v) => v.id));
+    try { library = await invoke('library_change', { what: { do: 'variation-new', id: doc.id, variation: from.id, draft: draft.id, purpose } }); } catch (error) { ask('It couldn’t be made', `${error}`); return; }
+    const made = docOf(doc.id)?.variations.find((v) => !had.has(v.id));
+    if (!made) return;
+    choose({ ...chosen, doc: doc.id, variation: made.id }); // (where Back comes to)
+    const words = `Write the next draft of “${doc.name}” in its new variation, “${made.name}”, tailored for this:\n\n${made.purpose}`;
+    await emitTo('main', 'variation-begun', { view: VIEW, doc: draft.id, variation: made.id, words });
+    openDraft(docOf(doc.id), made, draft);
+  }, 'go'], { label: 'What’s it for?', hint: 'For example: the product lead role at Acme. Paste the job spec here.' });
 }
 const startNaming = (what) => { naming = what; draw(); };
 
@@ -268,7 +306,9 @@ function draw() {
   });
   const doc = docOf(chosen.doc);
   if (doc) {
-    shown.push({ ...column(`variations:${doc.id}`, 'Variations', 'variations', (list, sorted) => fillVariations(list, sorted, doc)), stack: narrow, tint: !narrow });
+    shown.push({ ...column(`variations:${doc.id}`, 'Variations', 'variations', (list, sorted) => fillVariations(list, sorted, doc), {
+      tools: [tool('newVariation', 'New variation', () => { const now = docOf(doc.id); if (now) newVariation(now, now.variations.find((v) => v.id === chosen.variation) ?? now.variations[0]); })],
+    }), stack: narrow, tint: !narrow });
     const variation = doc.variations.find((v) => v.id === chosen.variation);
     if (variation) shown.push({ ...column(`drafts:${doc.id}/${variation.id}`, 'Drafts', 'drafts', (list, sorted) => fillDrafts(list, sorted, doc, variation)), stack: narrow });
   }
@@ -332,13 +372,22 @@ addEventListener('keydown', (e) => {
 const deleteFolder = (folder) => change({ do: 'folder-delete', id: folder.id }); // (what's in it moves up)
 const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
 
+function deleteVariation(doc, v) {
+  const others = new Set(doc.variations.filter((o) => o !== v).flatMap((o) => o.drafts.map((d) => d.id))), own = v.drafts.filter((d) => !others.has(d.id)).length;
+  const goes = own ? `${own === 1 ? 'The draft' : `The ${own} drafts`} only it has${v.preview ? ', and its draft preview,' : ''} ${own === 1 && !v.preview ? 'goes' : 'go'} too.` : v.preview ? 'Its draft preview goes too.' : 'It has no drafts of its own.';
+  ask(`Delete “${v.name}”?`, `${goes} The drafts it shares with others stay, and any card showing it closes. This can’t be undone.`, ['Delete', () => change({ do: 'variation-delete', id: doc.id, variation: v.id })]);
+}
+
 // --- Starting --------------------------------------------------------------------------------------
 
 listen('library-changed', ({ payload }) => {
   library = payload.library;
   settle();
   if (!naming) draw();
+  lookUndecided();
 });
+listen('thread', ({ payload }) => { if (payload.suggestion && library) lookUndecided(); });
+listen('thread-gone', () => { if (library && undecided.size) lookUndecided(); });
 try {
   library = await invoke('library');
   const at = new URLSearchParams(location.search);
@@ -347,6 +396,7 @@ try {
   if (at.get('draft')) for (const d of library.documents) for (const v of d.variations) if (v.preview?.id === at.get('draft') || v.drafts.some((x) => x.id === at.get('draft'))) chosen = { folder: d.folder ?? null, doc: d.id, variation: v.id };
   settle();
   draw();
+  lookUndecided();
 } catch (error) {
   home.append(el('p', 'empty', `Your documents can’t be shown: ${error}`));
 }

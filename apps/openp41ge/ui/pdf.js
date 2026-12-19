@@ -603,7 +603,8 @@ for (const kind of ['click', 'contextmenu', 'dragstart', 'selectstart']) addEven
 
 // --- The passages' threads -------------------------------------------------------------------------
 
-// The threads about this document: each a line under its passage and a button beside it, which opens
+// The threads about this document: each a line under its passage (filled in
+// while a card shows the thread: the user's choice, 2026-12-19) and a button beside it, which opens
 // it again. Found by place, and by its words if the place no longer holds them.
 let threads = []; // [{ id, title, parts: [{ p, start, end }], suggestion }] (`suggestion`: its, if it's one of the AI's: suggest.rs)
 let shownThreads = new Set(); // (those with a card in this tab)
@@ -634,6 +635,8 @@ function markThreads(p) {
     const bars = barsOf(p, part.start, part.end);
     if (!bars.length) continue;
     const state = t.suggestion?.state, over = el('div', `marks threaded ${state ?? ''}`);
+    over.dataset.thread = t.id;
+    over.classList.toggle('shown', shownThreads.has(t.id));
     over.append(...bars.map((r) => boxOver(p, r, 'bar')));
     p.el.append(over);
     if (part !== t.parts[0]) continue;
@@ -670,7 +673,7 @@ let finding = 0;
 const soonFind = () => { clearTimeout(finding); finding = setTimeout(findThreads, 60); };
 listen('threads-shown', ({ payload }) => {
   shownThreads = new Set(payload.threads);
-  for (const b of document.querySelectorAll('.to-thread[data-thread]')) b.classList.toggle('shown', shownThreads.has(b.dataset.thread));
+  for (const b of document.querySelectorAll('[data-thread]')) b.classList.toggle('shown', shownThreads.has(b.dataset.thread));
 });
 emitTo('main', 'threads-shown-ask', {});
 async function showSpot(p, start, end, behavior = 'smooth') {

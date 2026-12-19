@@ -5,7 +5,7 @@
 //! batch is decided, those accepted are asked for, as one new draft, in the thread they came from.
 use crate::{manager, reading::Place, threads::{self, change, now, read}};
 use serde_json::{json, Value};
-use std::{fs, sync::Mutex};
+use std::{collections::HashMap, fs, sync::Mutex};
 use tauri::{AppHandle, Webview};
 
 fn all(app: &AppHandle) -> Vec<Value> {
@@ -48,6 +48,24 @@ pub fn suggestions(app: AppHandle, ids: Vec<String>) -> Vec<Value> {
   let mut all: Vec<Value> = ids.iter().filter_map(|id| read(&app, id).ok()).collect();
   all.sort_by_key(|t| (t["about"]["parts"][0]["page"].as_u64(), t["about"]["parts"][0]["start"].as_u64()));
   all.iter().map(|t| json!({ "id": t["id"], "title": t["title"], "about": t["about"], "suggestion": t["suggestion"] })).collect()
+}
+
+/// Of some drafts, by id, those with suggestions the user has still to decide on, for SmartDoc's
+/// home to say so. (A draft's file never changes, so what it's known by is worked out once.)
+#[tauri::command(async)]
+pub fn suggestions_open(app: AppHandle, drafts: Vec<String>) -> Vec<String> {
+  static PRINTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+  let open: Vec<Value> = all(&app).into_iter().filter(|t| t["suggestion"]["state"] == "open").collect();
+  if open.is_empty() { return Vec::new(); }
+  let mut known = PRINTS.lock().unwrap_or_else(|e| e.into_inner());
+  let known = known.get_or_insert_default();
+  drafts.into_iter().filter(|id| {
+    if !known.contains_key(id) {
+      let Some(pdf) = crate::doc_file(&app, id, "pdf").ok().and_then(|f| fs::read(f).ok()) else { return false };
+      known.insert(id.clone(), manager::print_of(&pdf));
+    }
+    open.iter().any(|t| t["about"]["doc"] == known[id])
+  }).collect()
 }
 
 /// The same, of all those made with one, for going on to the next.

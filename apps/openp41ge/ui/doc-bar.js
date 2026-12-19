@@ -101,7 +101,7 @@ export function createDocBar({ draft, variation: chosen, act, least, most, goTo,
   }
   $('accept').addEventListener('click', () => {
     const { doc, variation, n } = shown;
-    ask(`Accept as Draft ${n}?`, `It becomes draft ${n} of “${doc.name}”${variation.id === 'original' ? '' : `, in ${variation.name}`}. ${n > 1 ? 'The drafts before it are' : 'The original is'} kept.`, ['Accept', () => decide('draft-accept'), 'go']);
+    ask(`Accept as Draft ${n}?`, `It becomes draft ${n} of “${doc.name}”${variation.id === 'original' ? '' : `, in “${variation.name}”`}. ${n > 1 ? 'The drafts before it are' : 'The original is'} kept.`, ['Accept', () => decide('draft-accept'), 'go']);
   });
   $('discard').addEventListener('click', () => ask('Discard this draft preview?', `It’s deleted, and “${shown.doc.name}” stays as it is. This can’t be undone.`, ['Discard', () => decide('draft-discard')]));
 

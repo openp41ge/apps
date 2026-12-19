@@ -4,6 +4,10 @@
 //! document stays until the user deletes it there, whether a card shows it or not. A draft's id is
 //! its PDF's in docs/, and a document's is its original's.
 //!
+//! A variation other than the original is the document for a purpose (a CV for one job): `purpose`, in
+//! the user's words, and a line of drafts of its own, beginning with those up to the one it was made
+//! from, which are the same drafts, so the same files, as the variation's it came from.
+//!
 //! A variation may have a draft preview: the next draft, written by the AI and waiting for the user,
 //! who alone makes it a draft (`draft-accept`) or throws it away (`draft-discard`). It's kept as
 //! `preview`: { id, at, from (the draft it was written from, the variation's newest), summary,
@@ -32,6 +36,19 @@ fn document(id: &str, name: &str, kind: &str, at: u64) -> Value {
 /// Every draft's id, and any preview's, so every file, a document has.
 fn files_of(document: &Value) -> Vec<String> {
   list(document, "variations").iter().flat_map(|v| list(v, "drafts").iter().chain(Some(&v["preview"]))).filter_map(|d| d["id"].as_str().map(String::from)).collect()
+}
+/// What deleting a variation leaves nothing for: its files no other variation has.
+fn only_in(document: &Value, id: &Value) -> Vec<String> {
+  let part = |its: bool| files_of(&json!({ "variations": list(document, "variations").iter().filter(|v| (v["id"] == *id) == its).collect::<Vec<_>>() }));
+  let others = part(false);
+  part(true).into_iter().filter(|f| !others.contains(f)).collect()
+}
+/// A variation's name, from what it's for: the beginning of its first line.
+fn short(purpose: &str) -> String {
+  let line = purpose.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+  if line.chars().count() <= 40 { return line.into(); }
+  let cut: String = line.chars().take(40).collect();
+  format!("{}…", cut.rsplit_once(' ').map_or(&*cut, |(words, _)| words).trim_end_matches([',', '.', ':', ';', ' ']))
 }
 /// When a document was given, in ms: its id says (`keep_doc`).
 fn given_at(id: &str) -> u64 { id.trim_start_matches('d').split('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000 }
@@ -125,8 +142,9 @@ fn place_of<'a>(library: &'a Value, draft: &str, read_in: Option<&str>) -> Optio
 
 /// What a change to the document in a card would be made to: the variation's newest, be that its
 /// preview or its last draft, with its HTML if the AI wrote it. `old`: the card shows neither, but a
-/// draft others were written from since. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
-pub struct Latest { pub name: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub html: Option<String> }
+/// draft others were written from since. `called`: its name, and its variation's, for telling it from
+/// another; `purpose`: what its variation's for. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
+pub struct Latest { pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub html: Option<String> }
 pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Result<Latest, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let library = read(app)?;
@@ -135,7 +153,9 @@ pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Res
   let last = drafts.last().and_then(|d| d["id"].as_str()).unwrap_or("");
   let (preview, id) = match variation["preview"]["id"].as_str() { Some(id) => (true, id), None => (false, last) };
   let html = fs::read_to_string(doc_file(app, id, "html")?).ok();
-  Ok(Latest { name: document["name"].as_str().unwrap_or("Document").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), html })
+  let name = document["name"].as_str().unwrap_or("Document");
+  let called = if variation["id"] == "original" { name.to_string() } else { format!("{name} ({})", variation["name"].as_str().unwrap_or("a variation")) };
+  Ok(Latest { name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), html })
 }
 /// Keeps the next draft, as the AI wrote it, for the user to look at: the variation's preview, in
 /// place of one already waiting. `was`: the latest it was written from, which must still be that.
@@ -144,6 +164,8 @@ pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: 
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let mut library = read(app)?;
   let (document, its) = place_of(&library, draft, read_in).ok_or("that document is no longer kept")?;
+  // (Its variation deleted meanwhile, it's never written to another.)
+  if read_in.is_some_and(|v| its["id"] != v) { return Err("that variation is no longer kept".into()); }
   let (doc, name, its) = (document["id"].clone(), document["name"].as_str().unwrap_or("Document").to_string(), its["id"].clone());
   let variation = variation(at(&mut library, "documents", &doc)?, &its)?;
   let last = list(variation, "drafts").last().ok_or("that document has no drafts")?["id"].clone();
@@ -219,6 +241,26 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     }
     "rename" => at(library, "documents", id)?["name"] = clean(&change["name"])?.into(),
     "move" => { let to = place(library)?; at(library, "documents", id)?["folder"] = to; }
+    // A variation, for a purpose, from one of another's drafts (`variation`, `draft`).
+    "variation-new" => {
+      let purpose: String = change["purpose"].as_str().unwrap_or("").trim().chars().take(50_000).collect();
+      if purpose.is_empty() { return Err("A variation needs to be for something.".into()); }
+      let document = at(library, "documents", id)?;
+      let from = variation(document, &change["variation"])?;
+      let drafts = list(from, "drafts");
+      let last = drafts.iter().position(|d| d["id"] == change["draft"]).ok_or("That draft is no longer there.")?;
+      let made = json!({ "id": new_id, "name": clean(&short(&purpose).into())?, "purpose": purpose, "from": { "variation": from["id"], "draft": change["draft"] }, "created": now_ms(), "drafts": drafts[..=last] });
+      list_mut(document, "variations").push(made);
+    }
+    "variation-rename" | "variation-delete" if change["variation"] == "original" => return Err("The original stays as it is.".into()),
+    "variation-rename" => variation(at(library, "documents", id)?, &change["variation"])?["name"] = clean(&change["name"])?.into(),
+    "variation-delete" => {
+      let document = at(library, "documents", id)?;
+      variation(document, &change["variation"])?;
+      let gone = only_in(document, &change["variation"]);
+      list_mut(document, "variations").retain(|v| v["id"] != change["variation"]);
+      return Ok(gone);
+    }
     // The user's decision on a preview, about the very one they saw (`preview`).
     "draft-accept" | "draft-discard" => {
       let variation = variation(at(library, "documents", id)?, &change["variation"])?;
@@ -252,7 +294,7 @@ pub fn library_change(app: tauri::AppHandle, what: Value) -> Result<Value, Strin
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let mut library = read(&app)?;
   let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
-  let mut id = format!("f{now}");
+  let mut id = format!("{}{now}", if what["do"] == "variation-new" { "v" } else { "f" });
   if what["do"] == "new" {
     change(&mut library.clone(), &what, "d0-0")?; // (that it can be, before its file's written)
     id = write_doc(&app, &clean(&what["name"])?, "pdf", json!([]), &blank())?.0;
@@ -267,7 +309,9 @@ pub fn library_change(app: tauri::AppHandle, what: Value) -> Result<Value, Strin
   if discarded { for id in &gone { carry_threads(&app, id, from.as_str().unwrap_or("")); let _ = remove(&app, id); } }
   // Cards showing a preview that's discarded go back to the draft it was written from.
   let moved = match gone.first().filter(|_| discarded) { Some(p) => json!({ p: from }), None => json!({}) };
-  let _ = app.emit("library-changed", json!({ "library": library, "gone": if discarded { vec![] } else { gone }, "moved": moved }));
+  // (Cards showing a variation that's gone close, whichever of its drafts they show.)
+  let left = if what["do"] == "variation-delete" { what["variation"].clone() } else { Value::Null };
+  let _ = app.emit("library-changed", json!({ "library": library, "gone": if discarded { vec![] } else { gone }, "left": left, "moved": moved }));
   Ok(library)
 }
 
@@ -305,6 +349,26 @@ mod tests {
     l["documents"][0]["variations"].as_array_mut().unwrap().push(json!({ "id": "v1", "name": "For a job", "drafts": [{ "id": "d2" }, { "id": "d3" }] }));
     assert_eq!(change(&mut l, &json!({ "do": "delete", "id": "d1797560596677945-0" }), "").unwrap(), ["d1797560596677945-0", "d2", "d3"]);
     assert!(list(&l, "documents").is_empty());
+  }
+  #[test]
+  fn a_variation_shares_the_drafts_it_began_from() {
+    let mut l = filled();
+    let id = json!("d1797560596677945-0");
+    list_mut(&mut l["documents"][0]["variations"][0], "drafts").extend([json!({ "id": "d2" }), json!({ "id": "d3" })]);
+    let new = |l: &mut Value, purpose: &str, draft: &str| change(l, &json!({ "do": "variation-new", "id": id, "variation": "original", "draft": draft, "purpose": purpose }), "v1");
+    assert!(new(&mut l, "  ", "d2").is_err() && new(&mut l, "A job", "d9").is_err());
+    new(&mut l, "The product lead role at Acme, which wants somebody\nwho leads", "d2").unwrap();
+    let v = l["documents"][0]["variations"][1].clone();
+    assert_eq!(v["name"], "The product lead role at Acme, which…");
+    assert_eq!(list(&v, "drafts").iter().map(|d| d["id"].as_str().unwrap()).collect::<Vec<_>>(), ["d1797560596677945-0", "d2"]);
+    assert_eq!(place_of(&l, "d2", Some("v1")).unwrap().1["id"], "v1");
+    // What's written in it is its own, and goes with it; what it shares stays.
+    list_mut(&mut l["documents"][0]["variations"][1], "drafts").push(json!({ "id": "d4" }));
+    l["documents"][0]["variations"][1]["preview"] = json!({ "id": "d5", "from": "d4" });
+    let end = |l: &mut Value, v: &str| change(l, &json!({ "do": "variation-delete", "id": id, "variation": v }), "");
+    assert!(end(&mut l, "original").is_err());
+    assert_eq!(end(&mut l, "v1").unwrap(), ["d4", "d5"]);
+    assert_eq!(files_of(&l["documents"][0]), ["d1797560596677945-0", "d2", "d3"]);
   }
   #[test]
   fn only_the_user_makes_a_preview_a_draft() {

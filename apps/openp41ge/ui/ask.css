@@ -4,9 +4,9 @@
 .sheet b { display: block; margin-bottom: 6px; font-size: 14px; overflow-wrap: anywhere; }
 .sheet p { margin: 0; color: light-dark(#6e6e73, #a1a1a8); overflow-wrap: anywhere; }
 .sheet div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.sheet button { padding: 6px 14px; border-radius: 8px; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)); font-weight: 500; }
-.sheet button:hover { background: color-mix(in srgb, var(--sheet-text) 16%, transparent); }
-.sheet .danger { color: light-dark(#c22f2f, #ff7b72); }
-.sheet .go { background: light-dark(#2f6fde, #3d78e0); color: #fff; }
-.sheet .go:hover { background: light-dark(#255cbd, #4a86ee); }
+.sheet label { display: block; margin: 14px 0 6px; font-weight: 600; }
+.sheet textarea { box-sizing: border-box; display: block; width: 100%; min-height: 84px; max-height: 40vh; resize: none; padding: 8px 10px; border: 1px solid light-dark(#dcdce2, #43434a); border-radius: 8px; background: light-dark(#fff, #1b1b1e); color: inherit; font: inherit; user-select: text; -webkit-user-select: text; }
+.sheet textarea:focus { outline: 2px solid light-dark(#2f6fde, #6ea3f7); outline-offset: -1px; }
+.sheet button:disabled { opacity: 0.45; pointer-events: none; }
+.sheet button { padding: 6px 14px; border-radius: 8px; font-weight: 500; }
 .sheet button:focus-visible { outline: 2px solid light-dark(#2f6fde, #6ea3f7); outline-offset: 1px; }

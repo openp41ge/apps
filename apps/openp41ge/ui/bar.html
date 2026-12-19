@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>openp41ge</title>
+<link rel="stylesheet" href="buttons.css">
 <style>
   /* After the openp41ge browser's bars: flat, hard lines between things, the active tab a shade
    * apart, the focused one marked by a bar across its top. */
@@ -54,8 +55,7 @@
   .new-tab { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
   .new-tab:hover { background: var(--button-hover); color: var(--text); }
   /* A new version installed: Restart to Update, at the tab bar's right end. */
-  .update { flex: none; height: 26px; padding: 0 12px; border-radius: 13px; display: grid; place-items: center; background: var(--accent); color: #fff; font-weight: 500; white-space: nowrap; }
-  .update:hover { filter: brightness(1.08); }
+  .update { flex: none; height: 26px; padding: 0 12px; border-radius: 13px; display: grid; place-items: center; font-weight: 500; white-space: nowrap; }
   /* A card dragged over a tab (it goes into it) or a new tab's place (+, or the bar's empty part). */
   .tab.drop, .new-tab.drop { background: color-mix(in srgb, var(--accent) 18%, var(--button-hover)); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }
   /* The focus zone's whole bars, in the middle of its edges: this page's, under every card, so a
@@ -1231,8 +1231,13 @@ function tellWebCards(t) {
 // Where the thread and PDF cards are, the thread each shows, and the PDFs the user keeps out of
 // threads, for the tabs' managers (manager.rs).
 let threadCardsTold = '[]';
+// (A variation's named after its document, to tell it from the others.)
+function calledIn(c) {
+  const v = c.variation && c.variation !== 'original' && library?.documents.flatMap((d) => d.variations).find((o) => o.id === c.variation);
+  return v ? `${c.title} (${v.name})` : c.title ?? '';
+}
 function tellThreadCards() {
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (c.kind === 'pdf' && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: c.title ?? '', thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (c.kind === 'pdf' && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
@@ -2966,7 +2971,7 @@ async function watchFoot() {
 // user's choice, 2026-12-14); else it floats in front, where it was asked for (`at`, a right-click) or
 // in the middle, moving no other card.
 const FLOATS = { web: { w: 720, h: 540 }, app: { w: 720, h: 540 }, thread: { w: 420, h: 480 } };
-async function openNew(type, at = null) {
+async function openNew(type, at = null, take = null) {
   if (tab()?.page) openNewTab();
   const t = tab();
   if (!t || !EMPTY[type]) return;
@@ -2983,12 +2988,28 @@ async function openNew(type, at = null) {
   const box = { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: w / W, h: h / H, snap: null };
   t.full = null;
   const card = spares[type] ? adoptSpare(t, box, type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, box);
+  if (take) {
+    card.pinned = Date.now();
+    localStorage.setItem(`thread-take-${card.id}`, JSON.stringify(take));
+  }
   focusedCard = card.id;
   toFront(t, card.id);
   render();
   saveSession();
   invoke('view_focus', { label: card.view });
   setTimeout(() => makeSpare(type), 600);
+}
+// A variation just made in SmartDoc (smartdoc.js), its card going to it: once it's there, so its
+// thread's AI can read it, a thread over its right, pinned as one about a passage is, asking for its
+// first draft. (Not sent by itself with the document kept out of the tab's threads.)
+let begun = null; // { view, doc, variation, words }
+listen('variation-begun', ({ payload }) => { begun = payload; });
+function beginVariation(card) {
+  if (begun?.view !== card.view || begun.doc !== card.doc || begun.variation !== card.variation) return;
+  const { words } = begun, f = lastFrames.find((o) => o.card.id === card.id), { h } = FLOATS.thread;
+  begun = null;
+  if (!tab()?.cards.includes(card)) return;
+  openNew('thread', f ? [f.x + f.w - FLOATS.thread.w - 2 * GAP, TOP + f.y + f.h - h - 60] : null, { say: words, send: !card.apart });
 }
 // ⌘N (the File menu's New Card…) brings the new cards up, or puts them away; the menus' others open one.
 listen('new-card', ({ payload }) => {
@@ -3406,6 +3427,7 @@ function ownPage(card, payload) {
   }
   render();
   saveSession();
+  beginVariation(card);
 }
 // Where an app card is, along its head's left as breadcrumbs, each but the last a way back to it
 // (the user's choice, 2026-12-19, in place of back and forward arrows, and on every document's card,
@@ -3440,10 +3462,10 @@ listen('library-changed', ({ payload }) => {
   for (const c of [...tabs, ...saved].flatMap((t) => t.cards ?? [])) if (moved[c.doc]) c.doc = moved[c.doc];
   for (const t of [...tabs]) for (const card of [...t.cards]) {
     if (card.kind !== 'pdf' || !card.doc) continue;
-    if (payload.gone.includes(card.doc)) removeCard(t, card);
+    if (payload.gone.includes(card.doc) || (payload.left && card.variation === payload.left)) removeCard(t, card);
     else if (names.has(card.doc)) card.title = names.get(card.doc);
   }
-  if (payload.gone.length) saved = saved.map((r) => ({ ...r, cards: r.cards.filter((c) => !payload.gone.includes(c.doc)) })).filter((r) => r.cards.length);
+  if (payload.gone.length || payload.left) saved = saved.map((r) => ({ ...r, cards: r.cards.filter((c) => !payload.gone.includes(c.doc) && !(payload.left && c.variation === payload.left)) })).filter((r) => r.cards.length);
   render();
   sendOverview();
   saveSession();

@@ -243,8 +243,8 @@ async function showList() {
 // --- A thread -----------------------------------------------------------------------------------
 
 let thread = null;
-// One of the AI's suggestions: the wording it'd have, what's new in it marked, under the passage as it
-// is; and the user's decision, which can be changed until the last of those made with it is settled.
+// One of the AI's suggestions: the wording it'd have, what's new in it marked, after why and any
+// talk about it; and the user's decision, which can be changed until the last of those made with it is settled.
 let deciding = false;
 async function showSuggestion() {
   const box = $('suggestion'), s = thread?.suggestion;
@@ -326,6 +326,7 @@ function takeLeft() {
   const key = `thread-take-${CARD}`, left = JSON.parse(localStorage.getItem(key) ?? 'null');
   if (!left) return false;
   localStorage.removeItem(key);
+  if (left.say) { sayFirst(left); return true; }
   if (left.thread) { invoke('thread_get', { id: left.thread }).then(open, (error) => { $('problem').textContent = `${error}`; }); return true; }
   ({ about, from } = left);
   document.body.classList.add('asking');
@@ -334,6 +335,16 @@ function takeLeft() {
   showAi();
   ask.focus({ preventScroll: true });
   return true;
+}
+// Words put in its box, and sent if the tab has its AI: with none yet, which company gets them is the
+// user's to choose first, here. (Its card may not be in its tab yet.)
+async function sayFirst({ say: words, send }) {
+  ask.value = words;
+  fitAsk();
+  ask.focus({ preventScroll: true });
+  for (let i = 0; i < 20 && !tab; i++) { if (i) await new Promise((done) => { setTimeout(done, 150); }); await lookAtTab(); }
+  await look();
+  if (send && tab?.ai && !thread && ask.value === words) $('compose').requestSubmit();
 }
 addEventListener('storage', (e) => { if (e.key === `thread-take-${CARD}` && e.newValue && !thread) takeLeft(); });
 const writing = new Map(); // each reply being written, by its task: { text, el, box }
@@ -347,7 +358,8 @@ function open(t) {
   document.body.classList.add('talking');
   $('its-about').replaceChildren();
   show(t);
-  talk.scrollTop = talk.scrollHeight;
+  // (A suggestion not talked about yet begins at why it's made.)
+  talk.scrollTop = t.suggestion && t.messages.length < 2 ? 0 : talk.scrollHeight;
   // Its card is this thread's now, named after it, and comes back with it next time.
   emitTo('main', 'thread-card', { card: CARD, thread: t.id, title: t.title, suggestion: t.suggestion ? t.about.doc : null });
   // (What was typed in a suggestion's card, which another's takes the place of.)
