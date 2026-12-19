@@ -152,8 +152,8 @@ let windowRadius = 16;
 const ICONS = {
   card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
   web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
-  // (A page labelled PDF: the user's choice, 2026-12-18.)
-  pdf: '<svg viewBox="0 0 24 24"><path d="M5 7.5V5a2 2 0 0 1 2-2h7l5 4.5M14 3v4.5h5M5 22h14" stroke-width="1.6"/><path d="M2.6 18.6v-7.2h2.3a2.1 2.1 0 0 1 0 4.2H2.6M10 11.4v7.2h1.2a2.9 3.6 0 0 0 0-7.2zM17.6 18.6v-7.2h4.2M17.6 15h3.4" stroke-width="1.9"/></svg>',
+  // (SmartDoc's page, leaning as its icon's does, in one colour as the others are.)
+  smartdoc: '<svg viewBox="0 0 24 24" style="width:17px;height:17px"><path d="M5.5 7.6a1.6 1.6 0 0 1 1.3-1.6l10-1.9a1.4 1.4 0 0 1 1.7 1.4v10.9a1.6 1.6 0 0 1-1.3 1.6l-10 1.9a1.4 1.4 0 0 1-1.7-1.4z"/><path d="m9 9.8 6-1.1M9 13l4.4-.8M9 16.2l6-1.1" stroke-width="1.8"/></svg>',
   app: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
   thread: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -235,7 +235,7 @@ async function openLink(url) {
 listen('open-link', ({ payload }) => openLink(payload.url));
 
 // A card: { id, view (its native view's label), kind: start | web | pdf | app | thread, title, url,
-// doc (a PDF's, kept by the app while the card shows it, or waits for next time), thread (the one a
+// doc (a PDF's, one of SmartDoc's documents: library.rs), app (the one an app card shows), thread (the one a
 // thread card shows, kept whether a card shows it or not) }.
 // The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
 // home.html: a search and favourites, becoming `web` once it goes to a site), an app card
@@ -270,7 +270,6 @@ function removeCard(t, card) {
   invoke('snapshots_drop', { keys: [card.key] });
   invoke('view_close', { label: card.view });
   invoke('view_close', { label: card.head });
-  if (card.doc) invoke('docs_drop', { ids: [card.doc] });
   if (card.draft) window.__TAURI__.event.emit('passage-done', { view: card.draft });
   detachCard(t, card);
 }
@@ -875,7 +874,8 @@ function drawPage(page) {
 // Home's overview of the tabs (the user's choice, 2026-12-14: Home shows every tab in one place,
 // a click switching to it): each tab as its cards are laid out on its board, in fractions of it,
 // sent to Home's page when it changes (at most every 150 ms, as render runs every frame of a drag).
-const GLYPH = { start: 'web', web: 'web', pdf: 'pdf', app: 'app', thread: 'thread' };
+const GLYPH = { start: 'web', web: 'web', pdf: 'smartdoc', app: 'app', thread: 'thread' };
+const glyphOf = (c) => ICONS[c.app ?? GLYPH[c.kind] ?? 'card'];
 let overviewSent = '', overviewTimer = null, lastTab = null;
 function tabOverview(t) {
   const { W, H } = board();
@@ -892,7 +892,7 @@ function tabOverview(t) {
     last: t.id === lastTab,
     index: tabs.filter((o) => !o.page).indexOf(t),
     cards: frames.filter((f) => f.card).map((f) => ({ id: f.card.id, key: keyOf(f.card), kind: f.card.kind, title: f.card.title, url: f.card.url, icon: f.card.icon ?? null,
-      glyph: ICONS[GLYPH[f.card.kind] ?? 'card'], snap: snapped.get(f.card.key) ?? null, x: r(f.x / W), y: r(f.y / H), w: r(f.w / W), h: r(f.h / H),
+      glyph: glyphOf(f.card), snap: snapped.get(f.card.key) ?? null, x: r(f.x / W), y: r(f.y / H), w: r(f.w / W), h: r(f.h / H),
       // (Its corners rounded as the real card's, in shares of the board's width.)
       round: (() => { try { return cornersOf(t, f).map((c) => r(c / W)); } catch { return [0, 0, 0, 0]; } })() })),
   };
@@ -917,8 +917,7 @@ listen('view-loading', ({ payload }) => {
 // --- The tabs, kept on this Mac (the user's choice, 2026-12-14): as Chrome keeps them, but after
 // a restart they aren't reopened, nor offered all at once: they wait on Home, as Recently,
 // for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
-// closing, quitting, or anything else ending the app keeps them all, PDF cards with
-// their documents.
+// closing, quitting, or anything else ending the app keeps them all.
 let saved = []; // the tabs from last time, not reopened yet
 const keepable = (card) => !(card.kind === 'pdf' && !card.doc) && !(card.kind === 'web' && !card.url?.startsWith('http'));
 function recordOf(t) {
@@ -927,7 +926,7 @@ function recordOf(t) {
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, app: c.app || undefined, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
   return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
 }
@@ -943,22 +942,20 @@ function saveSession() {
   }, 500);
 }
 let sessionLoaded = false;
-const docsOf = (list) => list.flatMap((r) => r.cards.map((c) => c.doc).filter(Boolean));
 async function loadSession() {
   try {
     const kept = JSON.parse((await invoke('session_load')) ?? 'null');
     saved = Array.isArray(kept?.tabs) ? kept.tabs.filter((r) => r?.key && Array.isArray(r.cards) && r.cards.length) : [];
   } catch { saved = []; }
+  try { keepLibrary(await invoke('library')); } catch (error) { say(`documents not read: ${error}`); }
   for (const r of saved) for (const c of r.cards) snapped.set(c.key, 0);
   // Snapshots of nothing kept (cards closed while it wasn't told, say) go.
   invoke('snapshots_drop', { keep: saved.flatMap((r) => r.cards.map((c) => c.key)) });
-  // (Nor documents, but for any opened already.)
-  invoke('docs_drop', { keep: [...docsOf(saved), ...docsOf(tabs)] });
   sessionLoaded = true;
   sendOverview();
 }
 const savedOverview = (r) => ({ key: r.key, cards: r.cards.map((c) => ({ key: c.key, kind: c.kind, title: c.title, url: c.url, icon: null,
-  glyph: ICONS[GLYPH[c.kind] ?? 'card'], snap: snapped.get(c.key) ?? null, ...c.at, round: c.at?.round?.length === 4 ? c.at.round : roundOfSlot(c.box?.snap) })) });
+  glyph: glyphOf(c), snap: snapped.get(c.key) ?? null, ...c.at, round: c.at?.round?.length === 4 ? c.at.round : roundOfSlot(c.box?.snap) })) });
 // (Kept before their corners were, or only the bottom ones: worked out from the column each was in, as cornersOf does.)
 function roundOfSlot(snap) {
   if (!snap) return [1, 1, 1, 1];
@@ -977,7 +974,7 @@ async function reopenSaved(key) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
+    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : c.app === 'smartdoc' ? { kind: 'app', url: 'smartdoc.html', title: 'SmartDoc' } : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
     const card = await newCard(t, { ...what, key: c.key }, { ...c.box });
     if (c.pinned) card.pinned = c.pinned;
     if (c.apart) card.apart = true;
@@ -994,7 +991,6 @@ listen('home-forget', ({ payload }) => {
   if (!r) return;
   saved = saved.filter((o) => o !== r);
   invoke('snapshots_drop', { keys: r.cards.map((c) => c.key) });
-  invoke('docs_drop', { ids: docsOf([r]) });
   sendOverview();
 });
 function sendOverview() {
@@ -1114,10 +1110,9 @@ listen('update-ready', ({ payload }) => { updateReady = payload.version; render(
 
 function closeTab(t) {
   if (t.home) return;
-  // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots and documents gone
-  // with it.
+  // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots gone with it. (Its
+  // documents are SmartDoc's: kept until deleted there, the user's choice, 2026-12-19.)
   invoke('snapshots_drop', { keys: t.cards.map((c) => c.key) });
-  invoke('docs_drop', { ids: docsOf([t]) });
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
@@ -1348,7 +1343,7 @@ const pdfCard = (doc, name, { fresh = false, problem = null } = {}) => ({ kind: 
 // once held there, as for a card dragged), or a new one over its +, or Home's house.
 // Which card a file opens as: only PDF cards take files so far. (The user's plan: card types saying
 // which extensions they take, and the user choosing among those that take the same one.)
-const cardForFile = (_name) => 'pdf';
+const cardForFile = (_name) => 'smartdoc';
 let fileDrag = null; // { x, y, names, place, springTo, spring }
 let fileHide = 0;
 const fileDrops = new Map(); // those let go, being read: { place, tab }, by the drop's number
@@ -1683,7 +1678,7 @@ function template(t, f) {
   Object.assign(node.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
   const icon = el('div', 'template-icon');
   if (f.card.icon) icon.append(Object.assign(new Image(), { src: f.card.icon }));
-  else icon.innerHTML = ICONS[f.card.kind === 'start' ? 'card' : f.card.kind];
+  else icon.innerHTML = f.card.kind === 'start' ? ICONS.card : glyphOf(f.card);
   const title = el('div', 'template-title');
   title.textContent = f.card.title;
   node.append(icon, title);
@@ -1833,7 +1828,7 @@ function tellHead(t, f) {
   const lit = null; // (the lit edge is the overlay's now, over the head too)
   const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
     // (Its top corners, in its own points: it's drawn at the head's scale.)
-    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, loading: !!card.loading };
+    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), loading: !!card.loading };
   const key = JSON.stringify(state);
   if (told[card.id] === key) return;
   told[card.id] = key;
@@ -1948,6 +1943,7 @@ listen('head', ({ payload }) => {
     case 'full': t.full = t.full === card.id ? null : card.id; return render();
     case 'close': return removeCard(t, card);
     case 'menu': return toggleMenu(t, card, f, payload);
+    case 'crumb': return invoke('view_go', { label: card.view, url: new URL(payload.to, location.href).href }).catch((error) => say(`go failed ${error}`));
     case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
     case 'dblclick': return t.full ? ((t.full = null), render()) : fillOrRestore(t, card.id);
     case 'go': return goTo(card, payload.url);
@@ -2923,7 +2919,63 @@ listen('view-loading', ({ payload }) => {
     render();
   }
 });
+// An app card goes from the apps to SmartDoc's documents, then to one of them, in the same card and
+// back (the user's choice, 2026-12-19): what it is follows the page it's on.
+const OWN_PAGES = { '/app.html': () => ({ kind: 'app', title: EMPTY.app.title }), '/smartdoc.html': () => ({ kind: 'app', title: 'SmartDoc', app: 'smartdoc' }),
+  '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc') }) };
+function ownPage(card, payload) {
+  const at = new URL(payload.url), page = !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
+  if (!page || (card.kind !== 'app' && card.kind !== 'pdf')) return;
+  const was = { kind: card.kind, app: card.app, doc: card.doc, title: card.title };
+  Object.assign(card, { app: undefined, icon: undefined, doc: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
+  if (was.kind === card.kind && was.doc && was.doc === card.doc) card.title = was.title; // (renamed since)
+  if (was.kind === card.kind && was.app === card.app && was.doc === card.doc) return render();
+  // (A PDF's page zooms itself, and says how its pages are laid out.)
+  if (was.kind !== card.kind) {
+    if (was.kind === 'app' && (card.zoom ?? 1) !== 1) invoke('view_zoom', { label: card.view, zoom: 1 });
+    Object.assign(card, { zoom: 1, pages: undefined, layout: undefined });
+  }
+  render();
+  saveSession();
+}
+// Where an app card is, along its head's left as breadcrumbs, each but the last a way back to it
+// (the user's choice, 2026-12-19, in place of back and forward arrows, and on every document's card,
+// dropped here or opened from SmartDoc): SmartDoc, the folders a document's in, the document, and
+// its variation if it isn't the original.
+let library = null;
+const keepLibrary = (now) => { library = now; };
+function crumbsOf(card) {
+  if (card.app === 'smartdoc') return [{ name: 'Apps', icon: 'app', to: 'app.html' }, { name: 'SmartDoc' }];
+  if (card.kind !== 'pdf') return null;
+  const to = (at) => `smartdoc.html?${new URLSearchParams(at)}`;
+  const trail = [{ name: 'SmartDoc', icon: 'smartdoc', to: 'smartdoc.html' }];
+  const doc = library?.documents.find((d) => d.variations.some((v) => v.drafts.some((x) => x.id === card.doc)));
+  if (!doc) return [...trail, { name: card.title }];
+  const folders = [];
+  for (let f = library.folders.find((x) => x.id === doc.folder); f && !folders.includes(f); f = library.folders.find((x) => x.id === f.parent)) folders.unshift(f);
+  for (const f of folders) trail.push({ name: f.name, to: to({ folder: f.id }) });
+  const variation = doc.variations.find((v) => v.drafts.some((x) => x.id === card.doc));
+  if (variation.id === 'original') return [...trail, { name: doc.name }];
+  return [...trail, { name: doc.name, to: to({ doc: doc.id }) }, { name: variation.name }];
+}
+// SmartDoc's documents changed: cards showing one renamed say so, and those showing one deleted go,
+// from Home's tabs from last time too.
+listen('library-changed', ({ payload }) => {
+  keepLibrary(payload.library);
+  const names = new Map(payload.library.documents.flatMap((d) => d.variations.flatMap((v) => v.drafts.map((x) => [x.id, d.name]))));
+  for (const t of [...tabs]) for (const card of [...t.cards]) {
+    if (card.kind !== 'pdf' || !card.doc) continue;
+    if (payload.gone.includes(card.doc)) removeCard(t, card);
+    else if (names.has(card.doc)) card.title = names.get(card.doc);
+  }
+  if (payload.gone.length) saved = saved.map((r) => ({ ...r, cards: r.cards.filter((c) => !payload.gone.includes(c.doc)) })).filter((r) => r.cards.length);
+  render();
+  sendOverview();
+  saveSession();
+});
 listen('view-url', ({ payload }) => {
+  const own = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.label);
+  if (own) ownPage(own, payload);
   for (const t of tabs) for (const card of t.cards) if (card.view === payload.label && payload.url.startsWith('http')) {
     if (card.kind === 'start') card.kind = 'web'; // (forward again, from its start page)
     if (card.url && new URL(card.url).origin !== new URL(payload.url).origin) card.icon = undefined;

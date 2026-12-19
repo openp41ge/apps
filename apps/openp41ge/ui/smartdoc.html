@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SmartDoc</title>
+<style>
+  /* SmartDoc's home screen, in an app card (smartdoc.js): its documents and folders, then the chosen
+   * one's variations, then that one's drafts, each a column added on the right (columns.js), as in
+   * the Electron app (the user's choice, 2026-12-19). */
+  :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
+    --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #6ea3f7); --danger: light-dark(#c22f2f, #ff7b72);
+    --button-hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)); --subtle-bg: light-dark(#f2f2f5, #2f2f34); --hover-tint: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
+    --column-width: 300px; --column-gap: 10px; --column-stack-bg: var(--page-bg); --column-end-space: 20px; --stack-fade-top: 46px; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page-bg); color: var(--text); font: 13px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; cursor: default; }
+  [hidden] { display: none !important; }
+  button { all: unset; box-sizing: border-box; }
+  .column-browser { padding: 4px 14px 0; }
+  .column { display: flex; flex-direction: column; min-height: 0; border-radius: 10px 10px 0 0; }
+  /* A column's name and its sort along the top, then its buttons (New folder, New document) in a row of
+   * their own under it, at its left, as in the Electron app (the user's, 2026-12-19). A column with no
+   * buttons keeps the row's room, so every list starts level. */
+  .head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; }
+  h2 { flex: 1; display: flex; align-items: center; min-width: 0; min-height: 26px; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  h2 .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tools { display: flex; align-items: center; gap: 2px; box-sizing: border-box; min-height: 34px; margin-top: -4px; padding: 0 10px 8px 12px; }
+  .tool { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted); }
+  .tool:hover { background: var(--hover-tint); color: var(--text); }
+  /* (Where columns are narrow, the sort is its icon alone.) */
+  .tight .sort-picker .menu-picker-text { display: none; }
+  .tight .sort-picker .menu-picker-button { padding: 0 6px; }
+  /* What the first column shows, to choose another app's: its chevron hangs off to the left of the
+   * name, so the name lines up with the other columns' titles. */
+  .home-type { margin-left: -22px; }
+  .home-type .menu-picker-menu { min-width: 220px; }
+  .home-type .menu-picker-button { position: relative; padding: 0 8px 0 22px; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+  .home-type .menu-picker-button svg { position: absolute; top: 50%; left: 6px; translate: 0 -50%; }
+  .column-covered .home-type .menu-picker-button svg { visibility: hidden; }
+  .column-covered .home-type .menu-picker-button, .column-covered .home-type .menu-picker-button:hover { background: transparent; }
+  svg { flex: none; }
+  .list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0 8px; list-style: none; }
+  .item { position: relative; border-radius: 8px; }
+  .item + .item { margin-top: 2px; }
+  .item:hover, .item:has(.row[aria-pressed="true"]) { background: var(--hover-tint); }
+  .row { position: relative; display: grid; gap: 2px; width: 100%; padding: 8px 32px 8px 10px; border-radius: 8px; }
+  .title { display: flex; align-items: flex-start; gap: 7px; min-width: 0; font-weight: 600; }
+  .title svg { color: var(--muted); }
+  .title span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.3; } /* (two lines: long names often differ only at their ends) */
+  .row[aria-pressed="true"] .title { color: var(--accent); }
+  .meta { font-size: 11.5px; color: var(--muted); }
+  .summary { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 1.35; opacity: 0.8; }
+  /* An arrow at a row's right slides in while it's pointed at, and stays on the one chosen. */
+  .arrow { position: absolute; top: 8px; right: 10px; color: var(--muted); opacity: 0; transform: translateX(-6px); transition: opacity 0.15s, transform 0.15s; }
+  .item:hover .arrow, .row[aria-pressed="true"] .arrow, .row:focus-visible .arrow { opacity: 1; transform: none; }
+  .row[aria-pressed="true"] .arrow { color: var(--accent); }
+  .row:focus-visible, .tool:focus-visible, .sheet button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .empty { padding: 6px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  /* A name being typed: a skeleton of the entry it makes, a bar where its line under it goes. */
+  .naming { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--hover-tint); }
+  .naming i { display: block; width: 40%; height: 8px; margin: 3px 0; border-radius: 4px; background: var(--hover-tint); }
+  .naming input { all: unset; flex: 1; min-width: 0; line-height: 1.3; font-weight: 600; cursor: text; -webkit-user-select: text; user-select: text; }
+  .menu { position: fixed; z-index: 30; min-width: 150px; padding: 5px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); box-shadow: 0 10px 28px rgb(0 0 0 / 0.28); }
+  .menu button { display: block; width: 100%; padding: 6px 10px; border-radius: 6px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--hover-tint); }
+  .menu .danger, .sheet .danger { color: var(--danger); }
+  .menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
+  /* The question before a document's deleted, and why something couldn't be done. */
+  .sheet { box-sizing: border-box; width: min(340px, 100vw - 32px); padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); color: var(--text); box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); line-height: 1.45; }
+  .sheet::backdrop { background: rgb(0 0 0 / 0.35); }
+  .sheet b { display: block; margin-bottom: 6px; font-size: 14px; overflow-wrap: anywhere; }
+  .sheet p { margin: 0; color: var(--muted); }
+  .sheet div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .sheet button { padding: 6px 14px; border-radius: 8px; background: var(--hover-tint); font-weight: 500; }
+  .sheet button:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+  @media (prefers-reduced-motion: reduce) { .arrow { transition: none; } }
+</style>
+</head>
+<body>
+<div id="home"></div>
+<script type="module" src="smartdoc.js"></script>
+</body>
+</html>

@@ -5,8 +5,8 @@
 <title>New app card</title>
 <style>
   /* A new app card's page (the user's choice, 2026-12-14: the apps to choose from, then what was
-   * open in them lately). The family's apps don't run in openp41ge yet: choosing one says so, and
-   * the recents wait for them. Styled as a new web card's page (home.html). */
+   * open in them lately). SmartDoc's opens its home screen here (smartdoc.html, the user's
+   * choice, 2026-12-19); the others aren't in openp41ge yet, and choosing one says so. Styled as a new web card's page (home.html). */
   :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
     --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
     --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
@@ -27,6 +27,10 @@
   /* Recents: rows, newest first; stand-ins while there are none. */
   .recent { display: flex; flex-direction: column; gap: 6px; }
   .row { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--tile); }
+  button.row { width: 100%; border: 0; font: inherit; font-weight: 500; color: inherit; text-align: left; }
+  button.row:hover { background: var(--hover); }
+  .row img { width: 22px; height: 22px; }
+  .row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .row.skeleton { opacity: 0.45; }
   .row.skeleton i { width: 22px; height: 22px; border-radius: 6px; background: var(--hover); }
   .row.skeleton b { height: 8px; border-radius: 4px; background: var(--hover); }
@@ -57,21 +61,41 @@ for (const app of APPS) {
   const words = el('div');
   words.append(el('div', 'name', app.name), el('div', 'line', app.line));
   tile.append(img, words);
-  // (Apps don't open in a card yet: said, rather than doing nothing.)
   tile.addEventListener('click', () => {
+    if (app.id === 'smartdoc') { location.href = 'smartdoc.html'; return; }
+    // (Not here yet: said, rather than doing nothing.)
     for (const other of apps.children) other.classList.toggle('chosen', other === tile);
-    note.textContent = `${app.name} can’t open in a card yet: apps are coming to openp41ge soon.`;
+    note.textContent = `${app.name} isn’t in openp41ge yet.`;
   });
   apps.append(tile);
 }
+// The documents last read (pdf.js keeps when, with each one's place), or stand-ins while there are none.
 const recent = document.getElementById('recent');
-for (const width of [52, 38, 46]) {
-  const row = el('div', 'row skeleton');
-  const bar = el('b');
-  bar.style.width = `${width}%`;
-  row.append(el('i'), bar);
-  recent.append(row);
+async function drawRecent() {
+  let documents = [], places = {};
+  try { ({ documents } = await window.__TAURI__.core.invoke('library')); places = JSON.parse(localStorage.getItem('pdf-places')) ?? {}; } catch {}
+  const drafts = documents.flatMap((d) => d.variations.flatMap((v) => v.drafts.map((x) => ({ id: x.id, name: d.name, at: Math.max(places[x.id]?.at ?? 0, d.id === x.id ? d.added : 0) }))));
+  const rows = drafts.filter((d) => d.at).sort((a, b) => b.at - a.at).slice(0, 5).map((d) => {
+    const row = el('button', 'row');
+    row.append(Object.assign(el('img'), { src: 'icons/smartdoc.svg', alt: '' }), el('span', '', d.name));
+    row.title = d.name;
+    row.addEventListener('click', () => { location.href = `pdf.html?${new URLSearchParams({ name: d.name, doc: d.id })}`; });
+    return row;
+  });
+  document.querySelector('.empty').hidden = rows.length > 0;
+  if (!rows.length) for (const width of [52, 38, 46]) {
+    const row = el('div', 'row skeleton'), bar = el('b');
+    bar.style.width = `${width}%`;
+    row.append(el('i'), bar);
+    rows.push(row);
+  }
+  recent.replaceChildren(...rows);
 }
+drawRecent();
+window.__TAURI__?.event.listen('library-changed', drawRecent);
+// (The dock's is made before it's pulled up: read again as it's shown, or gone back to.)
+addEventListener('focus', drawRecent);
+addEventListener('pageshow', drawRecent);
 </script>
 </body>
 </html>

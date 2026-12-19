@@ -788,4 +788,6 @@ listen('card-ask', async ({ payload }) => {
 });
 
 tellState();
+// (Gone back to, as it was left: the window's page is told again.)
+addEventListener('pageshow', (event) => { if (event.persisted) tellState(); });
 const opened = open().then(tellState);

@@ -1,0 +1,365 @@
+// SmartDoc's home screen: see smartdoc.html. Nothing is chosen but by the user: each column waits
+// for a click to show the next. What's kept, and every change to it, is library.rs's.
+import { createColumnBrowser } from './columns.js';
+import { createMenuPicker, sortPicker } from './menu-picker.js';
+import { watchDrag } from './row-drag.js';
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
+// (The Electron app's own icons.)
+const line = (size, paths, width = 2) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const solid = (path) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>`;
+const FOLDER = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>';
+const PAGE = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>';
+const ICONS = {
+  folder: line(15, FOLDER),
+  document: line(15, `${PAGE}<path d="M9 13h6M9 17h4"/>`),
+  newFolder: line(16, `${FOLDER}<path d="M12 11v5M9.5 13.5h5"/>`),
+  newDocument: line(16, `${PAGE}<path d="M12 11.5v6M9 14.5h6"/>`),
+  chevron: line(12, '<path d="M6 9l6 6 6-6"/>', 2.4),
+  arrow: solid('M16.18,13H4V11H16.18l-5.6-5.6L12,4l8,8l-8,8l-1.42-1.4l5.6-5.6Z'),
+  open: solid('M5,21q-0.83,0-1.41-0.59T3,19V5Q3,4.17 3.59,3.59T5,3h7V5H5V19H19V12h2v7q0,0.82-0.59,1.41T19,21H5Zm4.7-5.3L8.3,14.3L17.6,5H14V3h7v7H19V6.4L9.7,15.7Z'),
+};
+const icon = (name) => {
+  const holder = el('div');
+  holder.innerHTML = ICONS[name];
+  return holder.firstChild;
+};
+
+let library = null;
+let chosen = { folder: null, doc: null, variation: null };
+let naming = null; // { folder } or { doc } being renamed, or { parent, document? } a new folder or document goes in
+const TOP = 'top';
+// Each column's sorts, the first the default.
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+const SORTS = {
+  documents: [
+    ['recent', 'Recently opened', (list) => [...list].sort((a, b) => b.opened - a.opened || byName(a, b))],
+    ['added', 'Date added', (list) => [...list].sort((a, b) => b.added - a.added || byName(a, b))],
+    ['name', 'Name', (list) => [...list].sort(byName)],
+  ],
+  variations: [
+    ['created', 'Date created', (list) => list],
+    ['updated', 'Recently updated', (list) => [...list].sort((a, b) => b.drafts.at(-1).at - a.drafts.at(-1).at)],
+    ['name', 'Name', (list) => [...list].sort(byName)],
+  ],
+  drafts: [
+    ['newest', 'Newest first', (list) => [...list].reverse()],
+    ['oldest', 'Oldest first', (list) => list],
+  ],
+};
+
+const folderOf = (id) => library.folders.find((f) => f.id === id) ?? null;
+const docOf = (id) => library.documents.find((d) => d.id === id) ?? null;
+// The folders from the top down to one. (Each once, should a damaged file go round in a ring.)
+function pathTo(id) {
+  const path = [];
+  for (let f = folderOf(id); f && !path.includes(f); f = folderOf(f.parent)) path.unshift(f);
+  return path;
+}
+const when = (ms) => {
+  const day = new Date(ms), now = new Date();
+  const time = day.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (day.toDateString() === now.toDateString()) return `Today, ${time}`;
+  return day.toLocaleDateString([], { day: 'numeric', month: 'short', ...(day.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+};
+// When a document was last opened: the latest any draft of it was read (pdf.js keeps when, with each
+// one's place), or when it was added.
+let places = {};
+const readPlaces = () => { try { places = JSON.parse(localStorage.getItem('pdf-places')) ?? {}; } catch { places = {}; } };
+const openedAt = (doc) => Math.max(doc.added, ...doc.variations.flatMap((v) => v.drafts.map((d) => places[d.id]?.at ?? 0)));
+// A folder comes where its most recent document, at any depth, would; an empty one last.
+const within = (id) => library.documents.filter((d) => pathTo(d.folder).some((f) => f.id === id));
+
+// Where it was, for coming back to it from a document: kept in the page's address.
+function remember() {
+  const at = new URLSearchParams(Object.entries(chosen).filter(([, v]) => v));
+  history.replaceState(null, '', `?${at}`);
+}
+function choose(next) {
+  chosen = { folder: null, doc: null, variation: null, ...next };
+  naming = null;
+  remember();
+  draw();
+}
+async function change(what) {
+  try { library = await invoke('library_change', { what }); settle(); draw(); } catch (error) { ask(`${error}`); }
+}
+// What's chosen that's no longer there, let go; and a document moved, followed to its folder.
+function settle() {
+  const doc = docOf(chosen.doc);
+  if (doc) chosen.folder = doc.folder ?? null;
+  else chosen.doc = chosen.variation = null;
+  if (!folderOf(chosen.folder)) chosen.folder = null;
+  if (!doc?.variations.some((v) => v.id === chosen.variation)) chosen.variation = null;
+  remember();
+}
+// A draft in this card, in place of this screen. (Back, in the card's head, or a swipe, comes back.)
+const openDraft = (doc, draft) => { location.href = `pdf.html?${new URLSearchParams({ name: doc.name, doc: draft.id })}`; };
+
+// --- The columns ---------------------------------------------------------------------------------
+
+const home = document.getElementById('home');
+home.style.height = '100%';
+const browser = createColumnBrowser({
+  el: home,
+  chooses: (row) => row.dataset.leads === 'true',
+  // A column under the others clicked: back to it.
+  onCrumb: (key) => {
+    const [kind, id] = key.split(':');
+    if (kind === 'folder') choose({ folder: id === TOP ? null : id });
+    else choose({ folder: chosen.folder, doc: chosen.doc });
+  },
+});
+// Each column is one element for as long as it's there, so it stays scrolled where it was.
+const columns = new Map();
+// Its name and sort, its buttons under them, its list. The documents' sort is every folder's, each
+// column with its own button, all kept alike.
+function column(key, title, sorts, fill, { tools = [], picker = null } = {}) {
+  let c = columns.get(key);
+  if (!c) {
+    c = { el: el('section', 'column'), title: el('h2'), list: el('ul', 'list'), head: el('div', 'head'), tools: el('div', 'tools') };
+    c.sort = sortPicker({ key: `smartdoc-sort-${sorts}`, sorts: SORTS[sorts], onChange: (id) => {
+      if (sorts === 'documents') for (const other of columns.values()) if (other.sorts === sorts) other.sort.set(id);
+      draw();
+    } });
+    c.sorts = sorts;
+    c.name = picker?.() ?? el('span', 'name');
+    c.title.append(c.name);
+    c.head.append(c.title, c.sort.el);
+    c.tools.append(...tools);
+    c.el.append(c.head, c.tools, c.list);
+    columns.set(key, c);
+  }
+  if (!picker) c.name.textContent = c.title.title = title;
+  c.el.setAttribute('aria-label', title);
+  const at = c.list.scrollTop;
+  c.list.replaceChildren();
+  fill(c.list, c.sort.order);
+  c.list.scrollTop = at;
+  return { key, el: c.el };
+}
+// What the home screen shows, in place of its first column's title: each app's, the others' to come.
+const homeType = () => createMenuPicker({
+  options: [['smartdoc', 'Documents', 'SmartDoc'], ['smartspec', 'Domains', 'SmartSpec'], ['smartplan', 'Boards', 'SmartPlan'], ['smartprep', 'Topics', 'SmartPrep']]
+    .map(([id, label, app]) => ({ id, label, detail: id === 'smartdoc' ? app : `${app}, not here yet`, disabled: id !== 'smartdoc' })),
+  value: 'smartdoc', icon: ICONS.chevron, align: 'left', className: 'home-type', ariaLabel: (label) => `Home shows: ${label}`,
+}).el;
+function tool(name, label, act) {
+  const b = el('button', 'tool');
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.append(icon(name));
+  b.addEventListener('click', act);
+  return b;
+}
+function row(list, { glyph, title, meta, summary, pressed = false, leads = true, act, menu, drag, drop }) {
+  const item = el('li', 'item'), r = el('button', 'row'), head = el('div', 'title');
+  if (glyph) head.append(icon(glyph));
+  head.append(el('span', '', title));
+  r.append(head, el('div', 'meta', meta));
+  if (summary) r.append(el('div', 'summary', summary));
+  const arrow = icon(leads ? 'arrow' : 'open');
+  arrow.classList.add('arrow');
+  r.append(arrow);
+  r.title = title;
+  r.dataset.leads = leads;
+  r.setAttribute('aria-pressed', pressed);
+  r.addEventListener('click', act);
+  if (menu) item.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e, menu); });
+  if (drag) item.dataset.drag = drag;
+  if (drop) { item.dataset.drop = drop; item.dataset.dropOpens = ''; }
+  item.append(r);
+  list.append(item);
+}
+// A row to type a name in: Enter or leaving it keeps the name; Escape, or nothing typed, leaves
+// things as they were.
+function nameRow(list, glyph, value, label, save) {
+  const item = el('li', 'naming'), input = el('input');
+  Object.assign(input, { value, placeholder: label, spellcheck: false });
+  input.setAttribute('aria-label', label);
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    naming = null;
+    const name = input.value.trim();
+    if (keep && name && name !== value) save(name); else draw();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.isComposing) finish(true);
+    if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => { if (document.hasFocus()) finish(true); });
+  const title = el('div', 'title');
+  title.append(icon(glyph), input);
+  item.append(title, el('i'));
+  list.append(item);
+  requestAnimationFrame(() => { input.focus(); input.select(); });
+}
+
+// An empty document, chosen once it's made.
+async function newDocument(name, place) {
+  const had = new Set(library.documents.map((d) => d.id));
+  try { library = await invoke('library_change', { what: { do: 'new', name, to: place } }); } catch (error) { draw(); ask(`${error}`); return; }
+  const made = library.documents.find((d) => !had.has(d.id));
+  choose({ folder: place, doc: made?.id ?? null });
+}
+function fillFolder(list, sorted, place, open) {
+  const latest = (docs, at) => Math.max(0, ...docs.map(at));
+  const inside = sorted([
+    ...library.folders.filter((f) => (f.parent ?? null) === place).map((folder) => ({ folder, name: folder.name, opened: latest(within(folder.id), openedAt), added: latest(within(folder.id), (d) => d.added) })),
+    ...library.documents.filter((d) => (d.folder ?? null) === place).map((doc) => ({ doc, name: doc.name, opened: openedAt(doc), added: doc.added })),
+  ]);
+  list.dataset.drop = place ?? TOP;
+  list.oncontextmenu = (e) => { e.preventDefault(); openMenu(e, [['New Document', () => startNaming({ parent: place, document: true })], ['New Folder', () => startNaming({ parent: place })]]); };
+  if (naming && 'parent' in naming && naming.parent === place) {
+    if (naming.document) nameRow(list, 'document', '', 'Document name', (name) => newDocument(name, place));
+    else nameRow(list, 'folder', '', 'Folder name', (name) => change({ do: 'folder-new', name, to: place }));
+  }
+  else if (!inside.length) list.append(el('li', 'empty', place ? 'Nothing in here yet. To move a document in, hold it and drag it onto the folder.' : 'No documents yet. Drop a file on openp41ge and it opens, and is kept here.'));
+  for (const { folder, doc } of inside) {
+    if (folder) {
+      if (naming?.folder === folder.id) { nameRow(list, 'folder', folder.name, 'Folder name', (name) => change({ do: 'folder-rename', id: folder.id, name })); continue; }
+      const count = library.folders.filter((f) => f.parent === folder.id).length + library.documents.filter((d) => d.folder === folder.id).length;
+      row(list, { glyph: 'folder', title: folder.name, meta: count ? `${count} item${count === 1 ? '' : 's'}` : 'Empty', pressed: folder.id === open, act: () => choose({ folder: folder.id }), drag: `folder:${folder.id}`, drop: folder.id,
+        menu: [['Rename', () => startNaming({ folder: folder.id })], null, ['Delete Folder', () => deleteFolder(folder), true]] });
+    } else {
+      if (naming?.doc === doc.id) { nameRow(list, 'document', doc.name, 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
+      row(list, { glyph: 'document', title: doc.name, meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => choose({ folder: place, doc: doc.id }), drag: `document:${doc.id}`,
+        menu: [['Rename', () => startNaming({ doc: doc.id })], null, ['Delete…', () => deleteDocument(doc), true]] });
+    }
+  }
+}
+function fillVariations(list, sorted, doc) {
+  for (const v of sorted(doc.variations)) {
+    const count = v.drafts.length - 1; // (the first is what it was drafted from)
+    row(list, { title: v.name, meta: count ? `${count} draft${count === 1 ? '' : 's'}` : 'No drafts yet', summary: v.purpose, pressed: v.id === chosen.variation, act: () => choose({ ...chosen, variation: v.id }) });
+  }
+}
+function fillDrafts(list, sorted, doc, variation) {
+  sorted(variation.drafts.map((d, n) => ({ d, n }))).forEach(({ d, n }) => {
+    row(list, { title: n ? `Draft ${n}` : 'Original', meta: when(d.at), summary: d.summary, leads: false, act: () => openDraft(doc, d) });
+  });
+}
+const startNaming = (what) => { naming = what; draw(); };
+
+function draw() {
+  if (!library) return;
+  readPlaces();
+  const path = [null, ...pathTo(chosen.folder)];
+  // With room for only one column, every one is stacked as folders are, so the titles along the top
+  // are always the way back.
+  const narrow = innerWidth < 600;
+  const shown = path.map((folder, i) => {
+    const place = folder?.id ?? null;
+    return { ...column(`folder:${place ?? TOP}`, folder?.name ?? 'Documents', 'documents', (list, sorted) => fillFolder(list, sorted, place, path[i + 1]?.id), {
+      tools: [tool('newFolder', 'New folder', () => startNaming({ parent: place })), tool('newDocument', 'New document', () => startNaming({ parent: place, document: true }))],
+      picker: place === null ? homeType : null,
+    }), stack: i > 0 };
+  });
+  const doc = docOf(chosen.doc);
+  if (doc) {
+    shown.push({ ...column(`variations:${doc.id}`, 'Variations', 'variations', (list, sorted) => fillVariations(list, sorted, doc)), stack: narrow, tint: !narrow });
+    const variation = doc.variations.find((v) => v.id === chosen.variation);
+    if (variation) shown.push({ ...column(`drafts:${doc.id}/${variation.id}`, 'Drafts', 'drafts', (list, sorted) => fillDrafts(list, sorted, doc, variation)), stack: narrow });
+  }
+  // (A narrow card's columns leave room for the title of the one before, to go back by.)
+  home.style.setProperty('--column-width', narrow ? `${shown.length > 1 ? Math.max(200, innerWidth - 28 - 106) : innerWidth - 28}px` : '300px');
+  home.classList.toggle('tight', narrow && shown.length > 1);
+  home.style.setProperty('--crumb-max', narrow ? '100px' : '160px');
+  for (const key of columns.keys()) if (!shown.some((c) => c.key === key)) columns.delete(key);
+  browser.show(shown);
+}
+let wasNarrow = innerWidth < 600;
+addEventListener('resize', () => {
+  if (naming || (!wasNarrow && innerWidth >= 600)) return;
+  wasNarrow = innerWidth < 600;
+  draw();
+  browser.reveal();
+});
+
+// --- Moving, menus and questions -----------------------------------------------------------------
+
+const placeOf = (target) => (target === TOP ? null : target);
+watchDrag(home, {
+  canDrop: ({ kind, id }, target) => {
+    const to = placeOf(target);
+    if (kind === 'document') return (docOf(id)?.folder ?? null) !== to;
+    return (folderOf(id)?.parent ?? null) !== to && !pathTo(to).some((f) => f.id === id);
+  },
+  drop: ({ kind, id }, target) => change({ do: kind === 'folder' ? 'folder-move' : 'move', id, to: placeOf(target) }),
+  open: (target) => choose({ folder: placeOf(target) }),
+});
+
+let menu = null;
+function closeMenu() { menu?.remove(); menu = null; }
+function openMenu(event, items) {
+  closeMenu();
+  menu = el('div', 'menu');
+  for (const it of items) {
+    if (!it) { menu.append(el('hr')); continue; }
+    const b = el('button', it[2] ? 'danger' : '', it[0]);
+    b.addEventListener('click', () => { closeMenu(); it[1](); });
+    menu.append(b);
+  }
+  document.body.append(menu);
+  menu.style.left = `${Math.max(8, Math.min(event.clientX, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8))}px`;
+  menu.querySelector('button')?.focus({ focusVisible: false });
+}
+addEventListener('pointerdown', (e) => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
+addEventListener('blur', closeMenu);
+addEventListener('keydown', (e) => {
+  if (!menu) return;
+  if (e.key === 'Escape') closeMenu();
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const all = [...menu.querySelectorAll('button')];
+    all[(all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].focus({ focusVisible: true });
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
+// A question over the page, or with nothing to do (`yes`), something to tell the user.
+function ask(title, detail = '', yes = null) {
+  const sheet = el('dialog', 'sheet'), buttons = el('div');
+  const no = el('button', '', yes ? 'Cancel' : 'OK');
+  no.addEventListener('click', () => sheet.close());
+  buttons.append(no);
+  if (yes) {
+    const b = el('button', 'danger', yes[0]);
+    b.addEventListener('click', () => { sheet.close(); yes[1](); });
+    buttons.append(b);
+  }
+  sheet.append(el('b', '', title), ...(detail ? [el('p', '', detail)] : []), buttons);
+  sheet.addEventListener('close', () => sheet.remove());
+  document.body.append(sheet);
+  sheet.showModal();
+  no.focus({ focusVisible: false });
+}
+const deleteFolder = (folder) => change({ do: 'folder-delete', id: folder.id }); // (what's in it moves up)
+const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
+
+// --- Starting --------------------------------------------------------------------------------------
+
+listen('library-changed', ({ payload }) => {
+  library = payload.library;
+  settle();
+  if (!naming) draw();
+});
+try {
+  library = await invoke('library');
+  const at = new URLSearchParams(location.search);
+  for (const key of Object.keys(chosen)) chosen[key] = at.get(key);
+  // (Back from a draft reopened after a restart: the document it's one of, its drafts showing.)
+  if (at.get('draft')) for (const d of library.documents) for (const v of d.variations) if (v.drafts.some((x) => x.id === at.get('draft'))) chosen = { folder: d.folder ?? null, doc: d.id, variation: v.id };
+  settle();
+  draw();
+} catch (error) {
+  home.append(el('p', 'empty', `Your documents can’t be shown: ${error}`));
+}
+// (Come back to from a document: it's the last opened now.)
+addEventListener('pageshow', (e) => { if (e.persisted && !naming) draw(); });

@@ -1,6 +1,7 @@
 // openp41ge, on Tauri: one window, its bar a page of our own (bar.html) under every other
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
+mod library;
 mod manager;
 mod reading;
 mod threads;
@@ -11,7 +12,7 @@ use tauri::{
 };
 
 /// Documents the user has given the window, as PDFs: each kept in the app's data as docs/<id>.pdf
-/// while a card shows it (or is kept for next time), beside what's known of it (docs/<id>.json: its
+/// until the user deletes it (library.rs), beside what's known of it (docs/<id>.json: its
 /// name, its kind, and what didn't come out as it is when it was converted). A card's page asks for
 /// its document by that id, never by a path, so our pages can read only what the user gave them.
 fn docs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(store_dir(app).ok_or("no data folder")?.join("docs")) }
@@ -27,21 +28,28 @@ const DOC_TYPES: &[&str] = &["pdf", "docx", "xlsx", "pptx", "md", "markdown", "t
 /// Keeps a file the user gave as a PDF, converted if it isn't one: { doc (its id), name, kind,
 /// notes (what didn't come out as it is) }, or why it can't be, a sentence for the user.
 fn keep_doc(app: &tauri::AppHandle, bytes: Vec<u8>, name: &str) -> Result<Value, String> {
-  use std::sync::atomic::{AtomicU64, Ordering};
-  static NEXT: AtomicU64 = AtomicU64::new(0);
   // On a thread of its own, so a damaged file that stops the converter stops nothing else, and one
   // nested deeply has the room it needs.
   let (file, locale) = (name.to_string(), locale());
   let converted = std::thread::Builder::new().stack_size(64 << 20).spawn(move || openp41ge_convert::convert(&bytes, &file, &locale))
     .map_err(|e| e.to_string())?.join().unwrap_or_else(|_| Err("This file is damaged, or holds something that can’t be converted yet.".into()))?;
+  let title = std::path::Path::new(name).file_stem().map_or(name.into(), |s| s.to_string_lossy());
+  if let Some(info) = library::same(app, &title, &converted.pdf).and_then(|id| doc_info(app.clone(), id)) { return Ok(info); }
+  let (id, info) = write_doc(app, &title, &format!("{:?}", converted.kind).to_lowercase(), json!(converted.report), &converted.pdf)?;
+  library::add(app, &id);
+  Ok(info)
+}
+/// A PDF's files in docs/, under an id of its own: the id, and what's known of it.
+fn write_doc(app: &tauri::AppHandle, title: &str, kind: &str, notes: Value, pdf: &[u8]) -> Result<(String, Value), String> {
+  use std::sync::atomic::{AtomicU64, Ordering};
+  static NEXT: AtomicU64 = AtomicU64::new(0);
   let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
   let id = format!("d{now}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-  let title = std::path::Path::new(name).file_stem().map_or(name.into(), |s| s.to_string_lossy());
-  let info = json!({ "doc": id, "name": title, "kind": format!("{:?}", converted.kind).to_lowercase(), "notes": converted.report });
+  let info = json!({ "doc": id, "name": title, "kind": kind, "notes": notes });
   fs::create_dir_all(docs_dir(app)?).map_err(|e| e.to_string())?;
-  fs::write(doc_file(app, &id, "pdf")?, converted.pdf).map_err(|e| e.to_string())?;
+  fs::write(doc_file(app, &id, "pdf")?, pdf).map_err(|e| e.to_string())?;
   fs::write(doc_file(app, &id, "json")?, info.to_string()).map_err(|e| e.to_string())?;
-  Ok(info)
+  Ok((id, info))
 }
 
 /// The user's locale, as macOS says it ("en_GB"): for paper sizes, and Excel's currencies and dates.
@@ -61,19 +69,6 @@ fn doc_bytes(app: tauri::AppHandle, id: String) -> Result<tauri::ipc::Response, 
 #[tauri::command]
 fn doc_info(app: tauri::AppHandle, id: String) -> Option<Value> {
   serde_json::from_str(&fs::read_to_string(doc_file(&app, &id, "json").ok()?).ok()?).ok()
-}
-
-/// Lets documents go once no card shows them; with `keep`, every one but those.
-#[tauri::command]
-fn docs_drop(app: tauri::AppHandle, ids: Option<Vec<String>>, keep: Option<Vec<String>>) {
-  for id in ids.unwrap_or_default() {
-    for ext in ["pdf", "json"] { if let Ok(file) = doc_file(&app, &id, ext) { let _ = fs::remove_file(file); } }
-  }
-  if let (Some(keep), Some(list)) = (keep, docs_dir(&app).ok().and_then(|d| fs::read_dir(d).ok())) {
-    for file in list.flatten().map(|f| f.path()) {
-      if !file.file_stem().is_some_and(|s| keep.iter().any(|k| s == k.as_str())) { let _ = fs::remove_file(file); }
-    }
-  }
 }
 
 /// The web address some text is, as words highlighted in a page are ("example.com", "(www.a.org/b)."),
@@ -909,6 +904,10 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   let named = label.clone();
   #[cfg(target_os = "macos")]
   let web_card = label.starts_with("v-") && (site || url.starts_with("home.html"));
+  // An app card's page too goes from one to the next (the apps, SmartDoc's documents, one of them),
+  // and back.
+  #[cfg(target_os = "macos")]
+  let goes = web_card || (label.starts_with("v-") && ["app.html", "smartdoc.html", "pdf.html"].iter().any(|p| url.starts_with(p)));
   let target = if site { WebviewUrl::External(Url::parse(&url).map_err(|e| e.to_string())?) } else { WebviewUrl::App(url.into()) };
   let bar = app.clone();
   let mut builder = WebviewBuilder::new(&label, target)
@@ -953,8 +952,8 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   #[cfg(target_os = "macos")]
   if clear != Some(true) { let _ = view.with_webview(move |page| unsafe {
     menus::listen(page.inner());
-    swipe::listen(page.inner(), web_card);
-    if web_card { history::watch(page.inner(), named); }
+    swipe::listen(page.inner(), goes);
+    if goes { history::watch(page.inner(), named); }
   }); }
   Ok(())
 }
@@ -2387,7 +2386,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
