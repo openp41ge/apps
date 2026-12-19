@@ -2354,6 +2354,7 @@ fn update_restart(app: tauri::AppHandle) {
 /// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
 fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+  let new_tab = MenuItem::with_id(app, "new-tab", "New Tab", true, Some("CmdOrCtrl+T"))?;
   let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
   let quit = MenuItem::with_id(app, "quit", format!("Quit {NAME}"), true, Some("CmdOrCtrl+Q"))?;
   let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
@@ -2365,7 +2366,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
     &PredefinedMenuItem::hide(app, Some(&format!("Hide {NAME}")))?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
-  let file = Submenu::with_items(app, "File", true, &[&close])?;
+  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &close])?;
   let edit = Submenu::with_items(app, "Edit", true, &[
     &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
     &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
@@ -2374,6 +2375,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &window])?)?;
   app.on_menu_event(|app, event| match event.id().as_ref() {
     "close-card" => { let _ = app.emit_to("main", "close-card", ()); }
+    "new-tab" => { let _ = app.emit_to("main", "new-tab", ()); }
     "quit" => ask_quit(app.clone()),
     "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
     "check-updates" => check_for_updates(app),

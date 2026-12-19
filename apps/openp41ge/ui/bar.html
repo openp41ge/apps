@@ -1012,7 +1012,17 @@ function sendOverview() {
 listen('home-ready', () => { overviewSent = ''; sendOverview(); });
 listen('home-show-tab', ({ payload }) => { const t = tabs.find((o) => o.id === payload.id); if (t) showTab(t); });
 listen('home-close-tab', ({ payload }) => { const t = tabs.find((o) => o.id === payload.id); if (t) closeTab(t); });
-listen('home-new-tab', () => { const t = newTab(); activeTab = t.id; focusedCard = null; render(); });
+// A new tab, from its button, Home's, or ⌘T (the File menu's New Tab).
+function openNewTab() {
+  const t = newTab();
+  activeTab = t.id;
+  focusedCard = null;
+  render();
+  // (The keys no longer go to the card left behind, out of sight.)
+  invoke('view_focus', { label: 'main' });
+}
+listen('home-new-tab', openNewTab);
+listen('new-tab', openNewTab);
 
 function drawTabs() {
   sendOverview();
@@ -1053,13 +1063,8 @@ function drawTabs() {
   // New tab: just after the last tab (the user's choice), empty (the user's choice, 2026-12-14):
   // its cards are pulled up from the dock.
   const plus = el('div', `new-tab${tabDrop?.fresh ? ' drop' : ''}`, ICONS.plus);
-  plus.title = 'New tab';
-  plus.addEventListener('click', () => {
-    const t = newTab();
-    activeTab = t.id;
-    focusedCard = null;
-    render();
-  });
+  plus.title = 'New tab (⌘T)';
+  plus.addEventListener('click', openNewTab);
   row.append(plus, fill);
   // A new version in place of this one (the updater's): restarting opens it.
   if (updateReady) {
@@ -1237,11 +1242,6 @@ listen('thread-card', ({ payload }) => {
   render();
   saveSession();
 });
-let addressHide = 0;
-listen('address-open', ({ payload }) => openAddress(payload));
-listen('address-drag', ({ payload }) => {
-  clearTimeout(addressHide);
-  const f = payload && lastFrames.find((o) => o.card.view === payload.card);
 // A PDF kept out of its tab's threads, or let back in, from a thread card's list of them.
 listen('card-apart', ({ payload }) => {
   const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.view);
@@ -1250,6 +1250,11 @@ listen('card-apart', ({ payload }) => {
   render();
   saveSession();
 });
+let addressHide = 0;
+listen('address-open', ({ payload }) => openAddress(payload));
+listen('address-drag', ({ payload }) => {
+  clearTimeout(addressHide);
+  const f = payload && lastFrames.find((o) => o.card.view === payload.card);
   if (!f) { addressHide = setTimeout(() => showOverlay(null), 60); return; }
   clearTimeout(linkDrag?.timer);
   linkDrag = null;
