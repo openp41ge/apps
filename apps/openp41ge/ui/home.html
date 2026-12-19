@@ -133,14 +133,19 @@
     background: var(--bg); border: 1px solid var(--border); color: var(--muted); opacity: 0; z-index: 2; }
   .tile:hover .close { opacity: 1; }
   .tile .close:hover { color: var(--text); }
-  .tile.new .board { display: grid; place-items: center; border-style: dashed; background: none; color: var(--muted); font-size: 28px; font-weight: 300; }
-  .no-tabs { color: var(--muted); font-size: 13px; }
+  /* New Tab, at the end of the first title's row (the user's choice, 2026-12-19: a tile for it stood
+     alone with no tabs open). */
+  .titles { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 26px 0 8px; }
+  .titles h2 { margin: 0; }
+  .new { display: flex; align-items: center; gap: 5px; height: 28px; margin-right: -10px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; }
+  .new:hover, .new:focus-visible { background: var(--hover); color: var(--text); outline: 0; }
+  .no-tabs { margin: 0; color: var(--muted); font-size: 13px; }
+  .no-tabs[hidden], #overview[hidden] { display: none; }
   /* A card's snapshot fills its face, from the page's top. */
   .tile .card .face.shot { display: block; position: relative; overflow: hidden; }
   .tile .card .face.shot img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: top; opacity: 1; border-radius: 0; }
   .tile .card.small .face.shot img { object-position: top center; }
   #last[hidden] { display: none; }
-  #last .hint { margin: -4px 0 12px; color: var(--muted); font-size: 12.5px; }
   #last .tile { opacity: 0.92; }
   #last .tile.over { display: none; }
   .more-last { all: unset; margin-top: 12px; margin-left: -10px; padding: 5px 10px; border-radius: 7px; color: var(--accent); font-size: 12.5px; cursor: default; }
@@ -157,9 +162,10 @@
   </form>
   <h2 class="with-add">Favourites<button class="add-fav" id="add-fav" title="Add a favourite" aria-label="Add a favourite"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></h2>
   <div class="strip" id="strip"><div class="track"></div></div>
-  <section id="overview" hidden><h2>Tabs</h2><div class="tabs" id="tiles"></div></section>
-  <section id="last" hidden><h2>From last time</h2><p class="hint">Tabs open when openp41ge last closed. Click one to reopen it.</p><div class="tabs" id="last-tiles"></div><button class="more-last" id="more-last" hidden></button></section>
+  <section id="overview" hidden><div class="titles"><h2>Tabs</h2><button class="new" id="new-tab"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>New Tab</button></div><p class="no-tabs" id="no-tabs" hidden>No tabs open</p><div class="tabs" id="tiles"></div></section>
+  <section id="last" hidden><div class="titles"><h2>Recently</h2></div><div class="tabs" id="last-tiles"></div><button class="more-last" id="more-last" hidden></button></section>
 </main>
+<script src="sites.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
 // What's chosen here becomes the card: a site or a search goes there in place. On the Home tab
@@ -175,7 +181,6 @@ const open = (what) => {
 // Home shown (its view given the focus), its search ready to type in.
 if (HOME) {
   document.body.classList.add('home');
-  document.getElementById('overview').hidden = false;
   addEventListener('focus', () => { if (!document.activeElement || document.activeElement === document.body) document.getElementById('address').focus(); });
   // (Files never come here: the app takes them, main.rs's `files`.)
   addEventListener('dragover', (event) => event.preventDefault());
@@ -188,32 +193,7 @@ if (HOME) {
 }
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
 
-// Each site's icon, downloaded by the app once and kept on this Mac (every new card shares them).
-const ICONS_KEY = 'site-icons';
-const icons = JSON.parse(localStorage.getItem(ICONS_KEY) || '{}');
-const asking = new Map();
-function iconOf(url) {
-  const site = new URL(url).origin;
-  if (site in icons) return Promise.resolve(icons[site]);
-  if (!asking.has(site)) asking.set(site, invoke('site_icon', { url }).catch(() => null).then((icon) => {
-    icons[site] = icon;
-    try { localStorage.setItem(ICONS_KEY, JSON.stringify(icons)); } catch {}
-    return icon;
-  }));
-  return asking.get(site);
-}
-
 // --- The search, and its engine ---------------------------------------------------------------
-const ENGINES = [
-  { id: 'duckduckgo', name: 'DuckDuckGo', home: 'https://duckduckgo.com', q: 'https://duckduckgo.com/?q=' },
-  { id: 'google', name: 'Google', home: 'https://www.google.com', q: 'https://www.google.com/search?q=' },
-  { id: 'bing', name: 'Bing', home: 'https://www.bing.com', q: 'https://www.bing.com/search?q=' },
-  { id: 'brave', name: 'Brave Search', home: 'https://search.brave.com', q: 'https://search.brave.com/search?q=' },
-  { id: 'kagi', name: 'Kagi', home: 'https://kagi.com', q: 'https://kagi.com/search?q=' },
-  { id: 'ecosia', name: 'Ecosia', home: 'https://www.ecosia.org', q: 'https://www.ecosia.org/search?q=' },
-  { id: 'startpage', name: 'Startpage', home: 'https://www.startpage.com', q: 'https://www.startpage.com/do/search?q=' },
-  { id: 'wikipedia', name: 'Wikipedia', home: 'https://en.wikipedia.org', q: 'https://en.wikipedia.org/w/index.php?search=' },
-];
 let engine = ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0];
 const engineButton = document.getElementById('engine'), menu = document.getElementById('engines');
 const setIcon = (img, url) => iconOf(url).then((icon) => { if (icon) img.src = icon; });
@@ -251,6 +231,12 @@ engineButton.addEventListener('click', (event) => {
 addEventListener('click', (event) => { if (!menu.contains(event.target)) closeMenu(); });
 addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
 showEngine();
+// (Chosen in Settings, or in another card.)
+addEventListener('storage', (event) => {
+  if (event.key !== 'search-engine') return;
+  engine = ENGINES.find((e) => e.id === event.newValue) ?? ENGINES[0];
+  showEngine();
+});
 document.getElementById('go').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = document.getElementById('address').value.trim();
@@ -560,6 +546,8 @@ if (HOME) {
   // fits; the rest behind Show more, until it's pressed (then Show fewer).
   const moreLast = document.getElementById('more-last');
   let showAll = false;
+  const add = document.getElementById('new-tab');
+  add.addEventListener('click', () => emitTo('main', 'home-new-tab', {}));
   function limitLast() {
     const all = [...lastTiles.children];
     const perRow = Math.max(1, getComputedStyle(lastTiles).gridTemplateColumns.split(' ').filter(Boolean).length);
@@ -580,18 +568,19 @@ if (HOME) {
       closeTitle: 'Don’t keep this tab',
     })));
     limitLast();
-    tiles.replaceChildren();
-    for (const t of tabs) tiles.append(tileOf(t, {
+    tiles.replaceChildren(...tabs.map((t) => tileOf(t, {
       onOpen: () => emitTo('main', 'home-show-tab', { id: t.id }),
       onClose: () => emitTo('main', 'home-close-tab', { id: t.id }),
       closeTitle: 'Close tab',
-    }));
-    // A new tab, last.
-    const add = el('div', 'tile new');
-    const board = el('div', 'board', '+');
-    add.append(board, Object.assign(el('div', 'label'), { innerHTML: '<span class="name">New tab</span>' }));
-    add.addEventListener('click', () => emitTo('main', 'home-new-tab', {}));
-    tiles.append(add);
+    })));
+    // With no tabs open, only those used recently (or, with none of those either, saying so).
+    const overview = document.getElementById('overview');
+    overview.hidden = !tabs.length && !!saved.length;
+    document.getElementById('no-tabs').hidden = !!tabs.length;
+    tiles.hidden = !tabs.length;
+    // New Tab, in the first title's row showing.
+    const row = (overview.hidden ? document.getElementById('last') : overview).querySelector('.titles');
+    if (add.parentElement !== row) row.append(add);
   }
   listen('tabs-overview', ({ payload }) => draw(payload));
   emitTo('main', 'home-ready', {});

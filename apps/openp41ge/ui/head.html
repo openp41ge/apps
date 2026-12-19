@@ -96,6 +96,7 @@
 </style>
 </head>
 <body>
+<script src="sites.js"></script>
 <script>
 const { emitTo, listen } = window.__TAURI__.event;
 const card = new URLSearchParams(location.search).get('card');
@@ -147,13 +148,28 @@ function draw() {
     one.classList.add('lead');
     return one;
   };
+  // A web card's back and forward, before its address (off when there's nowhere to go); a new one's
+  // too, before its title, once it has been somewhere and come back to its start page.
+  const ways = () => {
+    for (const way of ['back', 'forward']) {
+      const b = el('span', `act nav${state[way] ? '' : ' off'}`, ICONS[way]);
+      b.title = way === 'back' ? 'Back' : 'Forward';
+      // On the press: a card not in front comes forward as it's pressed, which moves its views,
+      // and the click that would follow was lost (it took a second click).
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (e.button === 0 && state[way]) send(way); });
+      b.addEventListener('dblclick', (e) => e.stopPropagation());
+      document.body.append(b);
+    }
+  };
   document.body.replaceChildren();
   // Only a web card has the address pill; a new card (its address field in its page) and a PDF's
   // show their icon and title.
   if (state.kind !== 'web') {
     const title = el('span', 'title');
     title.textContent = state.title;
-    document.body.append(icon(), title, el('span', 'spacer'));
+    document.body.append(icon());
+    if (state.kind === 'start' && (state.back || state.forward)) ways();
+    document.body.append(title, el('span', 'spacer'));
   } else if (editing) {
     const input = el('input');
     input.spellcheck = false;
@@ -165,7 +181,7 @@ function draw() {
       const text = input.value.trim();
       stopEditing();
       if (!text) return;
-      const url = /^https?:\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+      const url = /^https?:\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : (ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0]).q + encodeURIComponent(text);
       send('go', { url });
     });
     input.addEventListener('blur', () => { if (!settling()) stopEditing(); });
@@ -182,16 +198,7 @@ function draw() {
   } else {
     const domain = state.kind === 'web' && state.url ? domainOf(state.url) : '';
     document.body.append(icon());
-    // A web card's back and forward, before its address (off when there's nowhere to go).
-    if (state.kind === 'web') for (const way of ['back', 'forward']) {
-      const b = el('span', `act nav${state[way] ? '' : ' off'}`, ICONS[way]);
-      b.title = way === 'back' ? 'Back' : 'Forward';
-      // On the press: a card not in front comes forward as it's pressed, which moves its views,
-      // and the click that would follow was lost (it took a second click).
-      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (e.button === 0 && state[way]) send(way); });
-      b.addEventListener('dblclick', (e) => e.stopPropagation());
-      document.body.append(b);
-    }
+    ways();
     const address = el('div', `address${domain ? '' : ' empty'}`);
     const text = el('span', 'text');
     text.textContent = domain || 'Search or enter an address';

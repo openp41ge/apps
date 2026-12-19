@@ -42,7 +42,10 @@
   .tab .title { font-weight: 500; }
   /* Home: first, a house alone, as wide as it's tall, never shrinking. */
   .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
-  .tab.home svg { width: 16px; height: 16px; }
+  .tab.home svg, .tab.settings svg { width: 16px; height: 16px; }
+  /* Settings: a gear and its name (the user's choice, 2026-12-19), as wide as they need. */
+  .tab.settings { flex: none; gap: 6px; }
+  .tab.settings .close svg { width: 11px; height: 11px; }
   .tab .close { width: 20px; height: 20px; border-radius: 5px; align-self: center; }
   /* A tab's close button pointed at: a shade apart from its tab's (an inactive tab pointed at is
      --button-active itself, so its button needs one deeper). */
@@ -156,6 +159,7 @@ const ICONS = {
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
+  settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.9l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.9-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.9l-.1.1a1.7 1.7 0 0 0 1.2 2.8h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" stroke-width="1.7"/></svg>',
   full: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
   unfull: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
 };
@@ -182,11 +186,11 @@ const tab = () => tabs.find((t) => t.id === activeTab);
 // A tab's and a card's lasting key (kept with the tabs on this Mac, and naming a card's snapshot),
 // apart from their ids, which are new each launch.
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-function newTab({ home = false, key = newKey() } = {}) {
+function newTab({ home = false, page = home ? HOME_VIEW : null, key = newKey() } = {}) {
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
-  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, key };
-  tabs.push(t);
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key };
+  if (page === SETTINGS_VIEW) tabs.splice(tabs.findIndex((o) => o.home) + 1, 0, t); else tabs.push(t);
   return t;
 }
 
@@ -195,6 +199,25 @@ function newTab({ home = false, key = newKey() } = {}) {
 // search and favourites each opening a new tab with a card of it.
 const HOME_VIEW = 'home';
 const homeTab = () => tabs.find((t) => t.home);
+// The Settings tab (the user's choice, 2026-12-19): as Home is, a page of ours filling the board
+// (settings.html, the view `settings`) and a gear on its tab, with its name, but opened when asked for (the
+// app menu's Settings…, ⌘,), always just after Home, which stays first, and closed as any tab is.
+// (`page`: the view of a tab that is a page of ours, Home's or this, and so holds no cards.) Its
+// view is made the first time, then kept out of sight.
+const SETTINGS_VIEW = 'settings';
+let settingsMade = false;
+async function openSettings() {
+  if (!settingsMade) {
+    settingsMade = true;
+    await invoke('view_open', { label: SETTINGS_VIEW, url: 'settings.html', script: null, x: 0, y: TOP, w: 10, h: 10 });
+  }
+  const open = tabs.find((t) => t.page === SETTINGS_VIEW);
+  if (open) return showTab(open);
+  const from = activeTab, t = newTab({ page: SETTINGS_VIEW });
+  t.from = from; // (the tab it was opened from, shown again as it closes)
+  showTab(t);
+}
+listen('settings-open', openSettings);
 // A link from outside (another app, or Home): always a new tab, with a web card of it (the
 // user's rule: never into a tab already open; a link dragged into a tab is a card there).
 async function openLink(url) {
@@ -693,7 +716,7 @@ function render() {
   drawTabs();
   if (!t) return;
   tellWebCards(t);
-  if (t.home) return drawHome();
+  if (t.page) return drawPage(t.page);
   const layout = t.mode === 'focus' ? focusLayout(t) : canvasLayout(t);
   // On whole screen pixels, so a page cut round a card in front meets its edges exactly (at a
   // fraction, the cut's edge is drawn half clear, a line of what's under it showing through).
@@ -814,7 +837,7 @@ function placeViews(t, { frames }) {
     tellHead(t, f);
   });
   for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
-  places.push({ label: HOME_VIEW, x: 0, y: TOP, w: 10, h: 10, shown: false });
+  for (const label of PAGES) places.push({ label, x: 0, y: TOP, w: 10, h: 10, shown: false });
   // Sent a frame later: what this page draws (the cards' heads) reaches the screen a frame after
   // it's changed here, and the pages, moved natively, then land with it. Only the latest is sent.
   const first = !pendingPlaces;
@@ -824,9 +847,10 @@ function placeViews(t, { frames }) {
   if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
 }
 
-// The Home tab showing: its page over the whole board (to the window's rounded bottom corners),
+const PAGES = [HOME_VIEW, SETTINGS_VIEW];
+// The Home tab showing, or Settings: its page over the whole board (to the window's rounded bottom corners),
 // every card hidden, and nothing of the board's (focus zone bars, dock, overlay).
-function drawHome() {
+function drawPage(page) {
   lastFrames = [];
   const stage = document.getElementById('stage');
   stage.className = '';
@@ -836,7 +860,8 @@ function drawHome() {
   showEdge(null);
   const places = [];
   for (const t of tabs) for (const card of t.cards) places.push({ label: card.view, x: 0, y: TOP, w: 10, h: 10, shown: false });
-  places.push({ label: HOME_VIEW, x: 0, y: TOP, w: viewW(), h: viewH() - TOP, shown: true, front: true, round: [windowRadius, windowRadius] });
+  for (const label of PAGES) if (label !== page) places.push({ label, x: 0, y: TOP, w: 10, h: 10, shown: false });
+  places.push({ label: page, x: 0, y: TOP, w: viewW(), h: viewH() - TOP, shown: true, front: true, round: [windowRadius, windowRadius] });
   stacked = '';
   const first = !pendingPlaces;
   pendingPlaces = places;
@@ -863,7 +888,7 @@ function tabOverview(t) {
   return {
     id: t.id,
     last: t.id === lastTab,
-    index: tabs.filter((o) => !o.home).indexOf(t),
+    index: tabs.filter((o) => !o.page).indexOf(t),
     cards: frames.filter((f) => f.card).map((f) => ({ id: f.card.id, key: keyOf(f.card), kind: f.card.kind, title: f.card.title, url: f.card.url, icon: f.card.icon ?? null,
       glyph: ICONS[GLYPH[f.card.kind] ?? 'card'], snap: snapped.get(f.card.key) ?? null, x: r(f.x / W), y: r(f.y / H), w: r(f.w / W), h: r(f.h / H),
       // (Its corners rounded as the real card's, in shares of the board's width.)
@@ -878,7 +903,7 @@ function tabOverview(t) {
 const snapped = new Map(); // card key → when its snapshot was last taken (Home reads it again then)
 const keyOf = (card) => card.key ??= newKey();
 const snapCard = (card) => card && invoke('snapshot_take', { label: card.view, key: keyOf(card) }).catch(() => {});
-const snapTab = (t) => { if (t && !t.home) for (const card of t.cards) snapCard(card); };
+const snapTab = (t) => { if (t && !t.page) for (const card of t.cards) snapCard(card); };
 listen('snapshot-taken', ({ payload }) => { snapped.set(payload.key, Date.now()); sendOverview(); });
 setInterval(() => { if (document.visibilityState === 'visible') snapTab(tab()); }, 15000);
 listen('view-loading', ({ payload }) => {
@@ -888,7 +913,7 @@ listen('view-loading', ({ payload }) => {
 });
 
 // --- The tabs, kept on this Mac (the user's choice, 2026-12-14): as Chrome keeps them, but after
-// a restart they aren't reopened, nor offered all at once: they wait on Home, as From last time,
+// a restart they aren't reopened, nor offered all at once: they wait on Home, as Recently,
 // for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
 // closing, quitting, or anything else ending the app keeps them all, PDF cards with
 // their documents.
@@ -909,7 +934,7 @@ function saveSession() {
   if (sessionTimer || !sessionLoaded) return;
   sessionTimer = setTimeout(() => {
     sessionTimer = null;
-    const text = JSON.stringify({ version: 1, tabs: [...tabs.filter((t) => !t.home).map(recordOf).filter(Boolean), ...saved] });
+    const text = JSON.stringify({ version: 1, tabs: [...tabs.filter((t) => !t.page).map(recordOf).filter(Boolean), ...saved] });
     if (text === sessionSent) return;
     sessionSent = text;
     invoke('session_save', { text }).catch((e) => say(`tabs not kept: ${e}`));
@@ -976,7 +1001,7 @@ function sendOverview() {
     const { W, H } = board();
     saveSession();
     // (The window's shape and its top bar's share of its height: Home draws each tab as the window.)
-    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.home).length, tabs: tabs.filter((t) => !t.home).map(tabOverview), saved: saved.map(savedOverview) });
+    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.page).length, tabs: tabs.filter((t) => !t.page).map(tabOverview), saved: saved.map(savedOverview) });
     if (data === overviewSent) return;
     overviewSent = data;
     window.__TAURI__.event.emitTo(HOME_VIEW, 'tabs-overview', JSON.parse(data));
@@ -1003,11 +1028,19 @@ function drawTabs() {
       row.append(node);
       continue;
     }
+    const close = el('span', 'close', ICONS.close);
+    close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
+    if (t.page === SETTINGS_VIEW) {
+      node.classList.add('settings');
+      node.innerHTML = ICONS.settings;
+      node.append(Object.assign(el('span', 'title'), { textContent: 'Settings' }), close);
+      node.addEventListener('click', () => showTab(t));
+      row.append(node);
+      continue;
+    }
     const first = cardOf(t.order.at(-1));
     const title = el('span', 'title');
     title.textContent = first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
-    const close = el('span', 'close', ICONS.close);
-    close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
     node.append(title, close);
     node.addEventListener('click', () => showTab(t));
     row.append(node);
@@ -1081,20 +1114,23 @@ function closeTab(t) {
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
   if (!tabs.length) newTab();
+  const from = t.from && tabs.find((o) => o.id === t.from);
+  if (from && activeTab === t.id) return showTab(from);
   if (!tabs.some((o) => o.id === activeTab)) return showTab(tabs[Math.max(0, at - 1)]);
   render();
 }
 // A tab shown: the card last active there is active again.
 function showTab(t) {
   // (The tab left for Home: marked on Home's overview, as where the user was.)
-  if (t.home && !tab()?.home) lastTab = activeTab;
+  if (t.home && !tab()?.page) lastTab = activeTab;
   // The tab left: its pages pictured as they were, for Home.
   if (tab() && tab() !== t) snapTab(tab());
   activeTab = t.id;
   focusedCard = t.history.filter((id) => t.cards.some((c) => c.id === id)).at(-1) ?? null;
   render();
-  // Home: its search ready to type in.
-  if (t.home) invoke('view_focus', { label: HOME_VIEW });
+  // Home: its search ready to type in. (And Settings takes the keys, looking again at what may
+  // have changed.)
+  if (t.page) invoke('view_focus', { label: t.page });
 }
 
 // A new card in the tab showing, from the dock's +: into a column left empty, else
@@ -1122,7 +1158,7 @@ document.addEventListener('dragover', (e) => {
   e.preventDefault();
   const t = tab();
   const py = e.clientY - TOP;
-  const target = t && !t.home && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
+  const target = t && !t.page && t.mode === 'focus' && !t.full && py < SNAP_LINK ? snapTarget(t, e.clientX, null) : null;
   // (On Home, anywhere, for a new tab. Files never come here: see `file-drag`.)
   e.dataTransfer.dropEffect = target || t?.home ? 'copy' : 'none';
   linkDrag ??= {};
@@ -1163,7 +1199,7 @@ function goTo(card, url) {
 // and `files`, which know the web cards on the board from here: `tellWebCards`.)
 let webCardsTold = '';
 function tellWebCards(t) {
-  const cards = t.home ? [] : t.cards.filter((c) => (c.kind === 'web' || c.kind === 'start') && c.head && !t.boxes[c.id]?.off).map((c) => ({ view: c.view, head: c.head, title: c.title || 'Web card' }));
+  const cards = t.page ? [] : t.cards.filter((c) => (c.kind === 'web' || c.kind === 'start') && c.head && !t.boxes[c.id]?.off).map((c) => ({ view: c.view, head: c.head, title: c.title || 'Web card' }));
   const key = JSON.stringify(cards);
   if (key === webCardsTold) return;
   webCardsTold = key;
@@ -1172,7 +1208,7 @@ function tellWebCards(t) {
 const cardOfView = (view) => tab()?.cards.find((c) => c.view === view);
 async function openAddress({ url, card: view }) {
   const t = tab(), card = view && cardOfView(view);
-  if (!t || t.home) return openLink(url);
+  if (!t || t.page) return openLink(url);
   if (card) {
     focusedCard = card.id;
     toFront(t, card.id);
@@ -1225,7 +1261,7 @@ function placeForFile(t, x, y) {
   const on = tabDropAt(t, x, y);
   if (on?.to) return { to: on.to };
   if (y < TOP && document.elementFromPoint(x, y)?.closest('.new-tab, .tab.home')) return { fresh: true };
-  if (t.home || t.mode !== 'focus') return { fresh: true, rect: snapRect({ zone: 1 }, '0/1') };
+  if (t.page || t.mode !== 'focus') return { fresh: true, rect: snapRect({ zone: 1 }, '0/1') };
   const { W } = board(), from = fullFrom(t) * W;
   const target = snapTarget(t, clamp(x, from + GAP, W - from - GAP), null) ?? { slot: '0/1' };
   return { target, rect: targetRect(t, target) };
@@ -1358,7 +1394,7 @@ function tabDropAt(t, x, y) {
   if (!node) return null;
   if (node.classList.contains('tab')) {
     const to = tabs.find((o) => o.id === node.dataset.tab);
-    return to && to !== t && !to.home ? { to } : null;
+    return to && to !== t && !to.page ? { to } : null;
   }
   return t.cards.length > 1 ? { fresh: true } : null;
 }
@@ -2497,7 +2533,7 @@ const DOCK = { w: 500, h: 64, tall: 200, below: 0 };
 // rise; closing, they slide down first, then it shrinks back once they're there.
 let dockOpen = false, dockTall = false, dockTimer = 0;
 function dockState(t) {
-  const open = !!t && !t.home && !t.cards.length;
+  const open = !!t && !t.page && !t.cards.length;
   if (open === dockOpen) return;
   dockOpen = open;
   clearTimeout(dockTimer);
@@ -2717,7 +2753,7 @@ listen('dock-pull', async ({ payload }) => {
 // 2026-12-14), as a new card is placed, its spare used if it's ready.
 listen('dock-open-card', async ({ payload }) => {
   const t = tab(), type = EMPTY[payload.type] ? payload.type : 'web';
-  if (!t || t.home || t.cards.length) return;
+  if (!t || t.page || t.cards.length) return;
   const target = placeFor(t, { kind: EMPTY[type].kind });
   const box = { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: target.slot ?? `${target.m}/${target.m + 1}` };
   const card = spares[type] ? adoptSpare(t, box, type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, box);
@@ -2790,11 +2826,16 @@ listen('view-loading', ({ payload }) => {
 });
 listen('view-url', ({ payload }) => {
   for (const t of tabs) for (const card of t.cards) if (card.view === payload.label && payload.url.startsWith('http')) {
+    if (card.kind === 'start') card.kind = 'web'; // (forward again, from its start page)
     if (card.url && new URL(card.url).origin !== new URL(payload.url).origin) card.icon = undefined;
     card.url = payload.url;
     card.back = !!payload.back;
     card.forward = !!payload.forward;
     iconFor(card);
+    render();
+  } else if (card.view === payload.label && (card.kind === 'web' || card.kind === 'start') && new URL(payload.url).pathname === '/home.html') {
+    // Back to where it started: a new web card again, its sites ahead of it.
+    Object.assign(card, { kind: 'start', title: 'New web card', url: undefined, icon: undefined, back: !!payload.back, forward: !!payload.forward });
     render();
   }
 });

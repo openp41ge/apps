@@ -114,6 +114,374 @@ static WEB_CARDS: Mutex<Vec<WebCard>> = Mutex::new(Vec::new());
 #[tauri::command]
 fn web_cards(cards: Vec<WebCard>) { *WEB_CARDS.lock().unwrap() = cards; }
 
+/// Where a web card's page is, and whether it can go back or forward (its head's address and
+/// buttons), told as WebKit says each changes: many sites move on with no page loaded (YouTube,
+/// GitHub), which a load finishing never told of.
+#[cfg(target_os = "macos")]
+mod history {
+  use super::*;
+  use objc2::{define_class, msg_send, rc::Retained, runtime::AnyObject, AllocAnyThread};
+  use objc2_foundation::NSString;
+  use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
+
+  const KEYS: [&str; 3] = ["URL", "canGoBack", "canGoForward"];
+  thread_local! {
+    // Each page watched: its label, and what was last told of it.
+    static PAGES: RefCell<HashMap<usize, (String, Value)>> = RefCell::new(HashMap::new());
+  }
+  define_class!(
+    #[unsafe(super(objc2::runtime::NSObject))]
+    #[name = "Openp41geHistory"]
+    struct Watcher;
+    impl Watcher {
+      #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+      fn changed(&self, _key: *mut AnyObject, page: *mut AnyObject, _change: *mut AnyObject, _context: *mut std::ffi::c_void) {
+        if page.is_null() { return; }
+        let url: Option<String> = unsafe {
+          let url: Option<Retained<AnyObject>> = msg_send![page, URL];
+          url.and_then(|u| { let text: Option<Retained<NSString>> = msg_send![&u, absoluteString]; text }).map(|t| t.to_string())
+        };
+        let Some(url) = url else { return };
+        let (back, forward) = history_of(page as *mut std::ffi::c_void);
+        let told = PAGES.with_borrow_mut(|all| {
+          let (label, last) = all.get_mut(&(page as usize))?;
+          let now = json!({ "label": label, "url": url, "back": back, "forward": forward });
+          if *last == now { return None; }
+          *last = now.clone();
+          Some(now)
+        });
+        if let (Some(now), Some(app)) = (told, holder::APP.get()) { let _ = app.emit_to("main", "view-url", now); }
+      }
+    }
+  );
+  // (One for every page, kept for the app's life.)
+  fn watcher() -> &'static AnyObject {
+    static ONE: OnceLock<usize> = OnceLock::new();
+    let at = *ONE.get_or_init(|| { let one: Retained<Watcher> = unsafe { msg_send![Watcher::alloc(), init] }; Retained::into_raw(one) as usize });
+    unsafe { &*(at as *const AnyObject) }
+  }
+  pub unsafe fn watch(page: *mut std::ffi::c_void, label: String) {
+    PAGES.with_borrow_mut(|all| all.insert(page as usize, (label, Value::Null)));
+    for key in KEYS { let _: () = msg_send![page as *mut AnyObject, addObserver: watcher(), forKeyPath: &*NSString::from_str(key), options: 0usize, context: std::ptr::null_mut::<std::ffi::c_void>()]; }
+  }
+  /// Its card closing.
+  pub unsafe fn forget(page: *mut std::ffi::c_void) {
+    if PAGES.with_borrow_mut(|all| all.remove(&(page as usize))).is_none() { return; }
+    for key in KEYS { let _: () = msg_send![page as *mut AnyObject, removeObserver: watcher(), forKeyPath: &*NSString::from_str(key)]; }
+  }
+}
+
+/// Two fingers swiped sideways over a web card go back or forward in it, active or not (the user's
+/// choice, 2026-12-19). Not macOS's own gesture, which slides the whole page aside (the user didn't
+/// like it): the page stays, and a pill comes in from the card's edge, at the pointer's height,
+/// naming the page it would go to; blue once it's far enough, when letting go goes there. Only with
+/// macOS's "Swipe between pages" on, and never where the page wants the swipe for itself: a script
+/// in a world of its own (as the menu's) says of each whether the page left it alone, and nothing
+/// under the pointer could scroll that way. WebKit keeps the last pages whole, so most show at once.
+#[cfg(target_os = "macos")]
+mod swipe {
+  use block2::RcBlock;
+  use objc2::{class, define_class, msg_send, rc::Retained, runtime::AnyObject, AllocAnyThread, MainThreadMarker};
+  use objc2_app_kit::{NSEvent, NSEventMask, NSEventPhase, NSFont, NSView};
+  use objc2_core_graphics::{CGColor, CGMutablePath};
+  use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+  use objc2_quartz_core::{kCACornerCurveContinuous, kCALineCapRound, kCALineJoinRound, kCATruncationEnd, CALayer, CAShapeLayer, CATextLayer, CATransaction};
+  use std::{cell::RefCell, collections::HashSet, ptr::NonNull, sync::OnceLock};
+
+  /// How far the fingers go before it's sure they're going sideways, and before letting go counts.
+  const SURE: f64 = 10.0;
+  const FAR: f64 = 110.0;
+  const PILL: f64 = 36.0;
+  const IN: f64 = 14.0;
+
+  // ("b" or "f", back or forward, then "y" if the page leaves the swipe alone. Read once the page's
+  // own listeners have run.)
+  const SCRIPT: &str = "addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    const back = e.deltaX < 0;
+    let free = true;
+    for (const n of e.composedPath()) {
+      if (!(n instanceof Element)) continue;
+      const style = getComputedStyle(n), root = n === document.scrollingElement;
+      const flow = root && style.overflowX === 'visible' && document.body ? getComputedStyle(document.body).overflowX : style.overflowX;
+      const scrolls = root ? !/hidden|clip/.test(flow) : /auto|scroll/.test(flow), room = n.scrollWidth - n.clientWidth;
+      if ((root || scrolls) && style.overscrollBehaviorX !== 'auto') { free = false; break; }
+      if (!scrolls || room <= 1) continue;
+      const left = style.direction === 'rtl' ? room + n.scrollLeft : n.scrollLeft;
+      if ((back ? left : room - left) > 1) { free = false; break; }
+    }
+    setTimeout(() => webkit.messageHandlers.openp41geSwipe.postMessage((back ? 'b' : 'f') + (free && !e.defaultPrevented ? 'y' : 'n')));
+  }, { capture: true, passive: true });";
+
+  /// The pill, its layers in the card's holder.
+  struct Pill { layer: Retained<CALayer>, text: Retained<CATextLayer>, arrow: Retained<CAShapeLayer>, width: f64, edge: NSRect, y: f64, back: bool, dark: bool, ready: bool }
+  /// A swipe under way: over which page (kept while it lasts, should its card close), how far, what
+  /// the page said of it (back or not, left alone or not), and its pill once it's ours.
+  struct Swipe { web: Retained<NSView>, y: f64, dx: f64, dy: f64, said: Option<(bool, bool)>, not: bool, pill: Option<Pill> }
+  thread_local! {
+    static WEB_CARDS: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
+    static NOW: RefCell<Option<Swipe>> = const { RefCell::new(None) };
+    // (The last swipe was ours: what it coasts on to isn't the page's.)
+    static COASTING: RefCell<bool> = const { RefCell::new(false) };
+  }
+
+  define_class!(
+    #[unsafe(super(objc2::runtime::NSObject))]
+    #[name = "Openp41geSwipe"]
+    struct Heard;
+    impl Heard {
+      #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+      fn said(&self, _from: &AnyObject, message: &AnyObject) {
+        let (view, body): (*const AnyObject, Retained<AnyObject>) = unsafe { (msg_send![message, webView], msg_send![message, body]) };
+        let Ok(text) = body.downcast::<NSString>() else { return };
+        let text = text.to_string();
+        NOW.with_borrow_mut(|now| {
+          let Some(s) = now.as_mut().filter(|s| Retained::as_ptr(&s.web) as usize == view as usize && s.dx != 0.0) else { return };
+          // (The first answer for the way it's going: something scrolled to its end meanwhile had it.)
+          if s.said.is_none() && text.starts_with('b') == (s.dx > 0.0) { s.said = Some((s.dx > 0.0, text.ends_with('y'))); }
+        });
+      }
+    }
+  );
+  fn heard() -> &'static AnyObject {
+    static ONE: OnceLock<usize> = OnceLock::new();
+    let at = *ONE.get_or_init(|| { let one: Retained<Heard> = unsafe { msg_send![Heard::alloc(), init] }; Retained::into_raw(one) as usize });
+    unsafe { &*(at as *const AnyObject) }
+  }
+
+  /// A page just made: a web card's can be swiped.
+  pub unsafe fn listen(view: *mut std::ffi::c_void, web_card: bool) {
+    WEB_CARDS.with_borrow_mut(|all| if web_card { all.insert(view as usize); } else { all.remove(&(view as usize)); });
+    if !web_card { return; }
+    let view = &*(view as *const AnyObject);
+    let world: Retained<AnyObject> = msg_send![class!(WKContentWorld), defaultClientWorld];
+    let script: *mut AnyObject = msg_send![class!(WKUserScript), alloc];
+    let script: *mut AnyObject = msg_send![script, initWithSource: &*NSString::from_str(SCRIPT), injectionTime: 0isize, forMainFrameOnly: false, inContentWorld: &*world];
+    let config: Retained<AnyObject> = msg_send![view, configuration];
+    let pages: Retained<AnyObject> = msg_send![&config, userContentController];
+    let _: () = msg_send![&pages, addScriptMessageHandler: heard(), contentWorld: &*world, name: &*NSString::from_str("openp41geSwipe")];
+    let _: () = msg_send![&pages, addUserScript: script];
+    let _: () = msg_send![script, release];
+  }
+
+  /// Every scroll in the app is seen here first.
+  pub fn watch() {
+    let block = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+      let ev = unsafe { event.as_ref() };
+      if step(ev.phase(), ev.momentumPhase(), ev.scrollingDeltaX(), ev.scrollingDeltaY(), || over(ev)) { event.as_ptr() } else { std::ptr::null_mut() }
+    });
+    let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::ScrollWheel, &block) };
+    std::mem::forget(monitor); // (kept for the app's life)
+  }
+
+  /// The web card's page under the pointer, and how far up it the pointer is (a share of it).
+  fn over(ev: &NSEvent) -> Option<(Retained<NSView>, f64)> {
+    let window: Option<Retained<objc2_app_kit::NSWindow>> = unsafe { msg_send![ev, window] };
+    let content = window?.contentView()?;
+    let at = ev.locationInWindow();
+    let point = match unsafe { content.superview() } { Some(up) => up.convertPoint_fromView(at, None), None => at };
+    let mut view = content.hitTest(point)?;
+    while !WEB_CARDS.with_borrow(|all| all.contains(&(Retained::as_ptr(&view) as usize))) { view = unsafe { view.superview() }?; }
+    let (local, size) = (view.convertPoint_fromView(at, None), view.bounds().size);
+    let up = if view.isFlipped() { size.height - local.y } else { local.y };
+    Some((view, (up / size.height.max(1.0)).clamp(0.0, 1.0)))
+  }
+
+  /// One scroll event. Whether the page gets it too.
+  pub fn step(phase: NSEventPhase, coasting: NSEventPhase, dx: f64, dy: f64, over: impl FnOnce() -> Option<(Retained<NSView>, f64)>) -> bool {
+    if !coasting.is_empty() { return !COASTING.with_borrow(|c| *c); }
+    if phase.contains(NSEventPhase::Began) {
+      COASTING.set(false);
+      if let Some(p) = NOW.take().and_then(|s| s.pill) { leave(p, false); }
+      let on: bool = unsafe { msg_send![class!(NSEvent), isSwipeTrackingFromScrollEventsEnabled] };
+      if let Some((web, y)) = over().filter(|_| on) { NOW.set(Some(Swipe { web, y, dx, dy, said: None, not: false, pill: None })); }
+      return true;
+    }
+    if phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled) {
+      if let Some(Swipe { web, pill: Some(pill), .. }) = NOW.take() {
+        COASTING.set(true);
+        let go = pill.ready && phase.contains(NSEventPhase::Ended);
+        if go { unsafe { let _: *mut AnyObject = if pill.back { msg_send![&web, goBack] } else { msg_send![&web, goForward] }; } }
+        leave(pill, go);
+      }
+      // (The page is told it ended, having seen it begin.)
+      return true;
+    }
+    NOW.with_borrow_mut(|now| {
+      let Some(s) = now.as_mut().filter(|s| !s.not) else { return true };
+      s.dx += dx;
+      s.dy += dy;
+      if s.pill.is_none() {
+        if s.dx.abs().max(s.dy.abs()) < SURE { return true; }
+        if s.dy.abs() > s.dx.abs() * 0.6 { s.not = true; return true; }
+        let Some((back, free)) = s.said else { return true };
+        let there: bool = unsafe { if back { msg_send![&s.web, canGoBack] } else { msg_send![&s.web, canGoForward] } };
+        if !free || !there || back != (s.dx > 0.0) { s.not = true; return true; }
+        s.pill = unsafe { pill(&s.web, back, s.y) };
+        if s.pill.is_none() { s.not = true; return true; }
+      }
+      if let Some(p) = s.pill.as_mut() { draw(p, if p.back { s.dx } else { -s.dx }); }
+      false
+    })
+  }
+
+  /// Whether the page it would go to has a name, or its site's.
+  unsafe fn name_of(web: &NSView, back: bool) -> String {
+    let list: Retained<AnyObject> = msg_send![web, backForwardList];
+    let item: Option<Retained<AnyObject>> = if back { msg_send![&list, backItem] } else { msg_send![&list, forwardItem] };
+    let Some(item) = item else { return String::new() };
+    let title: Option<Retained<NSString>> = msg_send![&item, title];
+    if let Some(title) = title.map(|t| t.to_string()).filter(|t| !t.trim().is_empty()) { return title.trim().to_string(); }
+    let url: Option<Retained<AnyObject>> = msg_send![&item, URL];
+    let host: Option<Retained<NSString>> = url.and_then(|u| msg_send![&u, host]);
+    host.map(|h| h.to_string()).unwrap_or_else(|| if back { "Back" } else { "Forward" }.into())
+  }
+
+  unsafe fn pill(web: &NSView, back: bool, y: f64) -> Option<Pill> {
+    let mtm = MainThreadMarker::new()?;
+    let scaler = web.superview()?;
+    let holder = scaler.superview()?;
+    let edge = scaler.frame();
+    let scale = web.window().map_or(2.0, |w| w.backingScaleFactor());
+    let dark = objc2_app_kit::NSApplication::sharedApplication(mtm).effectiveAppearance().name().to_string().contains("Dark");
+    let name = NSString::from_str(&name_of(web, back));
+    let font = NSFont::systemFontOfSize_weight(13.0, objc2_app_kit::NSFontWeightMedium);
+    let text = CATextLayer::new();
+    let _: () = msg_send![&text, setString: &*name];
+    let _: () = msg_send![&text, setFont: &*font];
+    text.setFontSize(13.0);
+    text.setContentsScale(scale);
+    text.setTruncationMode(kCATruncationEnd);
+    let natural: NSSize = msg_send![&text, preferredFrameSize];
+    let room = (edge.size.width - 2.0 * IN - PILL - 14.0).clamp(0.0, 240.0);
+    let words = natural.width.ceil().min(room);
+    let words = if words < 24.0 { 0.0 } else { words };
+    let width = if words > 0.0 { PILL + words + 12.0 } else { PILL };
+    text.setFrame(NSRect::new(NSPoint::new(if back { PILL - 2.0 } else { 14.0 }, ((PILL - natural.height) / 2.0).round()), NSSize::new(words, natural.height)));
+    let arrow = CAShapeLayer::new();
+    let path = CGMutablePath::new();
+    // (The head's own arrows' shape.)
+    let (tip, tail) = if back { (14.0, 21.0) } else { (22.0, 15.0) };
+    CGMutablePath::move_to_point(Some(&path), std::ptr::null(), tail, PILL / 2.0 + 6.0);
+    CGMutablePath::add_line_to_point(Some(&path), std::ptr::null(), tip, PILL / 2.0);
+    CGMutablePath::add_line_to_point(Some(&path), std::ptr::null(), tail, PILL / 2.0 - 6.0);
+    arrow.setPath(Some(&path));
+    arrow.setFillColor(None);
+    arrow.setLineWidth(2.0);
+    arrow.setLineCap(kCALineCapRound);
+    arrow.setLineJoin(kCALineJoinRound);
+    arrow.setContentsScale(scale);
+    arrow.setFrame(NSRect::new(NSPoint::new(if back { 0.0 } else { width - PILL }, 0.0), NSSize::new(PILL, PILL)));
+    let layer = CALayer::new();
+    layer.setCornerRadius(PILL / 2.0);
+    layer.setCornerCurve(kCACornerCurveContinuous);
+    layer.setBorderWidth(1.0);
+    layer.setShadowOpacity(0.28);
+    layer.setShadowRadius(8.0);
+    layer.setShadowOffset(NSSize::new(0.0, -2.0));
+    layer.setZPosition(1000.0);
+    layer.addSublayer(&text);
+    layer.addSublayer(&arrow);
+    let y = (edge.origin.y + edge.size.height * y - PILL / 2.0).clamp(edge.origin.y + IN, (edge.origin.y + edge.size.height - PILL - IN).max(edge.origin.y + IN)).round();
+    let p = Pill { layer, text, arrow, width, edge, y, back, dark, ready: false };
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    paint(&p);
+    draw_at(&p, 0.0);
+    holder.setWantsLayer(true);
+    holder.layer()?.addSublayer(&p.layer);
+    CATransaction::commit();
+    Some(p)
+  }
+
+  fn colour(hex: u32) -> objc2_core_foundation::CFRetained<CGColor> {
+    let c = |shift: u32| f64::from((hex >> shift) & 0xff) / 255.0;
+    CGColor::new_srgb(c(16), c(8), c(0), 1.0)
+  }
+  /// Its colours: blue once letting go would go there.
+  fn paint(p: &Pill) {
+    let (fill, line, ink) = match (p.ready, p.dark) {
+      (true, true) => (0x3f7ae0, 0x5b91ee, 0xffffff),
+      (true, false) => (0x2f6fde, 0x2f6fde, 0xffffff),
+      (false, true) => (0x2c2c31, 0x4a4a51, 0xd1d1d6),
+      (false, false) => (0xffffff, 0xd2d2d8, 0x3c3c43),
+    };
+    p.layer.setBackgroundColor(Some(&colour(fill)));
+    p.layer.setBorderColor(Some(&colour(line)));
+    p.text.setForegroundColor(Some(&colour(ink)));
+    p.arrow.setStrokeColor(Some(&colour(ink)));
+  }
+  /// Placed `share` of the way in (1, its resting place; a little past it as the fingers go on).
+  fn draw_at(p: &Pill, share: f64) {
+    let (out, rest) = (-p.width - 12.0, IN);
+    let from_edge = out + (rest - out) * share;
+    let x = if p.back { p.edge.origin.x + from_edge } else { p.edge.origin.x + p.edge.size.width - from_edge - p.width };
+    p.layer.setFrame(NSRect::new(NSPoint::new(x, p.y), NSSize::new(p.width, PILL)));
+  }
+  fn draw(p: &mut Pill, far: f64) {
+    let t = (far / FAR).clamp(0.0, 1.0);
+    // (Quick to show, slowing as it arrives; then giving a little.)
+    let past = (far - FAR).max(0.0);
+    let share = 1.0 - (1.0 - t).powi(2) + 0.06 * (1.0 - (-past / 120.0).exp());
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    draw_at(p, share);
+    CATransaction::commit();
+    if p.ready != (far >= FAR) {
+      p.ready = far >= FAR;
+      CATransaction::begin();
+      CATransaction::setAnimationDuration(0.12);
+      paint(p);
+      CATransaction::commit();
+      // A tap felt through the trackpad, on reaching it.
+      if p.ready { unsafe {
+        let hand: Retained<AnyObject> = msg_send![class!(NSHapticFeedbackManager), defaultPerformer];
+        let _: () = msg_send![&hand, performFeedbackPattern: 1isize, performanceTime: 1usize];
+      } }
+    }
+  }
+  /// Let go: gone there, it fades where it is; else back out of the edge it came from.
+  fn leave(p: Pill, gone: bool) {
+    let layer = p.layer.clone();
+    let done = RcBlock::new(move || layer.removeFromSuperlayer());
+    CATransaction::begin();
+    CATransaction::setAnimationDuration(if gone { 0.35 } else { 0.2 });
+    unsafe { CATransaction::setCompletionBlock(Some(&done)); }
+    if gone { p.layer.setOpacity(0.0); } else { draw_at(&p, 0.0); }
+    CATransaction::commit();
+  }
+
+  /// For checking (development builds): `swipe <dx> [<dy>] [hold]` over a page, stepped as a
+  /// trackpad's would be, the page told of each step as its own events would tell it.
+  #[cfg(debug_assertions)]
+  pub fn fake(view: usize, dx: f64, dy: f64, stage: usize) -> bool {
+    let web = unsafe { Retained::retain(view as *mut NSView) }.expect("a page");
+    let phase = match stage { 0 => NSEventPhase::Began, 1 => NSEventPhase::Changed, _ => NSEventPhase::Ended };
+    step(phase, NSEventPhase::empty(), dx, dy, || WEB_CARDS.with_borrow(|all| all.contains(&view)).then_some((web, 0.5)))
+  }
+  /// The pill as it stands, said, and drawn to a picture.
+  #[cfg(debug_assertions)]
+  pub fn look(file: &str) -> String {
+    NOW.with_borrow(|now| {
+      let Some(s) = now.as_ref() else { return "nothing".into() };
+      let Some(p) = s.pill.as_ref() else { return format!("no pill, {:?}, not {}", s.said, s.not) };
+      unsafe {
+        let (w, h) = ((p.width * 2.0) as isize, (PILL * 2.0) as isize);
+        let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), alloc];
+        let rep: *mut AnyObject = msg_send![rep, initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(), pixelsWide: w, pixelsHigh: h, bitsPerSample: 8isize, samplesPerPixel: 4isize, hasAlpha: true, isPlanar: false, colorSpaceName: &*NSString::from_str("NSDeviceRGBColorSpace"), bytesPerRow: 0isize, bitsPerPixel: 0isize];
+        let context: Retained<objc2_app_kit::NSGraphicsContext> = msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: rep];
+        let cg = context.CGContext();
+        objc2_core_graphics::CGContext::scale_ctm(Some(&cg), 2.0, 2.0);
+        p.layer.renderInContext(&cg);
+        let props: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionary];
+        let png: Retained<AnyObject> = msg_send![rep, representationUsingType: 4usize, properties: &*props];
+        let _: bool = msg_send![&png, writeToFile: &*NSString::from_str(file), atomically: true];
+      }
+      format!("pill {:?} in {:?}, ready {}", p.layer.frame(), p.edge, p.ready)
+    })
+  }
+}
+
 /// A card's right-click menu, aware of what was right-clicked and what else is on the board (the
 /// user's choice, 2026-12-18): with a web address highlighted, it starts with opening it in a new
 /// web card, or in one already there. What's highlighted is sent by a script in a world of its own
@@ -534,6 +902,11 @@ mod files {
 fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<String>, x: f64, y: f64, w: f64, h: f64, clear: Option<bool>) -> Result<(), String> {
   let window = app.get_window("main").ok_or("no window")?;
   let site = url.starts_with("http");
+  // A web card's page: a site, or a new card's, which becomes one.
+  #[cfg(target_os = "macos")]
+  let named = label.clone();
+  #[cfg(target_os = "macos")]
+  let web_card = label.starts_with("v-") && (site || url.starts_with("home.html"));
   let target = if site { WebviewUrl::External(Url::parse(&url).map_err(|e| e.to_string())?) } else { WebviewUrl::App(url.into()) };
   let bar = app.clone();
   let mut builder = WebviewBuilder::new(&label, target)
@@ -576,7 +949,11 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   }
   let view = window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
   #[cfg(target_os = "macos")]
-  if clear != Some(true) { let _ = view.with_webview(|page| unsafe { menus::listen(page.inner()) }); }
+  if clear != Some(true) { let _ = view.with_webview(move |page| unsafe {
+    menus::listen(page.inner());
+    swipe::listen(page.inner(), web_card);
+    if web_card { history::watch(page.inner(), named); }
+  }); }
   Ok(())
 }
 
@@ -1537,7 +1914,11 @@ fn window_radius(app: tauri::AppHandle) -> f64 {
 #[tauri::command]
 fn view_close(app: tauri::AppHandle, label: String) {
   if let Some(view) = app.get_webview(&label) {
-    let _ = view.with_webview(|page| holder::remove(page.inner()));
+    let _ = view.with_webview(|page| {
+      #[cfg(target_os = "macos")]
+      unsafe { history::forget(page.inner()); }
+      holder::remove(page.inner());
+    });
     let head = label.clone();
     let _ = app.run_on_main_thread(move || holder::forget_head(&head));
     let _ = view.close();
@@ -1768,7 +2149,7 @@ fn tell(app: &tauri::AppHandle, title: String, text: String) {
 // release reaches only Dev, a Beta one Beta and Dev, a Stable one all three, whichever's newest. An
 // installed copy looks at launch and every 4 hours (and from Check for Updates…), downloads a newer
 // version and puts it in place of itself, then the window offers Restart to Update; quit instead,
-// the new version opens next time. The track is chosen in Settings (a card, not built yet:
+// the new version opens next time. The track is chosen in Settings (settings.html:
 // `update_track`, `set_update_track`, `update_go_back`), kept in the app's config folder; until one
 // is chosen, a copy is on its own version's track (a Dev release's on Dev). Moving
 // to a track whose version is older than this one's, the user is offered it; refused, they stay
@@ -1778,7 +2159,8 @@ fn tell(app: &tauri::AppHandle, title: String, text: String) {
 const TRACKS: [&str; 3] = ["stable", "beta", "dev"];
 
 fn track_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-  app.path().app_config_dir().ok().map(|d| d.join("update-track"))
+  // (A development build's apart from the installed copy's, as its data is.)
+  app.path().app_config_dir().ok().map(|d| if cfg!(debug_assertions) { d.join("Development") } else { d }.join("update-track"))
 }
 /// The track chosen, else this copy's own (the user's choice, 2026-12-14: a copy installed from a
 /// Dev release is on Dev, and so on).
@@ -1862,16 +2244,25 @@ async fn update_once(app: &tauri::AppHandle, asked: bool, back: bool) -> Option<
   }
 }
 
-/// The track, this copy's version and the track's newest (for Settings).
+/// The track and this copy's version (for Settings), and with `look`, the track's version if it's
+/// older than this one, to go back to.
 #[tauri::command]
-async fn update_track(app: tauri::AppHandle) -> Value {
+async fn update_track(app: tauri::AppHandle, look: bool) -> Value {
   let track = update_track_of(&app);
-  let newest = match updater_for(&app, &track, true) {
-    Ok(updater) => updater.check().await.ok().flatten().map(|u| u.version),
-    Err(_) => None,
-  };
-  json!({ "track": track, "version": app.package_info().version.to_string(), "newest": newest.unwrap_or_else(|| app.package_info().version.to_string()) })
+  let current = app.package_info().version.clone();
+  let mut older = None;
+  if look {
+    if let Ok(updater) = updater_for(&app, &track, true) {
+      let there = updater.check().await.ok().flatten().map(|u| u.version);
+      older = there.filter(|v| semver::Version::parse(v).is_ok_and(|v| rank(&v) < rank(&current)));
+    }
+  }
+  json!({ "track": track, "version": current.to_string(), "older": older, "development": cfg!(debug_assertions), "ready": UPDATE_READY.lock().unwrap().clone() })
 }
+
+/// Check for Updates… (Settings).
+#[tauri::command]
+fn update_check(app: tauri::AppHandle) { check_for_updates(&app); }
 
 /// Moves to a track. A newer version there is installed as any update is; an older one isn't, and
 /// is given back (`older`) for Settings to offer (`update_go_back`).
@@ -1963,11 +2354,12 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
   let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
   let quit = MenuItem::with_id(app, "quit", format!("Quit {NAME}"), true, Some("CmdOrCtrl+Q"))?;
+  let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
   let updates = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;
   let sep = || PredefinedMenuItem::separator(app);
   let about = tauri::menu::AboutMetadata { name: Some(NAME.into()), ..Default::default() };
   let app_menu = Submenu::with_items(app, NAME, true, &[
-    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?,
+    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?, &settings, &sep()?,
     &PredefinedMenuItem::hide(app, Some(&format!("Hide {NAME}")))?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
@@ -1981,6 +2373,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   app.on_menu_event(|app, event| match event.id().as_ref() {
     "close-card" => { let _ = app.emit_to("main", "close-card", ()); }
     "quit" => ask_quit(app.clone()),
+    "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
     "check-updates" => check_for_updates(app),
     _ => {}
   });
@@ -1990,7 +2383,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_get, threads::thread_send, threads::thread_retry, threads::thread_stop, threads::thread_delete, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_get, threads::thread_send, threads::thread_retry, threads::thread_stop, threads::thread_delete, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2040,6 +2433,8 @@ fn main() {
         transient(&bar);
       }
       if let Ok(ns) = main.ns_window() { holder::route_moves(ns); }
+      #[cfg(target_os = "macos")]
+      swipe::watch();
       // The dock: a small floating bar at the window's bottom, centred (dock.html), over the cards.
       tauri::WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("dock.html".into()))
         .parent(&main)?
@@ -2147,6 +2542,24 @@ fn main() {
           #[cfg(all(target_os = "macos", debug_assertions))]
           if let Some(what) = js.strip_prefix("type ").map(String::from) {
             let _ = handle.run_on_main_thread(move || eprintln!("eval drag: typed, {}", unsafe { menus::typed(&what) }));
+            continue;
+          }
+          // (`swipe <dx> <dy> <selector>`: two fingers swiped over a web card's page, and let go.)
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(what) = js.strip_prefix("swipe ").map(String::from) {
+            let parts: Vec<&str> = what.trim().splitn(3, ' ').collect();
+            let n = |i: usize| parts.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            let (dx, dy, on) = (n(0) / 20.0, n(1) / 20.0, json!(parts.get(2).copied().unwrap_or("body")).to_string());
+            let (Some(view), Some(page)) = (handle.get_webview(label), holder::page_of(label)) else { eprintln!("eval drag: no page"); continue };
+            for i in 0..22 {
+              let _ = view.eval(format!("document.querySelector({on}).dispatchEvent(new WheelEvent('wheel', {{ deltaX: {}, deltaY: {}, bubbles: true, cancelable: true, composed: true }}))", -dx, -dy));
+              let _ = handle.run_on_main_thread(move || {
+                if i == 21 { eprintln!("eval drag: {}", swipe::look("/tmp/openp41ge-swipe.png")); }
+                let passed = swipe::fake(page, dx, dy, if i == 0 { 0 } else if i == 21 { 2 } else { 1 });
+                if i == 20 { eprintln!("eval drag: the page gets it: {passed}"); }
+              });
+              std::thread::sleep(std::time::Duration::from_millis(16));
+            }
             continue;
           }
           #[cfg(all(target_os = "macos", debug_assertions))]

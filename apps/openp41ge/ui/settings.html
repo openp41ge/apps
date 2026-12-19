@@ -1,0 +1,172 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<style>
+  /* The Settings tab's page (the user's choice, 2026-12-19: in Home's style). Only settings that do
+   * something are here; each is kept as it's chosen, with nothing to save. */
+  :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
+    --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
+    --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
+  html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; cursor: default; }
+  img { -webkit-user-drag: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 44px 24px 32px; }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 34px 0 4px; }
+  h2:first-child { margin-top: 0; }
+  .hint { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+  /* One of a few: a tile each, the one chosen outlined. */
+  .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+  .choices.wide { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .choice { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: inherit; font: inherit; text-align: left; outline: 0; }
+  .choice:hover { background: var(--hover); }
+  .choice[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .choice:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .choice .ico { flex: none; width: 20px; height: 20px; border-radius: 5px; background: var(--tile); display: grid; place-items: center; overflow: hidden; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .choice .ico img { width: 20px; height: 20px; }
+  .choice .words { min-width: 0; }
+  .choice .name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .choice .line { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--muted); -webkit-user-select: text; user-select: text; }
+  .row { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); }
+  .row .said { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; }
+  .row .said span { display: block; color: var(--muted); font-size: 12px; }
+  .row .said span:empty { display: none; }
+  .button { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--tile); color: var(--text); font: inherit; font-size: 12.5px; }
+  .button:hover { background: var(--hover); }
+  .button[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h2 id="engine-title">Search engine</h2>
+  <p class="hint">Used when you search from Home or a web card.</p>
+  <div class="choices" id="engines" role="radiogroup" aria-labelledby="engine-title"></div>
+
+  <h2 id="ai-title">AI for new threads</h2>
+  <p class="hint">You can still pick the other one as you start a thread, and the next thread then starts with that one.</p>
+  <div class="choices wide" id="ais" role="radiogroup" aria-labelledby="ai-title"></div>
+
+  <h2 id="track-title">Updates</h2>
+  <p class="hint">Which versions openp41ge updates itself to.</p>
+  <div class="choices wide" id="tracks" role="radiogroup" aria-labelledby="track-title"></div>
+  <div class="row"><div class="said"><b id="version"></b><span id="update-note"></span></div>
+    <button class="button" id="back" hidden></button><button class="button" id="restart" hidden>Restart to Update</button><button class="button" id="check">Check for Updates…</button></div>
+</main>
+<script src="sites.js"></script>
+<script>
+const { invoke } = window.__TAURI__.core;
+const $ = (id) => document.getElementById(id);
+const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
+
+// One of a few, as tiles: Tab goes to the one chosen, the arrows choose another.
+function choices(box, list, chosen, choose) {
+  const tiles = list.map((it) => {
+    const tile = el('button', 'choice'), words = el('div', 'words');
+    tile.setAttribute('role', 'radio');
+    tile.dataset.id = it.id;
+    words.append(el('div', 'name', it.name));
+    if (it.line != null) words.append(el('div', 'line', it.line));
+    if (it.home) {
+      const ico = el('span', 'ico', it.name[0]);
+      iconOf(it.home).then((icon) => { if (icon) ico.replaceChildren(Object.assign(el('img'), { src: icon, alt: '' })); });
+      tile.append(ico);
+    }
+    tile.append(words);
+    tile.addEventListener('click', () => { if (tile.getAttribute('aria-checked') !== 'true') { show(it.id); choose(it.id); } });
+    return tile;
+  });
+  box.addEventListener('keydown', (event) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key], at = tiles.indexOf(document.activeElement);
+    if (!by || at < 0) return;
+    event.preventDefault();
+    const to = tiles[(at + by + tiles.length) % tiles.length];
+    to.focus();
+    to.click();
+  });
+  const show = (id) => { for (const tile of tiles) { const on = tile.dataset.id === id; tile.setAttribute('aria-checked', on); tile.tabIndex = on ? 0 : -1; } };
+  box.replaceChildren(...tiles);
+  show(chosen);
+  return show;
+}
+
+// --- The search engine, and the AI for new threads: kept where Home and the cards keep them ----
+const engineKept = () => (ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0]).id;
+const showEngine = choices($('engines'), ENGINES, engineKept(), (id) => localStorage.setItem('search-engine', id));
+
+const AIS = [
+  { id: 'claude', name: 'Claude', line: 'Through Claude Code', tool: 'Claude Code', get: 'claude.com/claude-code', signIn: 'claude auth login' },
+  { id: 'chatgpt', name: 'ChatGPT', line: 'Through Codex', tool: 'Codex', get: 'developers.openai.com/codex', signIn: 'codex login' },
+];
+const aiKept = () => (AIS.find((a) => a.id === localStorage.getItem('thread-ai')) ?? AIS[0]).id;
+const showAi = choices($('ais'), AIS, aiKept(), (id) => localStorage.setItem('thread-ai', id));
+// Whether each can be used, asked again each time Settings is shown.
+const lookAtAis = () => invoke('ais').then((states) => {
+  for (const { id, tool, get, signIn } of AIS) {
+    $('ais').querySelector(`[data-id="${id}"] .line`).textContent = { ready: `Ready, through ${tool}`, missing: `Needs ${tool}, from ${get}`, 'signed-out': `${tool} isn’t signed in: run “${signIn}” in Terminal` }[states[id]] ?? `Through ${tool}`;
+  }
+}).catch(() => {});
+
+// --- Updates ------------------------------------------------------------------------------------
+const TRACKS = [
+  { id: 'stable', name: 'Stable', line: 'Finished versions' },
+  { id: 'beta', name: 'Beta', line: 'New features early, mostly tested' },
+  { id: 'dev', name: 'Dev', line: 'The newest work, which may break' },
+];
+const note = (text) => { $('update-note').textContent = text; };
+const offerBack = (version) => {
+  $('back').hidden = !version;
+  $('back').textContent = version ? `Go Back to ${version}` : '';
+};
+let development = false;
+let asked = 0; // (the last track chosen: an answer about one before it is dropped)
+const showTrack = choices($('tracks'), TRACKS, null, async (track) => {
+  const mine = ++asked, name = TRACKS.find((t) => t.id === track).name;
+  offerBack(null);
+  note(`Looking for the newest ${name} version…`);
+  try {
+    const found = await invoke('set_update_track', { track });
+    if (mine !== asked) return;
+    offerBack(development ? null : found.older);
+    note(found.older ? `The newest ${name} version, ${found.older}, is older than this one. You can stay on this one until ${name} passes it.`
+      : found.newer ? `${found.newer} is out. This development build doesn’t update itself.`
+      : found.installed ? `${found.installed} is installed. Restart to open it.` : `You’re on ${name}.`);
+    $('restart').hidden = !found.installed;
+  } catch {
+    if (mine === asked) note(`You’re on ${name}, but its versions couldn’t be looked up just now.`);
+  }
+});
+async function lookAtUpdates() {
+  const mine = asked;
+  const now = await invoke('update_track', { look: false });
+  development = now.development;
+  $('version').textContent = `openp41ge ${now.version}`;
+  $('restart').hidden = !now.ready;
+  if (mine !== asked) return;
+  showTrack(now.track);
+  if (now.ready) note(`${now.ready} is installed. Restart to open it.`);
+  else if (development) note('A development build, which doesn’t update itself.');
+  if (development || now.ready) return;
+  const { older } = await invoke('update_track', { look: true });
+  if (mine === asked) offerBack(older);
+}
+$('check').addEventListener('click', () => invoke('update_check'));
+$('restart').addEventListener('click', () => invoke('update_restart'));
+$('back').addEventListener('click', async () => {
+  const mine = ++asked;
+  note('Installing…');
+  const version = await invoke('update_go_back').catch(() => null);
+  if (mine !== asked) return;
+  if (version) { offerBack(null); $('restart').hidden = false; note(`${version} is installed. Restart to open it.`); } else note('It couldn’t be installed.');
+});
+
+// Shown again, or changed in a card meanwhile.
+addEventListener('storage', () => { showEngine(engineKept()); showAi(aiKept()); });
+const look = () => { lookAtAis(); lookAtUpdates(); };
+addEventListener('focus', look);
+look();
+// (Nothing dropped here opens in its place.)
+addEventListener('dragover', (event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'none'; });
+addEventListener('drop', (event) => event.preventDefault());
+</script>
+</body>
+</html>

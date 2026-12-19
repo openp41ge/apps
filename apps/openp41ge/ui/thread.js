@@ -28,6 +28,10 @@ function showAi() {
 const look = () => invoke('ais').then((found) => { states = found; showAi(); });
 for (const b of $('ai').children) b.addEventListener('click', () => { ai = b.dataset.ai; localStorage.setItem('thread-ai', ai); showAi(); ask.focus(); });
 
+// (Chosen in Settings, or in another card: taken by a card with nothing written in it yet, such as
+// the one kept ready in the dock.)
+addEventListener('storage', (e) => { if (e.key === 'thread-ai' && AIS[e.newValue] && !thread && !ask.value.trim()) { ai = e.newValue; showAi(); } });
+
 // A box grows with what's typed; Return sends it (Shift-Return a new line).
 function box(field, form, changed) {
   const fit = () => { field.style.height = 'auto'; field.style.height = `${field.scrollHeight}px`; changed(); };
@@ -127,7 +131,7 @@ function show(t) {
   });
   if (!t.busy) writing = null;
   $('said').replaceChildren(...all);
-  $('stop').hidden = !t.busy;
+  showButton();
   if (stay) talk.scrollTop = talk.scrollHeight;
 }
 // Drawn once a frame, however many pieces arrive in it.
@@ -158,7 +162,17 @@ listen('thread-gone', ({ payload }) => {
   showList();
 });
 
-const fitNext = box(next, $('more'), () => { $('send').disabled = !next.value.trim(); });
+// One button, never two (the user's choice, 2026-12-19): Stop while a reply is being written, and
+// Send otherwise, or once something's written, which then waits in line.
+let stopShown = 0;
+function showButton() {
+  const words = !!next.value.trim(), stop = !!thread?.busy && !words;
+  if (stop && $('stop').hidden) stopShown = performance.now();
+  $('stop').hidden = !stop;
+  $('send').hidden = stop;
+  $('send').disabled = !words;
+}
+const fitNext = box(next, $('more'), showButton);
 $('more').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = next.value;
@@ -172,7 +186,12 @@ $('more').addEventListener('submit', async (e) => {
     $('sharing').textContent = `That wasn’t sent: ${error}`;
   }
 });
-$('stop').addEventListener('click', () => invoke('thread_stop', { id: thread.id }));
+$('stop').addEventListener('click', () => {
+  // (Send pressed twice: the second press lands on Stop, just put in its place.)
+  if (performance.now() - stopShown < 500) return;
+  invoke('thread_stop', { id: thread.id });
+  next.focus();
+});
 
 // The card with the keys has its box ready to type in.
 addEventListener('focus', () => {
