@@ -716,6 +716,7 @@ function render() {
   drawTabs();
   if (!t) return;
   tellWebCards(t);
+  tellThreadCards();
   if (t.page) return drawPage(t.page);
   const layout = t.mode === 'focus' ? focusLayout(t) : canvasLayout(t);
   // On whole screen pixels, so a page cut round a card in front meets its edges exactly (at a
@@ -1204,6 +1205,15 @@ function tellWebCards(t) {
   if (key === webCardsTold) return;
   webCardsTold = key;
   invoke('web_cards', { cards });
+}
+// Where the thread cards are, and the thread each shows, for the tabs' managers (manager.rs).
+let threadCardsTold = '[]';
+function tellThreadCards() {
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread').map((c) => ({ view: c.view, tab: t.key, thread: c.thread ?? null })));
+  const key = JSON.stringify(cards);
+  if (key === threadCardsTold) return;
+  threadCardsTold = key;
+  invoke('thread_cards', { cards });
 }
 const cardOfView = (view) => tab()?.cards.find((c) => c.view === view);
 async function openAddress({ url, card: view }) {
@@ -1749,7 +1759,7 @@ function tellHead(t, f) {
 const MENU = { w: 260, h: 160 };
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 let menuOpened = -1e9, menuOf = null, menuAt = null, menuClosed = { card: null, at: 0 };
-const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: card.kind === 'pdf' && card.pages ? { pages: card.pages, layout: card.layout } : null, opening });
+const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: card.kind === 'pdf' && card.pages ? { pages: card.pages, layout: card.layout } : null, thread: card.kind === 'thread', opening });
 function toggleMenu(t, card, f, payload) {
   // (Its ⋯ pressed again while it's open: the menu closed as the press took the keys, so not again.)
   if (menuOf === card.id || (menuClosed.card === card.id && performance.now() - menuClosed.at < 300)) return closeMenu();
@@ -1805,6 +1815,10 @@ listen('menu-act', ({ payload }) => {
     // A PDF's: how its pages are laid out, the menu staying to show it; and Find, which closes it,
     // the typing going to the card.
     case 'layout-single': case 'layout-two': case 'layout-book': window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break;
+    case 'record':
+      closeMenu();
+      window.__TAURI__.event.emitTo(card.view, 'record-open', { card: card.id });
+      return;
     case 'find':
       closeMenu();
       invoke('view_focus', { label: card.view, again: true }).then(() => window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: 'find' }));

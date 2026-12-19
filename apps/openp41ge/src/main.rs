@@ -1,6 +1,7 @@
 // openp41ge, on Tauri: one window, its bar a page of our own (bar.html) under every other
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
+mod manager;
 mod threads;
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, sync::Mutex};
@@ -2383,7 +2384,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_get, threads::thread_send, threads::thread_retry, threads::thread_stop, threads::thread_delete, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::thread_record, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, docs_drop, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2409,6 +2410,7 @@ fn main() {
       let assets = app.asset_resolver();
       openp41ge_convert::use_bundled(move |file| assets.get(format!("reader/fonts/{file}")).map(|a| a.bytes));
       watch_updates(app.handle());
+      { let app = app.handle().clone(); std::thread::spawn(move || threads::end_left_behind(&app)); }
       watch_spaces(app.handle());
       // The focus zone's half bars, at the top and bottom of each of its edges, over the cards (its
       // whole bars, in the middle, are the bar's page's, under them).

@@ -1,5 +1,5 @@
-// A thread card: a new thread and those before it, then the thread itself (src/threads.rs keeps it
-// and runs the user's AI; this shows it).
+// A thread card: a new thread and those before it, then the thread itself. It isn't a chat with an
+// AI: it shows a history the app keeps and the tab's manager, an AI, curates (src/manager.rs).
 import { written } from './written.js';
 const { invoke } = window.__TAURI__.core;
 const { emitTo, listen } = window.__TAURI__.event;
@@ -8,8 +8,30 @@ const el = (tag, className, text) => Object.assign(document.createElement(tag), 
 const params = new URLSearchParams(location.search), CARD = params.get('card');
 
 const AIS = { claude: { name: 'Claude', maker: 'Anthropic', tool: 'Claude Code', get: 'claude.com/claude-code', signIn: 'claude auth login' }, chatgpt: { name: 'ChatGPT', maker: 'OpenAI', tool: 'Codex', get: 'developers.openai.com/codex', signIn: 'codex login' } };
-// What's shared, and with whom. (Nothing in the tab yet: only what's typed here.)
-const sharing = (ai) => `${AIS[ai].name} can’t see your cards yet. What you write here is sent to ${AIS[ai].maker}.`;
+// What's shared, and with whom. (No cards yet: only what's in the tab's threads, which share it.)
+const sharing = (ai) => `${AIS[ai].name} can’t see your cards yet. What you write is sent to ${AIS[ai].maker}, and can be used in any of this tab’s threads.`;
+// The card's tab: its AI, once it has one, and how many threads it has.
+let tab = null;
+const lookAtTab = async () => {
+  tab = await invoke('thread_tab').catch(() => null);
+  if (tab?.ai) ai = tab.ai;
+  showAi();
+  if (thread) showWho();
+};
+listen('tab-ai', () => lookAtTab());
+// Asked before the tab's AI is changed with threads in it, or a thread is given to another.
+function sure(where, words, yes, no, go) {
+  const box = el('div', 'sureness', words), row = el('div'), keep = el('button', 'small', no), change = el('button', 'small go', yes);
+  for (const b of [keep, change]) b.type = 'button';
+  row.append(keep, change);
+  box.append(row);
+  keep.addEventListener('click', () => box.remove());
+  change.addEventListener('click', async () => { change.disabled = true; try { await go(); box.remove(); } catch (error) { change.disabled = false; row.before(el('p', '', `${error}`)); } });
+  where.replaceChildren(box);
+  keep.focus();
+}
+const both = (to, had) => `so both ${AIS[had].maker} and ${AIS[to].maker} will have this data.`;
+const changeAi = (to, where) => sure(where, `${AIS[to].name} will be given this tab’s threads from now on. ${AIS[tab.ai].name} has already seen them, ${both(to, tab.ai)}`, `Use ${AIS[to].name}`, `Keep ${AIS[tab.ai].name}`, () => invoke('thread_tab_ai', { ai: to }));
 
 // --- A new thread -------------------------------------------------------------------------------
 
@@ -26,11 +48,21 @@ function showAi() {
   start.disabled = !ask.value.trim() || (states[ai] ?? 'ready') !== 'ready';
 }
 const look = () => invoke('ais').then((found) => { states = found; showAi(); });
-for (const b of $('ai').children) b.addEventListener('click', () => { ai = b.dataset.ai; localStorage.setItem('thread-ai', ai); showAi(); ask.focus(); });
+for (const b of $('ai').children) b.addEventListener('click', async () => {
+  const to = b.dataset.ai;
+  if (to === ai) return;
+  // (One for the whole tab: with threads in it, the user's asked first.)
+  if (tab?.ai && tab.threads) return changeAi(to, $('problem'));
+  ai = to;
+  localStorage.setItem('thread-ai', ai);
+  if (tab?.ai) await invoke('thread_tab_ai', { ai }).catch(() => {});
+  showAi();
+  ask.focus();
+});
 
 // (Chosen in Settings, or in another card: taken by a card with nothing written in it yet, such as
 // the one kept ready in the dock.)
-addEventListener('storage', (e) => { if (e.key === 'thread-ai' && AIS[e.newValue] && !thread && !ask.value.trim()) { ai = e.newValue; showAi(); } });
+addEventListener('storage', (e) => { if (e.key === 'thread-ai' && AIS[e.newValue] && !tab?.ai && !thread && !ask.value.trim()) { ai = e.newValue; showAi(); } });
 
 // A box grows with what's typed; Return sends it (Shift-Return a new line).
 function box(field, form, changed) {
@@ -61,7 +93,7 @@ async function showList() {
     row.tabIndex = 0;
     row.setAttribute('role', 'button');
     row.append(el('b', '', t.title), el('span', '', `${AIS[t.ai]?.name ?? ''} · ${t.busy ? 'Writing…' : when(t.used)}${t.last ? ` · ${t.mine ? 'You: ' : ''}${t.last}` : ''}`));
-    const go = () => invoke('thread_get', { id: t.id }).then(open, showList);
+    const go = () => invoke('thread_get', { id: t.id }).then(open, (error) => { showList(); $('problem').textContent = `${error}`; });
     row.addEventListener('click', go);
     row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); } });
     const bin = Object.assign(el('button', 'bin'), { innerHTML: BIN, title: 'Delete the thread' });
@@ -82,55 +114,101 @@ async function showList() {
 
 // --- A thread -----------------------------------------------------------------------------------
 
-let thread = null, writing = null; // (the reply being written: its element and its words so far)
+let thread = null;
+const writing = new Map(); // each reply being written, by its task: { text, el, box }
 const talk = $('talk'), next = $('next');
 function open(t) {
   thread = null;
+  writing.clear();
   document.body.classList.add('talking');
   show(t);
   talk.scrollTop = talk.scrollHeight;
-  $('who').textContent = AIS[t.ai].name;
-  $('sharing').textContent = sharing(t.ai);
   // Its card is this thread's now, named after it, and comes back with it next time.
   emitTo('main', 'thread-card', { card: CARD, thread: t.id, title: t.title });
+  lookAtTab();
   next.focus();
 }
 const atEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
+// The AI it's with, and what's shared; and if it's been brought to a tab with another, whether to
+// give it that one.
+function showWho() {
+  const with_ = tab?.ai ?? thread.ai, ask = thread.confirm;
+  $('who').textContent = AIS[with_].name;
+  $('sharing').textContent = sharing(with_);
+  $('more').hidden = $('sharing').hidden = !!ask;
+  if (!ask) { if ($('switch').dataset.brought) { $('switch').replaceChildren(); delete $('switch').dataset.brought; } return; }
+  if ($('switch').dataset.brought) return;
+  $('switch').dataset.brought = 1;
+  const id = thread.id, had = ask.seen.map((a) => AIS[a].name).join(' and ');
+  sure($('switch'), `This tab uses ${AIS[ask.uses].name}, and this thread was with ${had}. To go on with it here, ${AIS[ask.uses].name} will be given it, ${both(ask.uses, ask.seen[0])}`, `Give It to ${AIS[ask.uses].name}`, 'Not Now', async () => show(await invoke('thread_get', { id, sure: true })));
+  // (Not now: back to the list, the thread as it was.)
+  $('switch').querySelector('button').addEventListener('click', () => { delete $('switch').dataset.brought; close(); });
+}
+$('who').addEventListener('click', () => {
+  if ($('switch').childElementCount) return $('switch').replaceChildren();
+  if (tab?.ai) changeAi(tab.ai === 'claude' ? 'chatgpt' : 'claude', $('switch'));
+});
+const working = (words) => { const w = Object.assign(el('div', 'working'), { innerHTML: '<i></i>' }); w.append(words); return w; };
 function show(t) {
   const stay = atEnd();
   thread = t;
-  const all = [];
-  let ahead = 0;
+  const all = [], name = AIS[tab?.ai ?? t.ai].name, still = new Set();
+  // What's being done for each message that's not been answered, under it.
+  const trouble = (words, problem) => {
+    const box = el('div', 'trouble'), again = el('button', 'small', 'Try Again');
+    again.addEventListener('click', () => { again.disabled = true; invoke('thread_retry', { id: t.id }).catch(() => { again.disabled = false; }); });
+    box.append(el('span', '', words), again);
+    box.title = problem ?? '';
+    return box;
+  };
+  const how = (m) => {
+    const b = el('button', 'link how', m.by === 'manager' ? 'Answered by the manager' : 'How this was answered');
+    b.addEventListener('click', () => openRecord(m.run));
+    return b;
+  };
   t.messages.forEach((m, i) => {
-    if (m.by !== 'user') {
-      const reply = written(m.text, goTo);
-      if (m.stopped) reply.append(el('p', 'cut', m.text ? 'Stopped there.' : 'Stopped before it wrote anything.'));
-      all.push(reply);
+    if (m.by === 'user') {
+      all.push(el('div', `mine${m.state === 'waiting' ? ' waiting' : m.state === 'cancelled' ? ' off' : ''}`, m.text));
+      const after = t.messages[i + 1];
+      // Not decided yet: said once, under the last of those together. (Not with the manager stopped.)
+      if (m.state === 'queued' && !t.problem && !(after?.by === 'user' && after.state === 'queued')) all.push(working(`${name} is thinking…`));
+      if ((m.state === 'stopped' || m.state === 'cancelled') && !t.messages.some((o) => o.to?.includes(m.id))) all.push(el('div', 'under', m.state === 'stopped' ? 'Stopped' : 'Cancelled'));
+      // One problem said once, under the last message it stopped.
+      if (m.state === 'failed' && !(after?.by === 'user' && after.state === 'failed' && after.problem === m.problem)) all.push(trouble(m.problem ?? 'This wasn’t answered.'));
       return;
     }
-    const asking = t.busy && m.state === 'waiting' && !ahead, waits = m.state === 'waiting' && !asking;
-    all.push(el('div', `mine${waits ? ' waiting' : ''}`, m.text));
-    if (asking) {
-      writing = { text: t.soFar ?? '', el: el('div', 'reply') };
-      writing.box = el('div');
-      writing.box.append(writing.el, Object.assign(el('div', 'working'), { innerHTML: '<i></i>' }));
-      writing.box.lastChild.append(`${AIS[t.ai].name} is ${t.soFar ? 'writing' : 'thinking'}…`);
-      all.push(writing.box);
-      drawWriting();
+    if (m.waiting) {
+      const box = el('div', 'waits'), cancel = el('button', 'link', 'Cancel');
+      box.append(el('i'), el('span', '', m.text), cancel);
+      cancel.addEventListener('click', () => { cancel.disabled = true; for (const message of m.to) invoke('thread_cancel', { id: t.id, message }); });
+      all.push(box);
+      return;
     }
-    if (m.state === 'waiting') ahead += 1;
-    // Said once, under the last of them, so messages waiting stack together.
-    if (waits && t.messages[i + 1]?.state !== 'waiting') all.push(el('div', 'under', ahead === 2 ? 'Next in line' : `${ahead - 1} messages in line`));
-    // One problem said once, under the last message it stopped.
-    if (m.state === 'failed' && t.messages[i + 1]?.state !== 'failed') {
-      const trouble = el('div', 'trouble'), again = el('button', 'small', 'Try Again');
-      again.addEventListener('click', () => { again.disabled = true; invoke('thread_retry', { id: t.id }); });
-      trouble.append(el('span', '', m.problem ?? 'This wasn’t answered.'), again);
-      all.push(trouble);
+    if (m.working) {
+      // (Kept from one drawing to the next, so what's already written isn't drawn again.)
+      const had = t.live?.[m.run] ?? '', one = writing.get(m.run) ?? { text: '' };
+      if (had.length > one.text.length) one.text = had;
+      still.add(m.run);
+      writing.set(m.run, one);
+      one.el = written(one.text, goTo);
+      one.box = el('div');
+      one.box.append(one.el, working(`${AIS[m.by].name} is ${one.text ? 'writing' : 'thinking'}…`));
+      all.push(one.box);
+      return;
     }
+    const box = el('div', 'answer');
+    const reply = written(m.text, goTo);
+    reply.classList.add('reply');
+    if (m.stopped) reply.append(el('p', 'cut', m.text ? 'Stopped there.' : 'Stopped before it wrote anything.'));
+    box.append(reply);
+    if (m.run) box.append(how(m));
+    all.push(box);
   });
-  if (!t.busy) writing = null;
+  // The manager itself stopped: said at the end, wherever something waits on it. Nothing goes round it.
+  if (t.problem && t.messages.some((m) => m.state === 'queued' || m.state === 'waiting')) all.push(trouble(`Nothing new will be started in this tab until this is sorted out. ${t.problem}`));
+  for (const task of writing.keys()) if (!still.has(task)) writing.delete(task);
   $('said').replaceChildren(...all);
+  showWho();
   showButton();
   if (stay) talk.scrollTop = talk.scrollHeight;
 }
@@ -138,35 +216,98 @@ function show(t) {
 let drawing = 0;
 function drawWriting() {
   drawing = 0;
-  if (!writing) return;
-  const stay = atEnd(), now = written(writing.text, goTo);
-  writing.el.replaceWith(now);
-  writing.el = now;
-  if (writing.text) writing.box.lastChild.lastChild.textContent = `${AIS[thread.ai].name} is writing…`;
+  const stay = atEnd();
+  for (const one of writing.values()) {
+    if (!one.fresh) continue;
+    one.fresh = false;
+    const now = written(one.text, goTo);
+    one.el.replaceWith(now);
+    one.el = now;
+    one.box.lastChild.lastChild.textContent = `${AIS[tab?.ai ?? thread.ai].name} is writing…`;
+  }
   if (stay) talk.scrollTop = talk.scrollHeight;
 }
 // A link in a reply, its address shown beside it: opened in a web card, if the user presses it.
 const goTo = (url) => emitTo('main', 'address-open', { url, card: null });
 
 listen('thread-piece', ({ payload }) => {
-  if (!writing || payload.id !== thread?.id) return;
-  writing.text += payload.text;
+  const one = payload.id === thread?.id && writing.get(payload.task);
+  if (!one || payload.from > one.text.length) return;
+  if (payload.from + payload.text.length <= one.text.length) return;
+  one.text = one.text.slice(0, payload.from) + payload.text;
+  one.fresh = true;
   drawing ||= setTimeout(drawWriting, 30);
 });
 listen('thread', ({ payload }) => { if (payload.id === thread?.id) show(payload); else if (!thread) showList(); });
-listen('thread-gone', ({ payload }) => {
-  if (payload !== thread?.id) return thread ? undefined : showList();
-  thread = writing = null;
+// Back to the list, the card no thread's.
+function close() {
+  thread = null;
+  writing.clear();
   document.body.classList.remove('talking');
   emitTo('main', 'thread-card', { card: CARD, thread: null, title: 'New thread card' });
   showList();
-});
+  lookAtTab();
+}
+listen('thread-gone', ({ payload }) => { if (payload === thread?.id) close(); else if (!thread) showList(); });
+
+// --- The record: what the manager was given and decided, and its sub agents -----------------------
+
+const seconds = (ms) => (ms < 9950 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
+function entryOf(e, titles) {
+  const box = el('div', 'entry'), top = el('div', 'top');
+  const named = (id) => titles[id] ?? 'a deleted thread', short = (text) => (text?.length > 120 ? `${text.slice(0, 120)}…` : text ?? '');
+  const line = (text, className = '') => box.append(el('p', className, text));
+  const fold = (title, text) => { if (!text) return; const d = el('details'); d.append(el('summary', '', title), el('pre', '', text)); box.append(d); };
+  const who = { manager: 'Manager', task: 'Sub agent', user: 'You', late: 'openp41ge' }[e.kind] ?? e.kind;
+  top.append(el('b', '', who), el('span', '', [AIS[e.ai]?.name, e.took != null && seconds(e.took)].filter(Boolean).join(' · ')), el('span', '', new Date(e.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })));
+  box.append(top);
+  if (e.kind === 'manager') {
+    for (const d of e.decided ?? []) {
+      const asked = d.messages.map((m) => `“${short(m.text)}”`).join(', ');
+      // (A thread's named after its first message: not said twice.)
+      const place = d.messages.length === 1 && d.messages[0].text.startsWith(named(d.thread).replace(/…$/, '')) ? '' : `In “${named(d.thread)}”, `;
+      line(`${place}${asked}: ${d.do === 'answer' ? `answered it: “${d.text}”` : d.do === 'wait' ? `has it wait for ${d.after.map((a) => `“${short(a.text)}”`).join(', ')}, saying “${d.text}”` : `gave it to a sub agent${d.task ? `: ${d.task}` : ''}`}`);
+      for (const q of d.quotes) line(`Quoted from “${named(q.thread)}”: “${short(q.words)}” (${q.why})`, 'dim');
+      for (const x of d.stop) line(`Stopped: “${short(x.text)}”`, 'dim');
+      if (d.reason) line(`Why: ${d.reason}`, 'dim');
+    }
+    if (e.problem) line(e.refused ? `Its answer couldn’t be used: ${e.problem}.` : e.problem, 'bad');
+    let given = e.given;
+    try { given = JSON.stringify(JSON.parse(e.given), null, 2); } catch {}
+    fold('What it was given', given);
+    fold('What it answered', e.refused);
+  } else if (e.kind === 'task') {
+    line(`Wrote a reply in “${named(e.thread)}”.${e.stopped ? ' It was stopped.' : ''}`);
+    if (e.problem) line(e.problem, 'bad');
+    fold('What it was given', e.given);
+    fold('What it was told of itself', e.about);
+    fold('What it wrote', e.reply);
+  } else if (e.kind === 'late') line(`Gave up on a message in “${named(e.thread)}” that had waited too long.`);
+  else line(e.did === 'ai' ? `Changed this tab’s AI to ${AIS[e.to].name}${e.from ? ` from ${AIS[e.from].name}` : ''}.` : e.did === 'stop' ? `Stopped what was being answered in “${named(e.thread)}”.` : `Cancelled a message in “${named(e.thread)}”.`);
+  return box;
+}
+let recorded = null; // (what the record shows: { run } for one reply's, null for the tab's)
+async function openRecord(run = null) {
+  recorded = { run };
+  document.body.classList.add('recording');
+  $('record-title').textContent = run ? 'How this was answered' : 'What the manager did in this tab';
+  const { entries, titles } = await invoke('thread_record', { id: thread?.id ?? null, run }).catch(() => ({ entries: [], titles: {} }));
+  const stay = $('record').scrollHeight - $('record').scrollTop - $('record').clientHeight < 40;
+  $('entries').replaceChildren(...entries.map((e) => entryOf(e, titles)));
+  if (!entries.length) $('entries').append(el('p', 'empty', 'Nothing yet. Everything the manager is given and decides will show here.'));
+  if (!run && stay) $('record').scrollTop = $('record').scrollHeight;
+}
+listen('record-open', ({ payload }) => { if (payload.card === CARD) openRecord(); });
+listen('tab-record', ({ payload }) => { if (recorded && !recorded.run && payload === tab?.tab && !document.querySelector('#entries details[open]')) openRecord(); });
+$('record-back').addEventListener('click', () => { recorded = null; document.body.classList.remove('recording'); if (thread) talk.scrollTop = talk.scrollHeight; });
+
+// --- Writing more ---------------------------------------------------------------------------------
 
 // One button, never two (the user's choice, 2026-12-19): Stop while a reply is being written, and
-// Send otherwise, or once something's written, which then waits in line.
+// Send otherwise, or once something's written, which then joins the queue.
 let stopShown = 0;
 function showButton() {
-  const words = !!next.value.trim(), stop = !!thread?.busy && !words;
+  const words = !!next.value.trim(), doing = thread?.messages.some((m) => m.state === 'working' || (m.state === 'queued' && !thread.problem)), stop = !!doing && !words;
   if (stop && $('stop').hidden) stopShown = performance.now();
   $('stop').hidden = !stop;
   $('send').hidden = stop;
@@ -195,11 +336,13 @@ $('stop').addEventListener('click', () => {
 
 // The card with the keys has its box ready to type in.
 addEventListener('focus', () => {
+  lookAtTab();
   if (!thread) { look(); showList(); }
   if (document.activeElement === document.body && getSelection().isCollapsed) (thread ? next : ask).focus();
 });
 
 showAi();
+lookAtTab();
 const mine = params.get('thread');
 if (mine) invoke('thread_get', { id: mine }).then(open, () => { look(); showList(); });
 else { look(); showList(); ask.focus(); }

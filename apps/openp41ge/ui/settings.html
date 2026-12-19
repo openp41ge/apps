@@ -42,8 +42,8 @@
   <p class="hint">Used when you search from Home or a web card.</p>
   <div class="choices" id="engines" role="radiogroup" aria-labelledby="engine-title"></div>
 
-  <h2 id="ai-title">AI for new threads</h2>
-  <p class="hint">You can still pick the other one as you start a thread, and the next thread then starts with that one.</p>
+  <h2 id="ai-title">AI for threads</h2>
+  <p class="hint">What a new tab’s threads start with. Each tab uses one AI for all its threads, which you can change there.</p>
   <div class="choices wide" id="ais" role="radiogroup" aria-labelledby="ai-title"></div>
 
   <h2 id="track-title">Updates</h2>
@@ -89,7 +89,7 @@ function choices(box, list, chosen, choose) {
   return show;
 }
 
-// --- The search engine, and the AI for new threads: kept where Home and the cards keep them ----
+// --- The search engine, and the AI for new tabs' threads: kept where Home and the cards keep them ----
 const engineKept = () => (ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0]).id;
 const showEngine = choices($('engines'), ENGINES, engineKept(), (id) => localStorage.setItem('search-engine', id));
 
