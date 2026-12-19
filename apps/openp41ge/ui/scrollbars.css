@@ -1,0 +1,8 @@
+/* Our own scrollbars, for every page of ours that scrolls (the user's choice, 2026-12-19: the
+ * system's, always shown with a mouse, were too thick): a thin thumb with no track, only where
+ * there's something to scroll. It's 4px to see in a strip of 10px to grab, and widens to 8px while
+ * pointed at or dragged, as SmartDoc's does in the Electron app. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { min-width: 32px; min-height: 32px; border: 3px solid transparent; border-radius: 5px; background: light-dark(rgb(0 0 0 / 0.3), rgb(255 255 255 / 0.28)) padding-box; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 1px; background-color: light-dark(rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.42)); }

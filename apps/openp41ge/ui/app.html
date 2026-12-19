@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>New app card</title>
+<link rel="stylesheet" href="scrollbars.css">
 <style>
   /* A new app card's page (the user's choice, 2026-12-14: the apps to choose from, then what was
    * open in them lately). SmartDoc's opens its home screen here (smartdoc.html, the user's
@@ -74,7 +75,7 @@ const recent = document.getElementById('recent');
 async function drawRecent() {
   let documents = [], places = {};
   try { ({ documents } = await window.__TAURI__.core.invoke('library')); places = JSON.parse(localStorage.getItem('pdf-places')) ?? {}; } catch {}
-  const drafts = documents.flatMap((d) => d.variations.flatMap((v) => v.drafts.map((x) => ({ id: x.id, name: d.name, at: Math.max(places[x.id]?.at ?? 0, d.id === x.id ? d.added : 0) }))));
+  const drafts = documents.flatMap((d) => d.variations.flatMap((v) => v.drafts.map((x) => ({ id: x.id, name: d.name, at: Math.max(places[x.id]?.at ?? 0, d.id === x.id ? d.added : 0) })))).filter((d, i, all) => all.findIndex((x) => x.id === d.id) === i); // (one in several variations, once)
   const rows = drafts.filter((d) => d.at).sort((a, b) => b.at - a.at).slice(0, 5).map((d) => {
     const row = el('button', 'row');
     row.append(Object.assign(el('img'), { src: 'icons/smartdoc.svg', alt: '' }), el('span', '', d.name));

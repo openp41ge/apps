@@ -60,6 +60,36 @@ fn locale() -> String {
   "en_US".into()
 }
 
+/// For checking: one step of a trackpad's scroll given to a page (`phase`: 1 begun, 2 moving, 4 ended).
+#[cfg(all(target_os = "macos", debug_assertions))]
+unsafe fn scrolled(page: usize, x: f64, y: f64, dy: f64, phase: i64) {
+  use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+  use objc2_foundation::{NSPoint, NSRect};
+  #[link(name = "CoreGraphics", kind = "framework")]
+  extern "C" {
+    fn CGEventCreateScrollWheelEvent2(source: *const AnyObject, units: u32, count: u32, w1: i32, w2: i32, w3: i32) -> *mut AnyObject;
+    fn CGEventSetIntegerValueField(event: *mut AnyObject, field: u32, value: i64);
+    fn CGEventSetLocation(event: *mut AnyObject, at: NSPoint);
+    fn CFRelease(it: *const AnyObject);
+  }
+  let view = page as *mut AnyObject;
+  let (bounds, flipped): (NSRect, bool) = (msg_send![view, bounds], msg_send![view, isFlipped]);
+  let at = NSPoint::new(x, if flipped { y } else { bounds.size.height - y });
+  let at: NSPoint = msg_send![view, convertPoint: at, toView: std::ptr::null::<AnyObject>()];
+  // (An event of no window says where it is on the screen, from the bottom of the first: so it's put
+  // where that reads as the place in ours.)
+  let screens: Retained<AnyObject> = msg_send![class!(NSScreen), screens];
+  let first: Retained<AnyObject> = msg_send![&screens, firstObject];
+  let screen: NSRect = msg_send![&first, frame];
+  let event = CGEventCreateScrollWheelEvent2(std::ptr::null(), 0, 1, dy as i32, 0, 0);
+  CGEventSetIntegerValueField(event, 88, 1); // continuous
+  CGEventSetIntegerValueField(event, 99, phase);
+  CGEventSetLocation(event, NSPoint::new(at.x, screen.size.height - at.y));
+  let ns: Retained<AnyObject> = msg_send![class!(NSEvent), eventWithCGEvent: event as *mut std::ffi::c_void];
+  let _: () = msg_send![view, scrollWheel: &*ns];
+  CFRelease(event);
+}
+
 /// A kept document's bytes, as an ArrayBuffer in the page.
 #[tauri::command(async)]
 fn doc_bytes(app: tauri::AppHandle, id: String) -> Result<tauri::ipc::Response, String> {
@@ -2557,6 +2587,18 @@ fn main() {
           #[cfg(all(target_os = "macos", debug_assertions))]
           if let Some(what) = js.strip_prefix("type ").map(String::from) {
             let _ = handle.run_on_main_thread(move || eprintln!("eval drag: typed, {}", unsafe { menus::typed(&what) }));
+            continue;
+          }
+          // (`scroll <x> <y> <dy>`: two fingers moved up or down at a place in a page, in its own points
+          // from its top left, as macOS gives them, so it bounces at its ends as it would.)
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(what) = js.strip_prefix("scroll ").map(String::from) {
+            let n: Vec<f64> = what.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            let (Some(page), &[x, y, dy]) = (holder::page_of(label), n.as_slice()) else { eprintln!("eval drag: no page"); continue };
+            for i in 0..20 {
+              let _ = handle.run_on_main_thread(move || unsafe { scrolled(page, x, y, dy / 20.0, match i { 0 => 1, 19 => 4, _ => 2 }) });
+              std::thread::sleep(std::time::Duration::from_millis(16));
+            }
             continue;
           }
           // (`swipe <dx> <dy> <selector>`: two fingers swiped over a web card's page, and let go.)

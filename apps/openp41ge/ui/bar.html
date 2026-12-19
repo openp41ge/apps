@@ -926,7 +926,7 @@ function recordOf(t) {
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, app: c.app || undefined, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, variation: c.variation ?? undefined, thread: c.thread ?? undefined, title: c.title, app: c.app || undefined, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
   return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
 }
@@ -974,7 +974,7 @@ async function reopenSaved(key) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : c.app === 'smartdoc' ? { kind: 'app', url: 'smartdoc.html', title: 'SmartDoc' } : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
+    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title, { variation: c.variation }) : c.app === 'smartdoc' ? { kind: 'app', url: 'smartdoc.html', title: 'SmartDoc' } : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
     const card = await newCard(t, { ...what, key: c.key }, { ...c.box });
     if (c.pinned) card.pinned = c.pinned;
     if (c.apart) card.apart = true;
@@ -1332,8 +1332,8 @@ listen('address-drop', ({ payload }) => {
 });
 
 // What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
-// come out as it is) or from last time; or why a file can't be one (`problem`).
-const pdfCard = (doc, name, { fresh = false, problem = null } = {}) => ({ kind: 'pdf', doc, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(fresh && { fresh: 1 }), ...(problem && { problem }) })}` });
+// come out as it is) or from last time, in one of its variations (a draft can be in several); or why a file can't be one (`problem`).
+const pdfCard = (doc, name, { variation = null, fresh = false, problem = null } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }) })}` });
 
 // Files dragged over the window, from anywhere in it (the app hears them over every card's page:
 // main.rs's `files`), and where they'd go, shown as the card they'd be (the user's choice,
@@ -2922,14 +2922,14 @@ listen('view-loading', ({ payload }) => {
 // An app card goes from the apps to SmartDoc's documents, then to one of them, in the same card and
 // back (the user's choice, 2026-12-19): what it is follows the page it's on.
 const OWN_PAGES = { '/app.html': () => ({ kind: 'app', title: EMPTY.app.title }), '/smartdoc.html': () => ({ kind: 'app', title: 'SmartDoc', app: 'smartdoc' }),
-  '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc') }) };
+  '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc'), variation: at.get('variation') }) };
 function ownPage(card, payload) {
   const at = new URL(payload.url), page = !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
   if (!page || (card.kind !== 'app' && card.kind !== 'pdf')) return;
-  const was = { kind: card.kind, app: card.app, doc: card.doc, title: card.title };
-  Object.assign(card, { app: undefined, icon: undefined, doc: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
+  const was = { kind: card.kind, app: card.app, doc: card.doc, variation: card.variation ?? null, title: card.title };
+  Object.assign(card, { app: undefined, icon: undefined, doc: null, variation: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
   if (was.kind === card.kind && was.doc && was.doc === card.doc) card.title = was.title; // (renamed since)
-  if (was.kind === card.kind && was.app === card.app && was.doc === card.doc) return render();
+  if (was.kind === card.kind && was.app === card.app && was.doc === card.doc && was.variation === card.variation) return render();
   // (A PDF's page zooms itself, and says how its pages are laid out.)
   if (was.kind !== card.kind) {
     if (was.kind === 'app' && (card.zoom ?? 1) !== 1) invoke('view_zoom', { label: card.view, zoom: 1 });
@@ -2954,7 +2954,7 @@ function crumbsOf(card) {
   const folders = [];
   for (let f = library.folders.find((x) => x.id === doc.folder); f && !folders.includes(f); f = library.folders.find((x) => x.id === f.parent)) folders.unshift(f);
   for (const f of folders) trail.push({ name: f.name, to: to({ folder: f.id }) });
-  const variation = doc.variations.find((v) => v.drafts.some((x) => x.id === card.doc));
+  const variation = doc.variations.find((v) => v.id === card.variation) ?? doc.variations.find((v) => v.drafts.some((x) => x.id === card.doc));
   if (variation.id === 'original') return [...trail, { name: doc.name }];
   return [...trail, { name: doc.name, to: to({ doc: doc.id }) }, { name: variation.name }];
 }

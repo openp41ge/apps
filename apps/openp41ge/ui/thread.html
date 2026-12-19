@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>New thread card</title>
+<link rel="stylesheet" href="scrollbars.css">
 <style>
   /* A thread card's page (the user's choice, 2026-12-14: a box to start a new thread, then the
    * threads before it to pick up), and the thread itself once there is one: a conversation with
@@ -11,6 +12,9 @@
   :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
     --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #4a86ee);
     --hover: light-dark(#f2f2f5, #2c2c30); --tile: light-dark(#f4f4f7, #2e2e33); }
+  /* The page itself never moves, only what scrolls in it: pulled past its end it took its fixed
+   * rows with it (the user's find, 2026-12-19). (Up and down alone: sideways is for going back.) */
+  html { overflow: hidden; overscroll-behavior-y: none; }
   html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; }
   main { max-width: 760px; margin: 0 auto; padding: 36px 24px 32px; }
   h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 30px 0 10px; }
@@ -54,12 +58,12 @@
   body.talking main { display: none; }
   #thread { display: none; height: 100%; flex-direction: column; }
   body.talking #thread { display: flex; }
-  #talk { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
+  #talk { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior-y: contain; overflow-anchor: none; }
   /* The same room at the sides as under the box to write in (--pad), however wide the card; only
    * a reply's lines stop at a width that reads well. */
   #thread { --pad: 14px; }
   .reply, .trouble { max-width: 720px; }
-  #said { padding: var(--pad) var(--pad) 12px; display: flex; flex-direction: column; gap: 16px; -webkit-user-select: text; user-select: text; line-height: 1.5; }
+  #said { padding: var(--pad) calc(var(--pad) - 10px) 12px var(--pad); /* (the scrollbar has the other 10px) */ display: flex; flex-direction: column; gap: 16px; -webkit-user-select: text; user-select: text; line-height: 1.5; }
   /* Round, but tight at the bottom right; stacked, the right side's corners are tight down the
    * stack, only the first one's top right round (the user's choice, 2026-12-18). */
   .mine { border-radius: 16px 16px 4px 16px; align-self: flex-end; max-width: min(85%, 720px); box-sizing: border-box; padding: 9px 13px; background: light-dark(#dfe8fa, #2b3850); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -187,7 +191,7 @@
   .pin.end::after { bottom: -14px; }
   .pin:focus-visible::after { border-color: color-mix(in srgb, #2882ff 40%, transparent); }
   /* (First in the conversation, and scrolled with it: the user's choice, 2026-12-19.) */
-  #its-about { margin: var(--pad) var(--pad) 0; max-width: 720px; }
+  #its-about { margin: var(--pad) calc(var(--pad) - 10px) 0 var(--pad); max-width: 720px; }
   /* Begun on a passage, it's about that: no list of the others. */
   body.asking main { padding: 14px; }
   body.asking :is(h2, .threads, .empty) { display: none; }

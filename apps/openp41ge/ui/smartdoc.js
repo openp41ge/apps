@@ -96,7 +96,8 @@ function settle() {
   remember();
 }
 // A draft in this card, in place of this screen. (Back, in the card's head, or a swipe, comes back.)
-const openDraft = (doc, draft) => { location.href = `pdf.html?${new URLSearchParams({ name: doc.name, doc: draft.id })}`; };
+// Its variation's in the address too, as a draft can be in several: they share those they began from.
+const openDraft = (doc, variation, draft) => { location.href = `pdf.html?${new URLSearchParams({ name: doc.name, doc: draft.id, variation: variation.id })}`; };
 
 // --- The columns ---------------------------------------------------------------------------------
 
@@ -241,7 +242,7 @@ function fillVariations(list, sorted, doc) {
 }
 function fillDrafts(list, sorted, doc, variation) {
   sorted(variation.drafts.map((d, n) => ({ d, n }))).forEach(({ d, n }) => {
-    row(list, { title: n ? `Draft ${n}` : 'Original', meta: when(d.at), summary: d.summary, leads: false, act: () => openDraft(doc, d) });
+    row(list, { title: n ? `Draft ${n}` : 'Original', meta: when(d.at), summary: d.summary, leads: false, act: () => openDraft(doc, variation, d) });
   });
 }
 const startNaming = (what) => { naming = what; draw(); };

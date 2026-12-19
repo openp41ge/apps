@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>SmartDoc</title>
+<link rel="stylesheet" href="scrollbars.css">
 <style>
   /* SmartDoc's home screen, in an app card (smartdoc.js): its documents and folders, then the chosen
    * one's variations, then that one's drafts, each a column added on the right (columns.js), as in
@@ -11,6 +12,9 @@
     --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#2f6fde, #6ea3f7); --danger: light-dark(#c22f2f, #ff7b72);
     --button-hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)); --subtle-bg: light-dark(#f2f2f5, #2f2f34); --hover-tint: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
     --column-width: 300px; --column-gap: 10px; --column-stack-bg: var(--page-bg); --column-end-space: 20px; --stack-fade-top: 46px; }
+  /* The page itself never moves, only what scrolls in it: pulled past its end it took its fixed
+   * rows with it (the user's find, 2026-12-19). (Up and down alone: sideways is for going back.) */
+  html { overflow: hidden; overscroll-behavior-y: none; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page-bg); color: var(--text); font: 13px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; cursor: default; }
   [hidden] { display: none !important; }
   button { all: unset; box-sizing: border-box; }
@@ -37,7 +41,7 @@
   .column-covered .home-type .menu-picker-button svg { visibility: hidden; }
   .column-covered .home-type .menu-picker-button, .column-covered .home-type .menu-picker-button:hover { background: transparent; }
   svg { flex: none; }
-  .list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0 8px; list-style: none; }
+  .list { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior-y: contain; margin: 0; padding: 0 0 0 8px; list-style: none; }
   .item { position: relative; border-radius: 8px; }
   .item + .item { margin-top: 2px; }
   .item:hover, .item:has(.row[aria-pressed="true"]) { background: var(--hover-tint); }

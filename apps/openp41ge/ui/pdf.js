@@ -1,4 +1,5 @@
 // A PDF card's page: see pdf.html.
+import { createDocBar } from './doc-bar.js';
 import { blocksOf, breaksOf, passageAt } from './passages.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
 
@@ -128,7 +129,7 @@ const layOut = (name) => holding(null, () => {
 // the zoom.
 let width = 0; // the room they're fitted to
 function fit() {
-  const room = holder.clientWidth - 2 * PAD;
+  const room = holder.offsetWidth - 2 * PAD;
   if (!pages.length || room <= 0) return;
   width = room;
   const shown = shownLayout();
@@ -136,7 +137,7 @@ function fit() {
   const scale = (each / Math.max(...pages.map((p) => p.w))) * zoom;
   for (const p of pages) {
     p.scale = scale;
-    p.el.style.width = `${Math.round(p.w * scale)}px`;
+    p.el.style.width = `${Math.floor(p.w * scale + 0.01)}px`; // (never over: two a pixel too wide had a scrollbar)
     p.el.style.height = `${Math.round(p.h * scale)}px`;
     p.el.style.setProperty('--total-scale-factor', String(scale));
   }
@@ -174,7 +175,7 @@ function holding(at, change) {
 
 // The card resized (by the user, or gliding): fitted again at once, drawn again once it settles.
 new ResizeObserver(() => {
-  if (pages.length && holder.clientWidth - 2 * PAD !== width) holding(null, fit);
+  if (pages.length && holder.offsetWidth - 2 * PAD !== width) holding(null, fit);
 }).observe(holder);
 
 // --- Zoom ----------------------------------------------------------------------------------------
@@ -183,9 +184,10 @@ new ResizeObserver(() => {
 // scrolling, which keep what's under the pointer where it is. (The steps are the card menu's.)
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 let zoom = 1;
-// What the card's menu shows of it (its ⋯: the zoom, the layouts and Find are there, not over the
-// pages, where the dock's cards got in their way; the user's choice, 2026-12-18).
+// What the card's menu shows of it (its ⋯, where Find is too), and the row along the bottom, which has
+// the zoom and the layouts as well (the user's choice, 2026-12-19).
 function tellState() {
+  bar.update({ zoom, pages: pages.length, layout: shownLayout() });
   emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: pages.length, layout: shownLayout() });
 }
 function zoomTo(next, at = null) {
@@ -202,6 +204,7 @@ const acts = {
   'layout-single': () => layOut('single'), 'layout-two': () => layOut('two'), 'layout-book': () => layOut('book'),
   find: () => openFind(),
 };
+const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act: (name) => acts[name](), least: ZOOMS[0], most: ZOOMS.at(-1) });
 // (Every view hears every event: only those for this one.)
 listen('pdf-act', ({ payload }) => { if (payload.view === VIEW && pages.length) acts[payload.action]?.(); });
 holder.addEventListener('wheel', (e) => {
@@ -662,9 +665,10 @@ listen('passage-show', async ({ payload }) => {
 // where the user last dragged it, in any PDF, else the top right (under the note, if it shows).
 const EDGE = 12;
 let findAt = kept('pdf-find-at', null);
+const findRoom = () => holder.clientHeight; // (over the pages, clear of the row under them)
 function placeFind() {
   if ($('find').hidden) return;
-  const r = $('find').getBoundingClientRect(), w = Math.max(0, innerWidth - r.width - 2 * EDGE), h = Math.max(0, innerHeight - r.height - 2 * EDGE);
+  const r = $('find').getBoundingClientRect(), w = Math.max(0, innerWidth - r.width - 2 * EDGE), h = Math.max(0, findRoom() - r.height - 2 * EDGE);
   const under = $('notes').hidden ? 0 : $('notes').getBoundingClientRect().bottom - 4;
   $('find').style.left = `${EDGE + (findAt?.x ?? 1) * w}px`;
   $('find').style.top = `${EDGE + (findAt ? findAt.y * h : Math.min(under, h))}px`;
@@ -676,7 +680,7 @@ $('find').addEventListener('pointerdown', (e) => {
   const box = $('find'), r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
   box.setPointerCapture(e.pointerId);
   const move = (m) => {
-    const w = innerWidth - r.width - 2 * EDGE, h = innerHeight - r.height - 2 * EDGE;
+    const w = innerWidth - r.width - 2 * EDGE, h = findRoom() - r.height - 2 * EDGE;
     findAt = { x: w > 0 ? clamp((m.clientX - dx - EDGE) / w, 0, 1) : 1, y: h > 0 ? clamp((m.clientY - dy - EDGE) / h, 0, 1) : 0 };
     placeFind();
   };
