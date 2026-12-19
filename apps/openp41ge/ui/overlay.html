@@ -7,6 +7,7 @@
    * it), or, while a focus bar is dragged, the focus area and the sides, fainter. */
   :root { color-scheme: light dark; --accent: light-dark(#2f6fde, #4a86ee); }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #under { position: absolute; inset: 0; }
   .outline { position: absolute; box-sizing: border-box; border: 2px solid var(--accent);
     background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .outline.faint { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
@@ -47,6 +48,7 @@
 // The outlines are drawn again each time; the dimming and the lines are kept while they show, so
 // moving them (a gap or edge dragged) doesn't fade them in again. They fade in once added, and
 // out before they go.
+const under = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'under' }));
 let dim = null, lines = [], going = [];
 const fadeIn = (node) => requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add('on')));
 function fadeOut(node) {
@@ -111,7 +113,11 @@ window.__TAURI__.event.listen('overlay-draw', ({ payload }) => {
       return node;
     });
   }
-  document.body.replaceChildren(...going.filter((g) => g.classList.contains('dim')), ...(dim ? [dim] : []), ...outlines, ...going.filter((g) => !g.classList.contains('dim') && !g.classList.contains('card')), ...lines, ...(ghost ? [ghost] : []), ...going.filter((g) => g.classList.contains('card')), ...(tip ? [tip] : []));
+  // (All but the tooltip goes behind the pill of new cards, if it's open: the user's choice,
+  // 2026-12-19. Cut out of it, as that's a window under this one.)
+  const c = payload.cut, k = c && c.h / 2;
+  under.style.clipPath = c ? `path(evenodd, 'M0 0H${innerWidth + 200}V${innerHeight + 200}H0Z M${c.x + k} ${c.y}H${c.x + c.w - k}A${k} ${k} 0 0 1 ${c.x + c.w - k} ${c.y + c.h}H${c.x + k}A${k} ${k} 0 0 1 ${c.x + k} ${c.y}Z')` : 'none';
+  under.replaceChildren(...going.filter((g) => g.classList.contains('dim')), ...(dim ? [dim] : []), ...outlines, ...going.filter((g) => !['dim', 'card', 'tip'].some((c) => g.classList.contains(c))), ...lines, ...(ghost ? [ghost] : []), ...going.filter((g) => g.classList.contains('card')));
 });
 </script>
 </body>

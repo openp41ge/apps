@@ -77,6 +77,13 @@
   /* Under the bars: the cards' heads (their pages are native views laid over this page), and on
    * the canvas its dotted ground. */
   #stage { position: absolute; left: 0; right: 0; top: var(--top); bottom: 0; overflow: hidden; background-color: var(--stage-bg); }
+  /* All the tab's cards seen at once (`spread`): what's round each, under it. */
+  .spread-ring { position: absolute; box-sizing: border-box; border: 3px solid transparent; }
+  .spread-ring.on { border-color: var(--accent); }
+  .spread-name { position: absolute; display: flex; align-items: center; justify-content: center; gap: 6px; height: 18px; font-size: 12px; color: var(--muted); }
+  .spread-name.on { color: var(--text); }
+  .spread-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spread-name :is(svg, img) { flex: none; width: 13px; height: 13px; }
   #stage.canvas { background-image: radial-gradient(var(--dots) 1px, transparent 1.2px); }
   .head { position: absolute; height: var(--head); display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding-left: 8px;
     background: var(--bar-bg); border: 1px solid var(--divider); border-bottom: 0; color: var(--muted); overflow: hidden; }
@@ -241,10 +248,10 @@ listen('open-link', ({ payload }) => openLink(payload.url));
 // The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
 // home.html: a search and favourites, becoming `web` once it goes to a site), an app card
 // (app.html: the apps, then recents) and a thread card (thread.html: a new thread, then recent
-// ones). The dock offers one of each.
+// ones). The foot offers one of each.
 const EMPTY = {
   web: { kind: 'start', page: 'home.html', title: 'New web card' },
-  app: { kind: 'app', page: 'app.html', title: 'New app card' },
+  app: { kind: 'app', page: 'app.html', title: 'New smart app card' }, // (our own apps, the Smart… ones: the user's name for it, 2026-12-19)
   thread: { kind: 'thread', page: 'thread.html', title: 'New thread card' },
 };
 const emptyPage = (kind) => Object.values(EMPTY).find((e) => e.kind === kind)?.page;
@@ -261,7 +268,7 @@ async function newCard(t, { kind = 'start', url, script = null, title = 'New web
   await invoke('head_attach', { label: card.head });
   // Stacked again once its page is in its holder: its first placing (its holder made then, by a
   // call of its own) can land after the others' restacking, under them (a card pulled from the
-  // dock went under the others). Again a little later, in case the first was still too soon.
+  // foot went under the others). Again a little later, in case the first was still too soon.
   for (const after of [120, 400]) setTimeout(() => { stacked = ''; render(); }, after);
   return card;
 }
@@ -570,6 +577,7 @@ function frameGeom(t, card, box) {
 function focusLayout(t) {
   const { W, H } = board();
   const frames = [], extras = [];
+  if (spread) return spreadLayout(t);
   if (t.full) {
     const card = cardOf(t.full);
     frames.push({ card, x: 0, y: 0, w: W, h: H, s: 1, head: HEAD, alpha: 1, template: false, sizable: false });
@@ -582,7 +590,7 @@ function focusLayout(t) {
     const template = r.e <= SMALLEST_BY + 1e-4 && fullFrom(t) > SMALLEST_BY;
     const alpha = template ? 0 : fullFrom(t) > SMALLEST_BY ? clamp((r.e - SMALLEST_BY) / 0.015, 0, 1) : 1;
     const pulling = t.boxes[id].pulling;
-    // (A card being pulled from the dock is scaled whole, as the small card it grows from is.)
+    // (A card being pulled from the foot is scaled whole, as the thumbnail it grows from is.)
     const head = pulling ? HEAD * r.s : Math.round(clamp(HEAD * (0.45 + 0.55 * r.s), 14, HEAD));
     // The page keeps its own height at every scale (only drawn smaller, never laid out again): its
     // full-size height scaled, and the head's room on top of it.
@@ -725,6 +733,7 @@ function render() {
   tellWebCards(t);
   tellThreadCards();
   if (t.page) return drawPage(t.page);
+  endSpreadIfChanged(t);
   const layout = t.mode === 'focus' ? focusLayout(t) : canvasLayout(t);
   // On whole screen pixels, so a page cut round a card in front meets its edges exactly (at a
   // fraction, the cut's edge is drawn half clear, a line of what's under it showing through).
@@ -838,10 +847,10 @@ function placeViews(t, { frames }) {
     const own = f.sizable ? { x: whole.x + g, y: whole.y + g, w: whole.w - 2 * g, h: whole.h - 2 * g } : whole;
     // Once its small card starts to show (fading in under it), its page and head take nothing: a
     // press anywhere on it is the small card's, which drags it.
-    const hits = f.alpha < 1 || f.pulling ? [] : cutAway(own, front.map((o) => (o.sizable ? { x: o.x - GRIP_OUT, y: TOP + o.y - GRIP_OUT, w: o.w + 2 * GRIP_OUT, h: o.h + 2 * GRIP_OUT } : { x: o.x, y: TOP + o.y, w: o.w, h: o.h })));
+    const hits = f.alpha < 1 || f.pulling || spread ? [] : cutAway(own, front.map((o) => (o.sizable ? { x: o.x - GRIP_OUT, y: TOP + o.y - GRIP_OUT, w: o.w + 2 * GRIP_OUT, h: o.h + 2 * GRIP_OUT } : { x: o.x, y: TOP + o.y, w: o.w, h: o.h })));
     places.push({ ...page, label: f.card.view, shown: !f.template, zoom: f.s, laid: f.laid ? [f.laid.w, f.laid.h] : null, alpha: f.alpha, front: restack,
       shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
-      head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
+      head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template || spread ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
     tellHead(t, f);
   });
   for (const card of t.cards) if (!placed.has(card.id)) places.push(hidden(card));
@@ -857,7 +866,7 @@ function placeViews(t, { frames }) {
 
 const PAGES = [HOME_VIEW, SETTINGS_VIEW];
 // The Home tab showing, or Settings: its page over the whole board (to the window's rounded bottom corners),
-// every card hidden, and nothing of the board's (focus zone bars, dock, overlay).
+// every card hidden, and nothing of the board's (focus zone bars, foot, overlay).
 function drawPage(page) {
   lastFrames = [];
   const stage = document.getElementById('stage');
@@ -874,8 +883,9 @@ function drawPage(page) {
   const first = !pendingPlaces;
   pendingPlaces = places;
   if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
-  dockState(null);
-  invoke('handles_place', { places: [...BAR_WINDOWS.map((label) => ({ label, shown: false })), { label: 'dock', shown: false }] });
+  spread = null;
+  footFor(null);
+  invoke('handles_place', { places: [...BAR_WINDOWS.map((label) => ({ label, shown: false })), { label: 'foot', shown: false }] });
 }
 
 // Home's overview of the tabs (the user's choice, 2026-12-14: Home shows every tab in one place,
@@ -981,7 +991,7 @@ async function reopenSaved(key) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title, { variation: c.variation }) : c.app === 'smartdoc' ? { kind: 'app', url: 'smartdoc.html', title: 'SmartDoc' } : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
+    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title, { variation: c.variation }) : c.app === 'smartdoc' ? { kind: 'app', url: 'smartdoc.html', title: 'SmartDoc' } : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.kind === 'app' ? EMPTY.app.title : c.title, thread: c.thread ?? null };
     // (The window may be another size than it was then.)
     const box = structuredClone(c.box);
     if (r.size?.W && r.size?.H) fitBox(t, box, r.size);
@@ -1068,7 +1078,7 @@ function drawTabs() {
   fill.setAttribute('data-tauri-drag-region', '');
   zoomOnDoubleClick(fill);
   // New tab: just after the last tab (the user's choice), empty (the user's choice, 2026-12-14):
-  // its cards are pulled up from the dock.
+  // its cards are pulled up from the foot.
   const plus = el('div', `new-tab${tabDrop?.fresh ? ' drop' : ''}`, ICONS.plus);
   plus.title = 'New tab (⌘T)';
   plus.addEventListener('click', openNewTab);
@@ -1146,7 +1156,7 @@ function showTab(t) {
   if (t.page) invoke('view_focus', { label: t.page });
 }
 
-// A new card in the tab showing, from the dock's +: into a column left empty, else
+// A new card in the tab showing, as the shelf's are clicked: into a column left empty, else
 // as a new column at the right end while every card stays its least width or wider, else filling
 // the focus area, the cards there going aside.
 // A link or picture dragged from a card's page (or anywhere) to the board's top, the tab bar
@@ -1207,7 +1217,7 @@ function goTo(card, url) {
   render();
 }
 // A web address highlighted in a card (the user's choice, 2026-12-18): chosen from its right-click
-// menu, opened in a new web card (placed as the dock's + places one) or in one on the board; or
+// menu, opened in a new web card (placed as `addCard` places one) or in one on the board; or
 // dragged over a web card, which shows it would open there, and let go on it. (main.rs's `menus`
 // and `files`, which know the web cards on the board from here: `tellWebCards`.)
 let webCardsTold = '';
@@ -1256,6 +1266,7 @@ listen('thread-card', ({ payload }) => {
 
 const withView = (view) => { const t = tabs.find((o) => o.cards.some((c) => c.view === view)); return t && { t, card: t.cards.find((c) => c.view === view) }; };
 function cardFront(t, card) {
+  if (spread) endSpread();
   if (t !== tab()) showTab(t);
   if (t.full && t.full !== card.id) t.full = null;
   focusedCard = card.id;
@@ -1441,7 +1452,7 @@ listen('file-drop', ({ payload: { drop, x, y, names } }) => {
   showFileCard(place, names, true);
 });
 // Each file let go, kept by the app as a PDF, or why it can't be: the first where it was let go, the
-// rest beside it as the dock's + would put them.
+// rest beside it as `addCard` would put them.
 // (One at a time, each placed among the cards already there.)
 let filesOpening = Promise.resolve();
 listen('doc-dropped', ({ payload }) => { filesOpening = filesOpening.then(() => openDropped(payload)).catch((e) => say(`a dropped file: ${e}`)); });
@@ -1550,10 +1561,11 @@ function drawStage(t, { frames }) {
   const stage = document.getElementById('stage');
   stage.className = t.mode === 'canvas' ? 'canvas' : '';
   stage.replaceChildren(...zoneBars);
+  if (spread) return drawSpread(t, stage, frames);
   if (!frames.length) {
     const empty = el('div', 'empty');
     Object.assign(empty.style, { left: '0', top: '0', right: '0', bottom: '0' });
-    empty.textContent = 'Pull a web, app or thread card up from the bottom of the window';
+    empty.textContent = 'Drag a card up to where you want it, or click one to fill the tab';
     stage.append(empty);
   }
   stage.append(...waitingLines(t, frames));
@@ -1574,9 +1586,9 @@ function drawStage(t, { frames }) {
 // The column gap lit, by its left column's index: lit once the pointer has stayed on it a moment,
 // and only while it's there. Watched by asking the app where the pointer is, several times a
 // second while there are gaps (this page often never hears the pointer come or go: over a card's
-// page, the dock or the tabs, it stayed lit, or never lit).
+// page, the foot or the tabs, it stayed lit, or never lit).
 let dividerLit = null, dividerSince = null;
-const overDivider = (node, [x, y]) => { const r = node.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom && !overDock(x, y); };
+const overDivider = (node, [x, y]) => { const r = node.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom && !overFoot(x, y); };
 function unlightDivider() {
   dividerSince = null;
   if (dividerLit === null) return;
@@ -1593,7 +1605,7 @@ setInterval(async () => {
   const at = await invoke('pointer_at').catch(() => null);
   dividerWatching = false;
   if (dividing !== null) return;
-  const node = at && appActive && !dockHover && !dragging && !holding && !onBar() && !edgeLit && !at[2] ? nodes.find((n) => overDivider(n, at)) : null;
+  const node = at && appActive && !foot.hover && !dragging && !holding && !onBar() && !edgeLit && !at[2] ? nodes.find((n) => overDivider(n, at)) : null;
   if (!node) return unlightDivider();
   const b = +node.dataset.gap;
   if (dividerLit === b) return;
@@ -1636,7 +1648,7 @@ function dividers(t) {
     const a = snapRect(t, `${b}/${n}`), c = snapRect(t, `${b + 1}/${n}`);
     const node = el('div', `col-divider${dividing === b ? ' active' : ''}${dividerLit === b && dividing === null ? ' lit' : ''}`);
     // The gap and GRIP / 2 into each card either side, as its edge's grip would take, the cards'
-    // whole height (the dock's window takes the pointer where it's over it).
+    // whole height (the foot's window takes the pointer where it's over it).
     const left = a.x + a.w - GRIP / 2, width = c.x - a.x - a.w + GRIP;
     Object.assign(node.style, { left: `${left}px`, top: `${a.y}px`, width: `${width}px`, height: `${a.h}px` });
     node.dataset.gap = b;
@@ -1965,6 +1977,7 @@ const LOOSE = 12, LOOSE_LEAST = 6;
 const looseRound = (s = 1) => Math.max(Math.max(windowRadius - GAP, LOOSE) * s, LOOSE_LEAST);
 function cornersOf(t, f) {
   const box = t.boxes[f.card.id];
+  if (spread) return Array(4).fill(looseRound(f.s));
   if (t.full || !box) return [0, 0, 0, 0];
   if (!box.snap) return Array(4).fill(looseRound(f.s));
   if (sidesOpen(t)) return [0, 0, 0, 0];
@@ -1982,7 +1995,7 @@ function tellHead(t, f) {
   // right edge, which takes in the corners at its ends.)
   const LIT_TOP = { n: 'n', nw: 'nw', w: 'nw', ne: 'ne', e: 'ne' };
   const lit = null; // (the lit edge is the overlay's now, over the head too)
-  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
+  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
     // (Its top corners, in its own points: it's drawn at the head's scale.)
     round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading };
   const key = JSON.stringify(state);
@@ -2267,12 +2280,14 @@ function syncOverlay() {
   }
   // (The overlay isn't attached to the window: placed again each time it starts drawing after
   // resting, as its size changes then, so a window moved meanwhile has it on it again.)
-  const key = JSON.stringify([W, H, overReach, overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)]), tip && [tip.text, r(tip.x), r(tip.y), r(tip.w), r(tip.h)]]);
+  // (What's drawn goes behind the pill of new cards, as it shows: `cut`.)
+  const cut = foot.up ? pillRect() : null;
+  const key = JSON.stringify([W, H, overReach, cut && [r(cut.x), r(cut.y), cut.w], overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)]), tip && [tip.text, r(tip.x), r(tip.y), r(tip.w), r(tip.h)]]);
   if (key === overlaid) return;
   overlaid = key;
   const M = overReach, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
   invoke('handles_place', { places: [{ label: 'overlay', x: -M, y: TOP - M, w: W + 2 * M, h: H + 2 * M, shown: true }] });
-  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), tip: tip && at(tip), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
+  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), tip: tip && at(tip), cut: cut && at(cut), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
 }
 let overReach = OVER_PAST, overShrink = 0; // how far the overlay reaches past the board now
 // The focus area and the two sides, as the zone is dragged.
@@ -2289,6 +2304,7 @@ function zoneRects(t) {
 let dragging = null;
 // A press on a card (`sx`, `sy`, in the window) that may become a drag: { move(x, y), end() }.
 function beginDrag(t, card, sx, sy) {
+  if (foot.up && !foot.empty) raise(false);
   const box = t.boxes[card.id];
   focusedCard = card.id;
   toFront(t, card.id);
@@ -2374,7 +2390,7 @@ function beginDrag(t, card, sx, sy) {
         box.cy = (top + (g.head + g.page) / 2) / H;
       }
       // (With the sides hidden, it goes past the window's edge into them, shrinking.) A card just
-      // pulled from the dock is let be until it's wholly in.
+      // pulled from the foot is let be until it's wholly in.
       if (box.loose) {
         const r = shown(t, box);
         if (r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H) delete box.loose;
@@ -2438,12 +2454,9 @@ const SIDE_LEAST = 80; // the narrowest a side is open
 const LIGHT_AFTER = 150; // ms the pointer stays on an edge before it lights
 let litSoon = null; // an edge about to light: { key, timer }
 function cancelLight() { if (litSoon) clearTimeout(litSoon.timer); litSoon = null; }
-// Over the dock (its window, over the cards' bottom edges): no edge lights there.
-const overDock = (x, y) => {
-  const dx = viewW() / 2 - DOCK.w / 2, dy = viewH() - DOCK.h - DOCK.below;
-  return x >= dx && x < dx + DOCK.w && y >= dy && y < dy + DOCK.h;
-};
-const overGrip = (g, [x, y]) => { if (overDock(x, y)) return false; const r = g.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+// Over the foot (its window, in the gap under the cards): no edge lights there.
+const overFoot = (x, y) => { const r = footRect(); return x >= r.x && x < r.x + r.w && y >= r.y; };
+const overGrip = (g, [x, y]) => { if (overFoot(x, y)) return false; const r = g.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
 // (Over the grip of that card and side, drawn again since.)
 const overGrips = (lit, at) => [...document.querySelectorAll('.grip')].some((g) => g.dataset.of === lit.card && g.style.cursor === `${DIRS[lit.dir]}-resize` && overGrip(g, at));
 // What of the outline shows for each edge or corner: the side or corner lit, 16px round the corners
@@ -2471,7 +2484,7 @@ setInterval(async () => {
   const at = await invoke('pointer_at').catch(() => null);
   if (!at || resizing || !edgeLit) return;
   const [x, y] = at;
-  const over = !overDock(x, y) && [...document.querySelectorAll('.grip')].some((g) => {
+  const over = !overFoot(x, y) && [...document.querySelectorAll('.grip')].some((g) => {
     if (g.dataset.of !== edgeLit.card) return false;
     const r = g.getBoundingClientRect();
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
@@ -2544,7 +2557,7 @@ function grips(t, f) {
     const light = (on, e) => {
       if (resizing) return;
       // (Nothing lights while a card is dragged over edges.)
-      if (dragging || holding || onBar() || dockHover || (on && overDock(e.clientX, e.clientY))) { cancelLight(); if (edgeLit) { edgeLit = null; soon(); } return; }
+      if (dragging || holding || onBar() || foot.hover || (on && overFoot(e.clientX, e.clientY))) { cancelLight(); if (edgeLit) { edgeLit = null; soon(); } return; }
       // (Not an edge under a card in front.)
       const next = on && !covered(f.card.id, e.clientX, e.clientY) ? { card: f.card.id, dir } : null;
       if (JSON.stringify(next) === JSON.stringify(edgeLit)) { if (next) clearTimeout(litSoon?.timer), (litSoon = null); return; }
@@ -2799,104 +2812,379 @@ function placeHandles(t, extras) {
   });
   // The half bars: one hanging from the board's top, one standing on the window's bottom.
   const half = (label, x, top) => ({ label, x: x - HALF_BAR.w / 2, y: top ? TOP : viewH() - HALF_BAR.h, w: HALF_BAR.w, h: HALF_BAR.h, shown: true });
-  dockState(t);
-  const dock = { label: 'dock', ...dockRest(), shown: true };
+  footFor(t);
+  const base = { label: 'foot', ...footRect(), shown: true };
   invoke('handles_place', { places: [...(edges
     ? [half('handle-left-top', xs[0], true), half('handle-left-bottom', xs[0], false), half('handle-right-top', xs[1], true), half('handle-right-bottom', xs[1], false),
       ...['left', 'right'].map((side, i) => (barsInPage ? { label: `handle-${side}-middle`, shown: false }
         : { label: `handle-${side}-middle`, x: xs[i] - HANDLE.w / 2, y: TOP + edges.middle - HANDLE.h / 2, w: HANDLE.w, h: HANDLE.h, shown: true }))]
-    : BAR_WINDOWS.map((label) => ({ label, shown: false }))), dock] });
+    : BAR_WINDOWS.map((label) => ({ label, shown: false }))), base] });
   // Whether the sides show: the bars faint only then (over the window's edge, its line showed
   // through them).
   if (open !== zoneState.open) { zoneState.open = open; lightBars(); }
 }
-// The dock (dock.html): its window, room round its bar for the shadow, and how far its bottom
-// is above the window's (the bar itself about 14pt up).
-// (Three small cards side by side, a web, an app and a thread card: 3 × 150 and two 12pt gaps,
-// with room round them.)
-// Taller (`tall`) while it's open, in an empty tab: the three cards shown whole, with room above
-// them to be dragged up into before one is pulled out.
-const DOCK = { w: 500, h: 64, tall: 200, below: 0 };
-// Open in an empty tab (the user's choice, 2026-12-14): its window grown first, then the cards
-// rise; closing, they slide down first, then it shrinks back once they're there.
-let dockOpen = false, dockTall = false, dockTimer = 0;
-function dockState(t) {
-  const open = !!t && !t.page && !t.cards.length;
-  if (open === dockOpen) return;
-  dockOpen = open;
-  clearTimeout(dockTimer);
-  if (open) {
-    dockTall = true;
-    // (Unless it has closed meanwhile, a card opened in the new tab at once: said after it had
-    // closed, the cards stayed up in a window already shrunk, their tops cut off; the user's find,
-    // 2026-12-18.)
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (dockOpen) emitDock('dock-open', { on: true }); }));
+// --- The foot: all the cards, and new ones ----------------------------------------------------------
+// The foot (foot.html): a thin bar in the gap under the cards, in the middle, as an iPhone's is (the
+// user's choice, 2026-12-19). Pressed, all the tab's cards show at once, and it grows into a pill
+// holding the new cards; pulled up, it only grows, and stays, for one to be dragged out.
+// (They were on a shelf over the cards that day, but it left too much of a gap there.) In an empty
+// tab they're always up. A window of its own, as the half bars are, reaching a little past the
+// window's bottom, or only the half of the gap that isn't the window's own edge could be pressed.
+// (The pill: its height, how far off the window's bottom, and the room round it, to spring past in and
+// for its shadow. The bar's own shape, 64 by 4, eleven times over, its cards in the middle: the user's
+// choice; only in a narrow window is it less wide.)
+const FOOT = { w: 150, past: 6, pill: 44, wide: 704, up: 10, round: 24 };
+const NEW_CARDS = { web: 'Web card', app: 'Smart app card', thread: 'Thread card' };
+// `up`: the new cards are up; `lift`, how far (0 to 1, as the bar's dragged: `held`); `tall`, its
+// window has room for them (from before they rise until they've sunk); `gone`, the one pulled out.
+const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0, tip: 0 };
+const pillWide = () => Math.min(FOOT.wide, viewW() - 2 * FOOT.round);
+// (In the board's points.)
+const pillRect = () => ({ x: (viewW() - pillWide()) / 2, y: board().H - FOOT.up - FOOT.pill, w: pillWide(), h: FOOT.pill });
+const footRect = () => (foot.tall ? { x: pillRect().x - FOOT.round, y: pillRect().y + TOP - FOOT.round, w: pillWide() + 2 * FOOT.round, h: FOOT.pill + FOOT.round + FOOT.up + FOOT.past }
+  : { x: viewW() / 2 - FOOT.w / 2, y: viewH() - GAP, w: FOOT.w, h: GAP + FOOT.past });
+const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide() });
+function footTall(on) {
+  clearTimeout(foot.timer);
+  if (foot.tall === on) return;
+  foot.tall = on;
+  if (!on) tellFoot();
+  soon();
+}
+function raise(up) {
+  const was = foot.up;
+  Object.assign(foot, { up, held: false, lift: up ? 1 : 0 });
+  syncOverlay();
+  if (up) {
+    foot.gone = null;
+    const grown = foot.tall;
+    footTall(true);
+    // (Its window grown first, then they rise in it.)
+    if (grown) tellFoot(); else setTimeout(() => { if (foot.up) tellFoot(); }, 50);
+    if (!was) { watchFoot(); if (!foot.empty) invoke('view_focus', { label: 'main' }); }
   } else {
-    emitDock('dock-open', { on: false });
-    // (Not while a card is still being pulled out of it: its window resized under the pointer,
-    // macOS ended the drag it held, and the card stopped following the pointer.)
-    const shrink = () => {
-      if (pull) { dockTimer = setTimeout(shrink, 150); return; }
-      dockTall = false;
-      render();
-    };
-    dockTimer = setTimeout(shrink, 520);
+    tellFoot();
+    clearTimeout(foot.timer);
+    foot.timer = setTimeout(() => footTall(false), 340);
   }
 }
-// The pointer on the dock: nothing under it stays lit (`dock-hover`, from the dock's tracking area).
-let dockHover = false;
-// Where the pointer is over the dock, asked of the app each frame while it's there: the dock's
-// own tracking area stopped hearing moves once the pointer was over its small card (it leant
-// left from beside it, then never right as the pointer crossed it). Also looked for 4 times a
-// second, in case its coming in wasn't heard.
-let dockWatch = false;
-async function watchDock() {
-  if (dockWatch) return;
-  dockWatch = true;
-  let was = false;
+// Put away with nothing chosen: the keys back to the card that had them.
+function lower() {
+  if (spread) return endSpread();
+  if (!foot.up || foot.empty) return;
+  raise(false);
+  dropTip();
+  const card = cardOf(focusedCard);
+  if (card) invoke('view_focus', { label: card.view });
+}
+// Each drawing: up in an empty tab, and down once it has a card, or another tab is shown.
+function footFor(t) {
+  const empty = !!t && !t.page && !t.cards.length, changed = foot.tab !== (t?.id ?? null);
+  foot.tab = t?.id ?? null;
+  if (empty !== foot.empty || (changed && foot.up !== empty)) {
+    foot.empty = empty;
+    if (foot.up !== empty) raise(empty); else tellFoot();
+  }
+}
+const canRaise = () => { const t = tab(); return !!t && !t.page && t.mode === 'focus' && !dragging && !holding && !pull && !resizing; };
+// What's pressed is followed by asking the app where the pointer is until it's let go, as a focus
+// bar is: over a card's page, that page takes the pointer's moves.
+async function follow(press) {
   for (;;) {
+    await new Promise((done) => setTimeout(done, 8));
     const at = await invoke('pointer_at').catch(() => null);
-    const r = dockRest();
-    const inside = at && !pull && at[0] >= r.x && at[0] < r.x + r.w && at[1] >= r.y && at[1] < r.y + r.h;
-    if (!inside) { if (was) emitDock('dock-pointer', { out: true }); break; }
-    emitDock('dock-pointer', { x: at[0] - r.x, y: at[1] - r.y });
-    was = true;
-    await new Promise((done) => setTimeout(done, 16));
+    if (!at || !at[2]) break;
+    press.move(at[0], at[1]);
   }
-  dockWatch = false;
+  press.end();
 }
-setInterval(async () => {
-  if (dockWatch || pull) return;
-  const at = await invoke('pointer_at').catch(() => null), r = dockRest();
-  if (at && at[0] >= r.x && at[0] < r.x + r.w && at[1] >= r.y && at[1] < r.y + r.h) watchDock();
-}, 250);
-listen('dock-hover', ({ payload }) => {
-  dockHover = payload.on;
-  if (payload.on) watchDock();
-  if (!payload.on) return;
+// The bar pulled: it swells a little, against a resistance that grows the further it's pulled,
+// and past PULL_UP springs open, still held; let go sooner, it springs back (the user's choice,
+// 2026-12-19). Open, it's pulled shut the same way.
+const PULL_UP = 60, PUSH_DOWN = 36, PEEK = 26, peek = (d, most = PEEK) => most * (1 - 1 / (1 + d / most));
+function barPress(y) {
+  const from = foot.up;
+  let moved = false, done = false;
+  return {
+    move(_, my) {
+      const up = y - my;
+      if (done || (!moved && Math.abs(up) < 4)) return;
+      if (!moved) { moved = true; dropTip(); clearTimeout(foot.tip); }
+      if (!from && !canRaise()) return;
+      if (!from && up >= PULL_UP) { done = true; return raise(true); }
+      if (from && -up >= PUSH_DOWN) { done = true; foot.held = false; return lower(); }
+      footTall(true);
+      const give = from ? (up > 0 ? peek(up, 8) : -peek(-up)) : up > 0 ? peek(up) : 0;
+      Object.assign(foot, { held: true, lift: (from ? 1 : 0) + give / (2 * FOOT.pill) });
+      if (!from) foot.gone = null;
+      tellFoot();
+    },
+    end() {
+      // (Grown, a press on it between its cards is nothing.)
+      if (!moved) return from ? undefined : toggleSpread();
+      if (!done) raise(from);
+    },
+  };
+}
+listen('foot-press', ({ payload }) => { if (tab()?.cards.length) follow(barPress(viewH() + FOOT.past - payload.up)); });
+listen('foot-away', () => lower());
+// (From its window's bottom to the window's points.)
+const footBox = (b) => ({ x: footRect().x + b.x, y: viewH() + FOOT.past - b.up, w: b.w, h: b.h });
+listen('foot-grab', ({ payload }) => { if (!pull) follow(startPull(payload.type, footBox(payload.box), footRect().x + payload.x, viewH() + FOOT.past - payload.up)); });
+// The pointer on it: nothing under it stays lit (`foot-hover`, from its tracking area), and it says
+// what it does after a moment, as a button's tooltip does.
+function footSays(text, box) {
+  clearTimeout(foot.tip);
+  if (tip?.view === 'foot') showTip(null);
+  if (text) foot.tip = setTimeout(() => { if (appActive && !dragging && !pull && !foot.held) showTip({ view: 'foot', text, x: box.x, y: box.y - TOP, w: box.w, h: box.h }); }, 450);
+}
+listen('foot-hover', ({ payload }) => {
+  foot.hover = payload.on;
+  tellFoot();
+  if (!foot.hover) { if (!foot.up) footSays(null); return; }
   unlightDivider();
   cancelLight();
   if (edgeLit && !resizing) { edgeLit = null; soon(); }
+  if (!foot.up) footSays('See all your cards (⇧⌘\\)\nPull up for a new one (⌘N)', { ...footRect(), h: GAP });
 });
-window.__TAURI__.event.listen('dock', ({ payload }) => {
-  if (payload.act === 'new-card') addCard(tab());
+listen('foot-near', ({ payload }) => {
+  const name = NEW_CARDS[payload.type];
+  footSays(name, name && footBox(payload.box));
 });
-// A new card pulled up out of the dock (the user's design, 2026-12-13): a real card from when it's
-// pulled out (dragged up past a threshold in the dock, against its resistance: the user's choice,
-// 2026-12-14; a press alone isn't choosing), made over the dock's small card at its size (the
-// small one hidden then), growing as it's
-// pulled up, the point pressed staying under the pointer, taking nothing meanwhile (`pulling`).
-// Pulled far enough (RISE) it's made: full size, dragged on as any card is, landing wherever it's
-// let go (the top's offers included), and the dock's next small card slides up from below. Let go
-// sooner, it shrinks back into the dock and goes. A press alone makes nothing: the dock bobs.
+async function watchFoot() {
+  let last = '';
+  while (foot.up) {
+    const at = await invoke('pointer_at').catch(() => null), r = footRect();
+    const on = at && appActive && !pull && at[0] >= r.x && at[0] < r.x + r.w && at[1] >= r.y && at[1] < r.y + r.h;
+    const now = on ? { x: at[0] - r.x, y: at[1] - r.y } : { out: true }, key = JSON.stringify(now);
+    if (key !== last) { last = key; window.__TAURI__.event.emitTo('foot', 'foot-pointer', now); }
+    await new Promise((done) => setTimeout(done, 40));
+  }
+  window.__TAURI__.event.emitTo('foot', 'foot-pointer', { out: true });
+}
+// A new card without dragging one out: clicked, its key, or a menu's. It fills an empty tab (the
+// user's choice, 2026-12-14); else it floats in front, where it was asked for (`at`, a right-click) or
+// in the middle, moving no other card.
+const FLOATS = { web: { w: 720, h: 540 }, app: { w: 720, h: 540 }, thread: { w: 420, h: 480 } };
+async function openNew(type, at = null) {
+  if (tab()?.page) openNewTab();
+  const t = tab();
+  if (!t || !EMPTY[type]) return;
+  if (spread) endSpread();
+  if (foot.up && !foot.empty) raise(false);
+  if (!t.cards.length) return fillWith(type);
+  const { W, H } = board(), side = fullFrom(t) * W, w = Math.min(FLOATS[type].w, t.zone * W - 2 * GAP), h = Math.min(FLOATS[type].h, H - 2 * GAP);
+  let x = at ? at[0] : W / 2 - w / 2, y = at ? at[1] - TOP : H / 2 - h / 2;
+  // (Not right on top of another: down and across from it.)
+  const there = () => lastFrames.some((f) => Math.abs(f.x - x) < 12 && Math.abs(f.y - y) < 12);
+  for (let i = 0; i < 8 && there(); i++) { x += CASCADE / 2; y += CASCADE / 2; }
+  x = clamp(x, side + GAP, W - side - GAP - w);
+  y = clamp(y, GAP, H - GAP - h);
+  const box = { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: w / W, h: h / H, snap: null };
+  t.full = null;
+  const card = spares[type] ? adoptSpare(t, box, type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, box);
+  focusedCard = card.id;
+  toFront(t, card.id);
+  render();
+  saveSession();
+  invoke('view_focus', { label: card.view });
+  setTimeout(() => makeSpare(type), 600);
+}
+// ⌘N (the File menu's New Card…) brings the new cards up, or puts them away; the menus' others open one.
+listen('new-card', ({ payload }) => {
+  if (payload?.type) return openNew(payload.type, payload.at);
+  if (tab()?.page) return openNewTab();
+  if (foot.up) return lower();
+  if (canRaise()) raise(true);
+});
+
+// --- All the tab's cards at once ------------------------------------------------------------------
+// The cards, those at the sides and behind others too, shrink to where all of them show, each near
+// where it was (the user's choice, 2026-12-19: a way to the card behind a large one, without moving
+// the large one, on any computer, with a mouse, a touchpad or the keys). One pressed comes to the
+// front; Esc, the foot again or anywhere else goes back, nothing moved. Only how they're drawn:
+// their boxes stay as they are. Nothing opens it but the user.
+let spread = null; // { tab, front (the card in front as it opened), cards, pick, at (when), from (the card with the keys) }
+function toggleSpread() {
+  const t = tab();
+  if (spread) return endSpread();
+  if (!t || t.page || !t.cards.length || t.mode !== 'focus' || dragging || holding || pull || resizing) return;
+  dropTip();
+  closeMenu();
+  cancelLight();
+  edgeLit = null;
+  unlightDivider();
+  glide(t, () => { spread = { tab: t.id, front: t.order.at(-1), cards: t.cards.length, pick: t.order.at(-1), at: performance.now(), from: focusedCard }; });
+  watchSpread();
+  invoke('view_focus', { label: 'main' });
+  raise(true);
+}
+function endSpread(pick = null) {
+  const t = tab(), was = spread;
+  if (!was) return;
+  dropTip();
+  glide(t, () => {
+    spread = null;
+    const card = pick && cardOf(pick);
+    if (!card) return;
+    if (t.full && t.full !== pick) t.full = null;
+    // One at a side comes out of it, to the middle of the focus area, in front.
+    if (isAside(t, pick)) {
+      const box = t.boxes[pick], { W, H } = board(), room = { w: (t.zone * W - 2 * GAP) / W, h: (H - 2 * GAP) / H };
+      for (const k of ['shift', 'grab', 'held', 'aside']) delete box[k];
+      Object.assign(box, { cx: 0.5, cy: 0.5, w: Math.min(box.w, room.w), h: Math.min(box.h, room.h), snap: null, off: null });
+    }
+    focusedCard = pick;
+    toFront(t, pick);
+  });
+  const keys = cardOf(pick ?? was.from);
+  if (keys && t.cards.includes(keys)) invoke('view_focus', { label: keys.view });
+  raise(false);
+  if (pick) saveSession();
+}
+// Something else changed the cards (one opened, closed or brought to the front, or another tab
+// shown): back to them as they are.
+function endSpreadIfChanged(t) {
+  if (!spread || (spread.tab === t.id && spread.front === t.order.at(-1) && spread.cards === t.cards.length)) return;
+  const same = spread.tab === t.id;
+  spread = null;
+  if (same) anim = { tab: t.id, from: Object.fromEntries(lastFrames.map((f) => [f.card.id, f])), start: performance.now() };
+  raise(false);
+}
+// (`foot`: room under them for the new cards.)
+const SPREAD = { foot: 44, edge: 36, gap: 28, name: 26, most: 0.8 };
+function spreadLayout(t) {
+  const { W, H: all } = board(), H = all - SPREAD.foot;
+  // Each at its own full size, however it shows now, and where it shows now. (A small one is shown
+  // a little larger beside large ones, or it would be too small to make out.)
+  const cards = t.order.map((id) => {
+    const card = cardOf(id), box = t.boxes[id], r = shown(t, box), least = leastOf(card);
+    const full = t.full === id, w = full ? W : box.snap ? r.w : box.w * W, h = full ? all : box.snap ? r.h : box.h * all;
+    return { card, w, h, fit: Math.min(1, w / least.w, h / least.h), x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  });
+  const largest = Math.max(...cards.map((c) => c.w * c.h));
+  for (const c of cards) c.k = clamp(Math.sqrt(largest / (c.w * c.h)), 1, 1.6);
+  // In as many rows as make them largest, each row from the left as they are on the board.
+  let best = null;
+  const down = [...cards].sort((a, b) => Math.round(a.y / 60) - Math.round(b.y / 60) || a.x - b.x);
+  for (let n = 1; n <= cards.length; n++) {
+    const rows = [];
+    for (let i = 0; i < n; i++) rows.push(down.slice(Math.round((i * down.length) / n), Math.round(((i + 1) * down.length) / n)).sort((a, b) => a.x - b.x));
+    const tall = rows.map((row) => Math.max(...row.map((c) => c.h * c.k)));
+    const s = Math.min(SPREAD.most, (H - 2 * SPREAD.edge - n * SPREAD.name - (n - 1) * SPREAD.gap) / tall.reduce((a, b) => a + b, 0),
+      ...rows.map((row) => (W - 2 * SPREAD.edge - (row.length - 1) * SPREAD.gap) / row.reduce((a, c) => a + c.w * c.k, 0)));
+    if (!best || s > best.s * 1.02) best = { s, rows, tall };
+  }
+  const s = Math.max(best.s, 0.02), at = {};
+  let y = (H - best.tall.reduce((a, b) => a + b * s, 0) - best.rows.length * SPREAD.name - (best.rows.length - 1) * SPREAD.gap) / 2;
+  best.rows.forEach((row, i) => {
+    let x = (W - row.reduce((a, c) => a + c.w * c.k * s, 0) - (row.length - 1) * SPREAD.gap) / 2;
+    for (const c of row) {
+      const k = Math.min(1, c.k * s), w = c.w * k, h = c.h * k, room = c.w * c.k * s;
+      at[c.card.id] = { card: c.card, x: x + (room - w) / 2, y: y + (best.tall[i] * s - h) / 2, w, h, s: k * c.fit, head: HEAD * k * c.fit, alpha: 1, template: false, sizable: false,
+        laid: { w: c.w / c.fit, h: c.h / c.fit - HEAD } };
+      x += room + SPREAD.gap;
+    }
+    y += best.tall[i] * s + SPREAD.name + SPREAD.gap;
+  });
+  return { frames: t.order.map((id) => at[id]), extras: [] };
+}
+function drawSpread(t, stage, frames) {
+  showEdge(null);
+  if (overlayLine) showLine(null);
+  for (const f of frames) {
+    const on = spread.pick === f.card.id, ring = el('div', `spread-ring${on ? ' on' : ''}`), name = el('div', `spread-name${on ? ' on' : ''}`), words = el('span');
+    Object.assign(ring.style, { left: `${f.x - 4}px`, top: `${f.y - 4}px`, width: `${f.w + 8}px`, height: `${f.h + 8}px`, borderRadius: `${looseRound(f.s) + 4}px` });
+    Object.assign(name.style, { left: `${f.x - 10}px`, top: `${f.y + f.h + 7}px`, width: `${f.w + 20}px` });
+    words.textContent = f.card.title;
+    name.append(words);
+    stage.append(ring, name);
+  }
+}
+const spreadAt = (x, y) => lastFrames.findLast((f) => x >= f.x && x < f.x + f.w && y - TOP >= f.y && y - TOP < f.y + f.h + SPREAD.name)?.card.id ?? null;
+// The one pointed at, asked of the app, as over a card this page isn't always told; only as the
+// pointer moves, so the arrow keys' choice stays.
+async function watchSpread() {
+  let last = null;
+  while (spread) {
+    const at = await invoke('pointer_at').catch(() => null);
+    if (spread && at && appActive) {
+      const moved = last && (at[0] !== last[0] || at[1] !== last[1]), id = moved && spreadAt(at[0], at[1]);
+      last = at;
+      if (id && id !== spread.pick) { spread.pick = id; soon(); }
+    }
+    await new Promise((done) => setTimeout(done, 40));
+  }
+}
+document.getElementById('stage').addEventListener('pointerdown', (event) => {
+  if (!spread || event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  endSpread(spreadAt(event.clientX, event.clientY));
+}, true);
+// The arrow keys go to the nearest card that way; Return picks it; Esc goes back.
+const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+// (With the new cards up, W, S and T open one.)
+const KEYS = { w: 'web', s: 'app', t: 'thread' };
+addEventListener('keydown', (event) => {
+  if (foot.up && !event.metaKey && !event.ctrlKey && !event.altKey && KEYS[event.key.toLowerCase()]) { event.preventDefault(); return openNew(KEYS[event.key.toLowerCase()]); }
+  if (!spread && foot.up && event.key === 'Escape') { event.preventDefault(); return lower(); }
+  if (!spread || event.metaKey || event.ctrlKey || event.altKey) return;
+  const way = WAYS[event.key];
+  if (event.key === 'Escape') endSpread();
+  else if (event.key === 'Enter' || event.key === ' ') endSpread(spread.pick);
+  else if (way) {
+    const mid = (f) => [f.x + f.w / 2, f.y + f.h / 2], from = lastFrames.find((f) => f.card.id === spread.pick);
+    const near = from && lastFrames.filter((f) => f !== from).map((f) => {
+      const [dx, dy] = mid(f).map((v, i) => v - mid(from)[i]), along = dx * way[0] + dy * way[1], off = Math.abs(dx * way[1]) + Math.abs(dy * way[0]);
+      return { id: f.card.id, along, far: along + 2 * off };
+    }).filter((o) => o.along > 1).sort((a, b) => a.far - b.far)[0];
+    if (near) { spread.pick = near.id; soon(); }
+  } else return;
+  event.preventDefault();
+});
+listen('spread-toggle', toggleSpread);
+// A press anywhere else puts the new cards away (with all the cards showing, the stage's, above).
+addEventListener('pointerdown', () => { if (foot.up && !spread) lower(); }, true);
+
+// --- A new card pulled out of the foot -------------------------------------------------------------
+// Pressed, nothing happens yet (the user's choice, 2026-12-14: a press alone isn't choosing). Pulled
+// up, the thumbnail gives a little, then past PULL_OUT the real card is made over it at its size, and
+// grows as it's pulled.
+const PULL_OUT = 24, GIVE = 20;
+function startPull(type, box, x, y) {
+  let out = false, moved = false, give = 0;
+  const say = (y, type = null) => window.__TAURI__.event.emitTo('foot', 'foot-give', { type, y });
+  dropTip();
+  clearTimeout(foot.tip);
+  say(0, type);
+  return {
+    move(mx, my) {
+      if (out) return pullMove(mx, my);
+      const up = y - my;
+      if (Math.hypot(mx - x, up) >= 4) moved = true;
+      give = up > 0 ? -GIVE * (1 - 1 / (1 + up / GIVE)) : 0;
+      say(give, type);
+      if (up < PULL_OUT) return;
+      out = true;
+      pullOut(type, box, give, mx, my, x, y);
+    },
+    end() {
+      if (out) return pullEnd();
+      say(0);
+      if (!moved) openNew(type);
+    },
+  };
+}
+// A new card pulled up out of the foot: a real card from when it's pulled out, made over the
+// thumbnail at its size, growing as it's pulled, the point pressed staying under the pointer, taking
+// nothing meanwhile (`pulling`). Pulled far enough (RISE) it's made: full size, dragged on as any
+// card is, landing wherever it's let go. Let go sooner, it shrinks back and goes, and the
+// new cards come up again, to choose another.
 // (Made 450 × 360: no smaller than a web card's least, so it shows made as it was pulled, laid
 // out alike; at 360 × 288 it was then laid out again larger, drawn scaled down.)
-const DOCK_CARD = { w: 150, h: 120 }, GROW = 3, RISE = 180;
-// (Its full size: the small card's, GROW times over.)
-const PULLED = { w: DOCK_CARD.w * GROW, h: DOCK_CARD.h * GROW };
-let pull = null; // { x, y (the press, in the window), fx, fy (where on the card), s0, last, s, card, made, released }
-function dockRest() { const h = dockTall ? DOCK.tall : DOCK.h; return { x: viewW() / 2 - DOCK.w / 2, y: viewH() - h - DOCK.below, w: DOCK.w, h }; }
-const emitDock = (event, payload = {}) => window.__TAURI__.event.emitTo('dock', event, payload);
+const PULLED = { w: 450, h: 360 }, RISE = 150;
+let pull = null; // { x, y (the press, in the window), fx, fy (where on the card), rest, s0, last, s, card, made, released }
 // The pulled card's box: scale `s`, the point pressed at the pointer.
 const PULL_CATCH_UP = 160;
 function pullBox(it) {
@@ -2904,13 +3192,13 @@ function pullBox(it) {
   const [px, py] = it.last ?? [it.x, it.y];
   const w = PULLED.w * it.s, h = PULLED.h * it.s;
   // Grown about the point pressed, which stays under the pointer (what's grabbed stays grabbed),
-  // once it has caught up: pulled out, it was behind the pointer, held back by the dock's
-  // resistance (`lag`), and closes the gap quickly, easing in (PULL_CATCH_UP ms).
+  // once it has caught up: pulled out, it was behind the pointer, held back by the foot (`lag`),
+  // and closes the gap quickly, easing in (PULL_CATCH_UP ms).
   const k = it.lag ? (1 - clamp((performance.now() - it.lag.at) / PULL_CATCH_UP, 0, 1)) ** 3 : 0;
   const x = px - it.fx * w - (it.lag?.x ?? 0) * k, y = py - TOP - it.fy * h - (it.lag?.y ?? 0) * k;
   return { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: PULLED.w / W, h: PULLED.h / H, held: it.s, pulling: true, snap: null };
 }
-// The next pulled card of each kind the dock offers, made ahead, its page loaded, out of sight: a
+// The next pulled card of each kind the foot offers, made ahead, its page loaded, out of sight: a
 // pull shows it at once (made on the press, its page showed blank a moment, then filled). One of
 // each at a time; one pulled back is kept.
 const spares = {}, sparing = {};
@@ -2955,92 +3243,79 @@ function putBack(t, card) {
 function pullBack(it) {
   const t = tab(), card = it.card;
   if (!t || !card) return;
-  // Back to where the small card rests, at its size, then gone, the small card shown again. (Where
-  // it was pressed: the dock's window may have shrunk since, the tab no longer empty.)
-  // (Where it rests, `bx`, `by`: it was pulled out from where it had been dragged to.)
-  const r = it.rest ?? dockRest();
-  it.last = [r.x + (it.bx ?? it.rx) + it.fx * it.rw, r.y + (it.by ?? it.ry) + it.fy * it.rh];
+  // Back to where its thumbnail is, at its size, then gone.
+  it.last = [it.rest.x + it.fx * it.rest.w, it.rest.y + it.fy * it.rest.h];
   it.s = it.s0;
   glide(t, () => Object.assign(t.boxes[card.id], pullBox(it)));
-  setTimeout(() => { emitDock('dock-rest'); setTimeout(() => putBack(t, card), 30); }, GLIDE);
+  setTimeout(() => { if (focusedCard === card.id) focusedCard = it.was; putBack(t, card); if (tab() === t && !pull) raise(true); }, GLIDE);
 }
-listen('dock-pull', async ({ payload }) => {
+async function pullOut(type, box, give, x, y, px, py) {
+  if (spread) endSpread();
   const t = tab();
-  if (!t) return;
-  if (payload.act === 'press') {
-    const r = dockRest();
-    const it = { x: r.x + payload.lx, y: r.y + payload.ly, fx: payload.fx, fy: payload.fy, rx: payload.rx, ry: payload.ry, rw: payload.rw, rh: payload.rh, bx: payload.bx, by: payload.by,
-      s0: payload.rw / PULLED.w, last: null, card: null, made: false, released: false };
-    it.s = it.s0;
-    it.rest = r;
-    // How far behind the pointer the point grabbed is, as it's pulled out (the dock held it back).
-    it.lag = { x: it.x - (r.x + it.rx + it.fx * it.rw), y: it.y - (r.y + it.ry + it.fy * it.rh), at: performance.now() };
-    pull = it;
-    t.full = null;
-    if (t.mode !== 'focus') t.mode = 'focus';
-    // (Which of the dock's cards: web, app or thread.)
-    const type = EMPTY[payload.type] ? payload.type : 'web';
-    it.type = type;
-    const card = spares[type] ? adoptSpare(t, pullBox(it), type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, pullBox(it));
-    it.card = card;
-    focusedCard = card.id;
+  const it = pull = { x, y, fx: clamp((px - box.x) / box.w, 0, 1), fy: clamp((py - box.y) / box.h, 0, 1), rest: box,
+    s0: box.w / PULLED.w, type, was: focusedCard, last: [x, y], card: null, made: false, released: false };
+  it.s = it.s0;
+  // How far behind the pointer the point grabbed is, as it's pulled out (the foot held it back).
+  it.lag = { x: x - (box.x + it.fx * box.w), y: y - (box.y + give + it.fy * box.h), at: performance.now() };
+  t.full = null;
+  if (t.mode !== 'focus') t.mode = 'focus';
+  const card = spares[type] ? adoptSpare(t, pullBox(it), type) : await newCard(t, { kind: EMPTY[type].kind, title: EMPTY[type].title }, pullBox(it));
+  it.card = card;
+  focusedCard = card.id;
+  Object.assign(t.boxes[card.id], pullBox(it));
+  render();
+  // Catching up with the pointer, a frame at a time (the pointer may not move meanwhile).
+  const catchUp = () => {
+    if (it.made || it.released || !t.boxes[card.id] || performance.now() - it.lag.at > PULL_CATCH_UP + 20) return;
     Object.assign(t.boxes[card.id], pullBox(it));
-    render();
-    // Catching up with the pointer, a frame at a time (the pointer may not move meanwhile).
-    const catchUp = () => {
-      if (it.made || it.released || !t.boxes[card.id] || performance.now() - it.lag.at > PULL_CATCH_UP + 20) return;
-      Object.assign(t.boxes[card.id], pullBox(it));
-      soon();
-      requestAnimationFrame(catchUp);
-    };
+    soon();
     requestAnimationFrame(catchUp);
-    // Once it's drawn in the small card's place, the small card goes.
-    setTimeout(() => emitDock('dock-handoff'), 50);
-    if (it.released) { if (it.pulled) pullBack(it); else { emitDock('dock-rest'); putBack(t, card); } }
-    return;
-  }
+  };
+  requestAnimationFrame(catchUp);
+  // Once it's drawn in the thumbnail's place, that goes, and the others sink.
+  setTimeout(() => {
+    foot.gone = type;
+    raise(false);
+    window.__TAURI__.event.emitTo('foot', 'foot-give', { type: null, y: 0 });
+  }, 50);
+  if (it.released) pullBack(it);
+}
+function pullMove(x, y) {
+  const it = pull, t = tab();
+  if (!it) return;
+  it.last = [x, y];
+  if (it.drag) return it.drag.move(x, y);
+  const p = clamp((it.y - y) / RISE, 0, 1);
+  it.s = it.s0 + (1 - it.s0) * p;
+  if (!it.card || !t.boxes[it.card.id]) return;
+  Object.assign(t.boxes[it.card.id], pullBox(it));
+  soon();
+  if (p < 1) return;
+  // Pulled far enough: made, full size where it is, and dragged on as any card.
+  it.made = true;
+  const box = t.boxes[it.card.id];
+  delete box.held;
+  delete box.pulling;
+  // Left where it is, past the window's edge if it is, until it's dragged fully in (kept inside
+  // at once, it jumped from under the pointer).
+  box.loose = true;
+  it.drag = beginDrag(t, it.card, x, y);
+  it.drag.move(x, y + 5);
+  it.drag.move(x, y);
+  setTimeout(() => makeSpare(it.type), 600); // (the next, once this one has settled)
+}
+function pullEnd() {
   const it = pull;
   if (!it) return;
-  if (payload.act === 'move') {
-    it.last = [it.x + payload.dx, it.y + payload.dy];
-    if (it.drag) return it.drag.move(...it.last);
-    if (it.made) return;
-    const p = clamp(-payload.dy / RISE, 0, 1);
-    it.s = it.s0 + (1 - it.s0) * p;
-    if (!it.card) return;
-    Object.assign(t.boxes[it.card.id], pullBox(it));
-    soon();
-    if (p < 1) return;
-    // Pulled far enough: made, full size where it is, and dragged on as any card.
-    it.made = true;
-    const box = t.boxes[it.card.id];
-    delete box.held;
-    delete box.pulling;
-    // Left where it is, past the window's edge if it is, until it's dragged fully in (kept inside
-    // at once, it jumped from under the pointer).
-    box.loose = true;
-    const [sx, sy] = it.last;
-    it.drag = beginDrag(t, it.card, sx, sy);
-    it.drag.move(sx, sy - 5);
-    it.drag.move(...it.last);
-    emitDock('dock-made');
-    setTimeout(() => makeSpare(it.type), 600); // (the next, once this one has settled)
-    return;
-  }
-  if (payload.act === 'release') {
-    pull = null;
-    it.released = true;
-    it.pulled = payload.pulled;
-    if (!it.card) return; // (dealt with once it's made)
-    if (it.drag) { it.drag.end(); render(); return; }
-    if (!payload.pulled) { emitDock('dock-rest'); emitDock('dock-nudge'); return putBack(t, it.card); }
-    pullBack(it);
-  }
-});
-// A card of the dock's clicked in an empty tab: that card, filling the tab (the user's choice,
-// 2026-12-14), as a new card is placed, its spare used if it's ready.
-listen('dock-open-card', async ({ payload }) => {
-  const t = tab(), type = EMPTY[payload.type] ? payload.type : 'web';
+  pull = null;
+  it.released = true;
+  if (!it.card) return; // (dealt with once it's made)
+  if (it.drag) { it.drag.end(); return render(); }
+  pullBack(it);
+}
+// A new card filling an empty tab, its spare used if it's ready.
+async function fillWith(type) {
+  const t = tab();
   if (!t || t.page || t.cards.length) return;
   const target = placeFor(t, { kind: EMPTY[type].kind });
   const box = { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: target.slot ?? `${target.m}/${target.m + 1}` };
@@ -3050,7 +3325,7 @@ listen('dock-open-card', async ({ payload }) => {
   glide(t, () => snapTo(t, card.id, target));
   invoke('view_focus', { label: card.view });
   setTimeout(() => makeSpare(type), 600);
-});
+}
 listen('zone-hover', ({ payload }) => zoneHover(payload.on));
 function zoneHover(on) {
   zoneState.hover = on;
@@ -3101,6 +3376,7 @@ function zoneToggle() {
 listen('view-pressed', ({ payload }) => {
   const t = tab();
   const card = t?.cards.find((c) => c.view === payload.label);
+  if (foot.up && !foot.empty) raise(false);
   if (!card || (t.order.at(-1) === card.id && focusedCard === card.id)) return;
   focusedCard = card.id;
   toFront(t, card.id);
@@ -3140,7 +3416,7 @@ const keepLibrary = (now) => { library = now; };
 // A variation's drafts, and the preview of its next if there's one.
 const draftsOf = (v) => [...v.drafts, ...(v.preview ? [v.preview] : [])];
 function crumbsOf(card) {
-  if (card.app === 'smartdoc') return [{ name: 'Apps', icon: 'app', to: 'app.html' }, { name: 'SmartDoc' }];
+  if (card.app === 'smartdoc') return [{ name: 'Smart apps', icon: 'app', to: 'app.html' }, { name: 'SmartDoc' }];
   if (card.kind !== 'pdf') return null;
   const to = (at) => `smartdoc.html?${new URLSearchParams(at)}`;
   const trail = [{ name: 'SmartDoc', icon: 'smartdoc', to: 'smartdoc.html' }];

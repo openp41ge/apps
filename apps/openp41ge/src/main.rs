@@ -545,7 +545,7 @@ mod menus {
       #[unsafe(method(openAddress:))]
       fn open(&self, item: &NSMenuItem) {
         let what = item.representedObject().and_then(|o| o.downcast::<NSString>().ok()).and_then(|s| serde_json::from_str::<Value>(&s.to_string()).ok());
-        if let (Some(app), Some(what)) = (APP.get(), what) { let _ = app.emit_to("main", "address-open", what); }
+        if let (Some(app), Some(what)) = (APP.get(), what) { let _ = app.emit_to("main", if what.get("type").is_some() { "new-card" } else { "address-open" }, what); }
       }
     }
   );
@@ -600,6 +600,28 @@ mod menus {
         menu.insertItem_atIndex(&item, i as isize);
       }
       menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), items.len() as isize);
+    }
+    // New Card, at the end of any card's menu, opening it where it was clicked (the user's choice,
+    // 2026-12-19). (A site with a menu of its own in place of this one has neither.)
+    if holder::label_of(view as *const AnyObject as usize).is_some_and(|l| l.starts_with("v-") || l.starts_with("h-")) && !event.is_null() {
+      let mtm = objc2::MainThreadMarker::new().unwrap();
+      let at: objc2_foundation::NSPoint = msg_send![event, locationInWindow];
+      let window: Option<Retained<objc2_app_kit::NSWindow>> = msg_send![view, window];
+      let height = window.and_then(|w| w.contentView()).map(|v| v.frame().size.height).unwrap_or(0.0);
+      let kinds = NSMenu::new(mtm);
+      for (kind, name) in NEW_CARDS {
+        let item = NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(name));
+        item.setTarget(Some(heard()));
+        item.setAction(Some(sel!(openAddress:)));
+        item.setRepresentedObject(Some(&NSString::from_str(&json!({ "type": kind, "at": [at.x, height - at.y] }).to_string())));
+        kinds.addItem(&item);
+      }
+      let item = NSMenuItem::new(mtm);
+      item.setTitle(&NSString::from_str("New Card"));
+      item.setSubmenu(Some(&kinds));
+      if menu.numberOfItems() > 0 { menu.addItem(&NSMenuItem::separatorItem(mtm)); }
+      menu.addItem(&item);
     }
     // (Development's `menu`: what's in it said, and one chosen.)
     #[cfg(debug_assertions)]
@@ -1087,42 +1109,38 @@ mod hover {
     }
   );
 
-  // The dock's: where the pointer is over it, sent to its page (`dock-pointer`, in its points from
-  // the top left; `out` once it leaves), which lights the button under it.
+  // The foot's (the bar that shows all the cards): whether the pointer's over it, as macOS tells a
+  // window that isn't key nothing of the pointer.
   define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "Openp41geDockHover"]
-    struct DockWatcher;
+    #[name = "Openp41geFootHover"]
+    struct FootWatcher;
 
-    impl DockWatcher {
-      // Entering, the arrow, and the window's page told (`dock-hover`): what it lit under the dock
+    impl FootWatcher {
+      // Entering, the arrow, and the window's page told (`foot-hover`): what it lit under it
       // (a column's divider, a card's edge) goes out, as it never hears the pointer leave it.
       #[unsafe(method(mouseEntered:))]
-      fn entered(&self, event: &NSEvent) {
+      fn entered(&self, _event: &NSEvent) {
         NSCursor::arrowCursor().set();
-        // (Where the pointer is, the window's page asks of the app while it's here: the moves this
-        // heard came from either window, in either's points, and the dock's small card, leaning
-        // after both, went back and forth.)
-        let _ = event;
-        if let Some(app) = APP.get() { let _ = app.emit_to("main", "dock-hover", serde_json::json!({ "on": true })); }
+        if let Some(app) = APP.get() { let _ = app.emit_to("main", "foot-hover", serde_json::json!({ "on": true })); }
       }
       #[unsafe(method(cursorUpdate:))]
       fn cursor(&self, _event: &NSEvent) { NSCursor::arrowCursor().set(); }
       #[unsafe(method(mouseExited:))]
       fn exited(&self, _event: &NSEvent) {
-        if let Some(app) = APP.get() { let _ = app.emit_to("main", "dock-hover", serde_json::json!({ "on": false })); }
+        if let Some(app) = APP.get() { let _ = app.emit_to("main", "foot-hover", serde_json::json!({ "on": false })); }
       }
     }
   );
 
-  pub fn watch_dock(app: &tauri::AppHandle, ns_window: *mut c_void) {
+  pub fn watch_foot(app: &tauri::AppHandle, ns_window: *mut c_void) {
     let _ = APP.set(app.clone());
     let Some(mtm) = MainThreadMarker::new() else { return };
     unsafe {
       let window: &NSWindow = &*(ns_window as *const NSWindow);
       let Some(view): Option<Retained<NSView>> = window.contentView() else { return };
-      let watcher: Retained<DockWatcher> = msg_send![DockWatcher::alloc(mtm), init];
+      let watcher: Retained<FootWatcher> = msg_send![FootWatcher::alloc(mtm), init];
       let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::CursorUpdate | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
       let area = NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(&watcher), None);
       view.addTrackingArea(&area);
@@ -1808,7 +1826,7 @@ fn watch_spaces(app: &tauri::AppHandle) {
         }
         if away {
           let _ = handle.emit_to("main", "zone-hover", json!({ "on": false }));
-          let _ = handle.emit_to("main", "dock-hover", json!({ "on": false }));
+          let _ = handle.emit_to("main", "foot-hover", json!({ "on": false }));
         }
       });
     });
@@ -2381,6 +2399,9 @@ fn update_restart(app: tauri::AppHandle) {
   app.restart();
 }
 
+/// The kinds of new card, as the menus name them.
+const NEW_CARDS: [(&str, &str); 3] = [("web", "Web"), ("app", "Smart App"), ("thread", "Thread")];
+
 /// The app's menu: its own Close Card (⌘W), which the bar's page does (a card, then its tab, then
 /// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
 fn make_menu(app: &tauri::App) -> tauri::Result<()> {
@@ -2397,16 +2418,25 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
     &PredefinedMenuItem::hide(app, Some(&format!("Hide {NAME}")))?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
-  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &close])?;
+  // (New Card… brings up the three, to drag one out; the others open one: the user's choice, 2026-12-19.)
+  let new_card = MenuItem::with_id(app, "new-card", "New Card…", true, Some("CmdOrCtrl+N"))?;
+  let kinds = NEW_CARDS.map(|(kind, name)| MenuItem::with_id(app, format!("new-card-{kind}"), format!("New {name} Card"), true, None::<&str>));
+  let [web, apps, thread] = kinds;
+  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &new_card, &web?, &apps?, &thread?, &sep()?, &close])?;
   let edit = Submenu::with_items(app, "Edit", true, &[
     &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
     &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
   ])?;
-  let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?])?;
+  // (The shortcut as Safari's Show Tab Overview: the user's choice, 2026-12-19.)
+  let spread = MenuItem::with_id(app, "spread", "Show All Cards", true, Some("CmdOrCtrl+Shift+Backslash"))?;
+  let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?, &sep()?, &spread])?;
   app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &window])?)?;
   app.on_menu_event(|app, event| match event.id().as_ref() {
     "close-card" => { let _ = app.emit_to("main", "close-card", ()); }
     "new-tab" => { let _ = app.emit_to("main", "new-tab", ()); }
+    "spread" => { let _ = app.emit_to("main", "spread-toggle", ()); }
+    "new-card" => { let _ = app.emit_to("main", "new-card", ()); }
+    id if id.starts_with("new-card-") => { let _ = app.emit_to("main", "new-card", json!({ "type": &id["new-card-".len()..] })); }
     "quit" => ask_quit(app.clone()),
     "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
     "check-updates" => check_for_updates(app),
@@ -2471,8 +2501,8 @@ fn main() {
       if let Ok(ns) = main.ns_window() { holder::route_moves(ns); }
       #[cfg(target_os = "macos")]
       swipe::watch();
-      // The dock: a small floating bar at the window's bottom, centred (dock.html), over the cards.
-      tauri::WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("dock.html".into()))
+      // The foot: a thin bar in the gap under the cards, centred, showing them all at once, and the new cards (foot.html).
+      tauri::WebviewWindowBuilder::new(app, "foot", WebviewUrl::App("foot.html".into()))
         .parent(&main)?
         .decorations(false)
         .transparent(true)
@@ -2483,9 +2513,10 @@ fn main() {
         .focusable(false)
         .accept_first_mouse(true)
         .visible(false)
-        .inner_size(200.0, 64.0)
+        .inner_size(150.0, 14.0)
         .build()?;
-      let dock = app.get_webview_window("dock").expect("the dock just made");
+      let foot = app.get_webview_window("foot").expect("the foot just made");
+      transient(&foot);
       // A card's menu (menu.html, the user's choice, 2026-12-14: as Chrome's ⋯ menu, a page of
       // our own, so it can hold controls of any kind): a window of its own over the cards, shown
       // under a card's ⋯ button, taking the keys while it's open (it closes as it loses them).
@@ -2517,7 +2548,7 @@ fn main() {
           }
         }
       }
-      if let Ok(ns_window) = dock.ns_window() { hover::watch_dock(app.handle(), ns_window); }
+      if let Ok(ns_window) = foot.ns_window() { hover::watch_foot(app.handle(), ns_window); }
       // Where a card dragged to the board's top would go, drawn over the pages, which cover this page.
       // Not attached to the main window, as the bars are: Mission Control frames a window with the
       // windows attached to it, and this one reaches 40pt past it while it draws (the user found the

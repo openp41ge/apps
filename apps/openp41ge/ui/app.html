@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>New app card</title>
+<title>New smart app card</title>
 <link rel="stylesheet" href="scrollbars.css">
 <style>
   /* A new app card's page (the user's choice, 2026-12-14: the apps to choose from, then what was
@@ -40,7 +40,7 @@
 </head>
 <body>
 <main>
-  <h2>Apps</h2>
+  <h2>Smart apps</h2>
   <div class="apps" id="apps"></div>
   <p class="note" id="note"></p>
   <h2>Recent</h2>
@@ -95,7 +95,7 @@ async function drawRecent() {
 }
 drawRecent();
 window.__TAURI__?.event.listen('library-changed', drawRecent);
-// (The dock's is made before it's pulled up: read again as it's shown, or gone back to.)
+// (The foot's is made before it's pulled up: read again as it's shown, or gone back to.)
 addEventListener('focus', drawRecent);
 addEventListener('pageshow', drawRecent);
 </script>
