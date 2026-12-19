@@ -72,6 +72,11 @@
   .waits i { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
   .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12.5px; -webkit-user-select: none; user-select: none; }
   .link:hover, .link:focus-visible { text-decoration: underline; outline: 0; }
+  /* What a reply's AI read, over it, said as it's read. */
+  .did { margin-bottom: 4px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+  .note .link { font-size: inherit; }
+  .choose label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+  .choose input { margin: 0; accent-color: var(--accent); }
   /* How a reply was made, at its foot, shown as it's pointed at. */
   .how { margin-top: 2px; opacity: 0; font-size: 12px; color: var(--muted); }
   .answer:hover .how, .how:focus-visible { opacity: 1; }
@@ -136,6 +141,7 @@
 <body>
 <main>
   <h2>New thread</h2>
+  <div id="lists"></div>
   <p class="note" id="shared"></p>
   <form class="compose" id="compose">
     <textarea id="ask" placeholder="Ask your AI anything…" spellcheck="true"></textarea>

@@ -515,5 +515,63 @@ addEventListener('keydown', (e) => {
   does();
 });
 
+// --- For the tab's threads -----------------------------------------------------------------------
+
+// What a thread's AI asks of this document (src/reading.rs, which has checked it may): how long it
+// is, its words, where some are, and how a page looks. Nothing in view moves for it.
+const MOST_TEXT = 40000, MOST_FOUND = 40, PICTURE = 1500;
+const pageAt = (n) => { if (!pages[n - 1]) throw new Error(`there’s no page ${n}: it has ${pages.length}`); return pages[n - 1]; };
+const forThreads = {
+  about: () => ({ pages: pages.length, at: spotAt(holder.getBoundingClientRect().top + PAD)?.p.n ?? 1 }),
+  async read({ from, to }) {
+    pageAt(from);
+    const out = [];
+    let size = 0, n = from;
+    const last = Math.min(Math.max(from, to), pages.length);
+    for (; n <= last; n++) {
+      let text = textOf(await contentOf(pages[n - 1])).trim();
+      if (size && size + text.length > MOST_TEXT) break;
+      if (text.length > 2 * MOST_TEXT) text = `${text.slice(0, 2 * MOST_TEXT)} […]`;
+      size += text.length;
+      out.push(`--- Page ${n} of ${pages.length} ---\n${text || '(No text: it may be a picture, which see_page shows.)'}`);
+    }
+    if (n <= last) out.push(`(Not all of it: go on from page ${n}.)`);
+    return { text: out.join('\n\n'), from, to: n - 1 };
+  },
+  async find({ text }) {
+    const pattern = patternFor(text), out = [];
+    let count = 0;
+    for (const p of pages) {
+      const all = textOf(await contentOf(p));
+      for (const m of all.matchAll(pattern)) {
+        if (++count > MOST_FOUND) continue;
+        const a = Math.max(0, m.index - 120), b = m.index + m[0].length + 120;
+        out.push(`Page ${p.n}: ${a ? '…' : ''}${all.slice(a, b).replace(/\s+/g, ' ')}${b < all.length ? '…' : ''}`);
+      }
+    }
+    return { text: count ? `Found ${count} time${count > 1 ? 's' : ''}${count > MOST_FOUND ? `, the first ${MOST_FOUND} here` : ''}.\n${out.join('\n')}` : 'Not found.' };
+  },
+  async see({ page }) {
+    const p = pageAt(page);
+    const viewport = p.page.getViewport({ scale: PICTURE / Math.max(p.w, p.h) });
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.floor(viewport.width)), height: Math.max(1, Math.floor(viewport.height)) });
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    await p.page.render({ canvas, viewport }).promise;
+    return { picture: canvas.toDataURL('image/jpeg', 0.85) };
+  },
+};
+listen('card-ask', async ({ payload }) => {
+  if (payload.view !== VIEW) return;
+  let said;
+  try {
+    await opened;
+    if (!pages.length) throw new Error('it couldn’t be opened');
+    said = await forThreads[payload.what](payload);
+  } catch (error) { said = { problem: error?.message ?? `${error}` }; }
+  invoke('card_answer', { id: payload.id, said });
+});
+
 tellState();
-open().then(tellState);
+const opened = open().then(tellState);

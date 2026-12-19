@@ -6,7 +6,8 @@
 //
 // The programs are made for working on code: each is run with its own tools off, and (as an update
 // could add one) inside a macOS sandbox that can't read the user's files, run anything else or
-// reach this Mac's own servers. One that offers or uses a tool anyway is stopped.
+// reach this Mac's own servers. One that offers or uses a tool anyway is stopped. The tools of ours
+// it's given (reading.rs) are asked for and answered on the same pipe as everything else it says.
 use crate::{plain_key, store_dir};
 use serde_json::{json, Value};
 use std::{
@@ -225,7 +226,13 @@ const CODEX_OFF: &[&str] = &["shell_tool", "unified_exec", "unified_exec_tty", "
 /// What's asked of an AI's program: by which task, of which AI, told what of itself, then what's
 /// asked; the form its answer must take, if it must; how long it may say nothing; and who hears each
 /// piece as it's written.
-pub struct Ask<'a> { pub task: &'a str, pub ai: &'a str, pub about: &'a str, pub prompt: &'a str, pub form: Option<&'a Value>, pub quiet: Duration, pub piece: &'a dyn Fn(&str) }
+pub struct Ask<'a> { pub task: &'a str, pub ai: &'a str, pub about: &'a str, pub prompt: &'a str, pub form: Option<&'a Value>, pub quiet: Duration, pub piece: &'a dyn Fn(&str), pub hands: Option<&'a Hands<'a>> }
+/// Tools of ours it may use (each a name, a description and its inputSchema), and what does them.
+pub struct Hands<'a> { pub tools: Vec<Value>, pub call: &'a dyn Fn(&str, &Value) -> Result<Vec<Part>, String> }
+/// What a tool gives back: words, or a picture (a JPEG, as base64).
+pub enum Part { Text(String), Picture(String) }
+/// What Claude Code knows our tools by.
+const OURS: &str = "mcp__openp41ge__";
 /// What came of it: all it wrote, whether it was stopped, and what went wrong if anything did.
 pub struct Said { pub text: String, pub stopped: bool, pub problem: Option<String> }
 
@@ -245,7 +252,7 @@ pub fn ask(app: &AppHandle, what: &Ask) -> Said {
   Said { text, stopped, problem }
 }
 fn run(app: &AppHandle, what: &Ask) -> Result<(), String> {
-  let Ask { task: id, ai, prompt, form, .. } = *what;
+  let Ask { task: id, ai, form, .. } = *what;
   let (_, name) = named(ai);
   let program = program(ai).ok_or_else(|| format!("{name} isn’t on this Mac."))?;
   let home = PathBuf::from(std::env::var_os("HOME").ok_or("no home folder")?);
@@ -260,7 +267,11 @@ fn run(app: &AppHandle, what: &Ask) -> Result<(), String> {
     let mut args = args.map(String::from).to_vec();
     // (The manager's: deciding is light work, so on the quicker model, which uses less of the user's plan.)
     if let Some(form) = form { args.extend(["--model".into(), "sonnet".into(), "--json-schema".into(), form.to_string()]); }
-    (rules(&program, &reads, &[work.clone()], &[home.join(".claude.json")], &["/usr/bin/security"])?, args, vec![("CLAUDE_CODE_TMPDIR", work.clone())])
+    if let Some(hands) = what.hands {
+      let names: Vec<String> = hands.tools.iter().map(|t| format!("{OURS}{}", t["name"].as_str().unwrap_or(""))).collect();
+      args.extend(["--input-format".into(), "stream-json".into(), "--mcp-config".into(), json!({ "mcpServers": { "openp41ge": { "type": "sdk", "name": "openp41ge" } } }).to_string(), "--allowedTools".into(), names.join(",")]);
+    }
+    (rules(&program, &reads, &[work.clone()], &[home.join(".claude.json")], &["/usr/bin/security"])?, args, vec![("CLAUDE_CODE_TMPDIR", work.clone()), ("MAX_MCP_OUTPUT_TOKENS", "100000".into())])
   } else {
     // A home of our own, with none of the user's settings, sharing only their sign-in.
     let own = place.join("codex-home");
@@ -296,7 +307,7 @@ fn run(app: &AppHandle, what: &Ask) -> Result<(), String> {
     live(|l| if let Some(one) = l.get_mut(id) { one.text.push_str(text); });
     (what.piece)(text);
   };
-  let said = if ai == "claude" { claude(&mut child, prompt, form.is_some(), &heard, &piece) } else { codex(&mut child, what, &work, &heard, &piece) };
+  let said = if ai == "claude" { claude(&mut child, what, &heard, &piece) } else { codex(&mut child, what, &work, &heard, &piece) };
   done.store(true, Ordering::SeqCst);
   end(pid);
   let _ = child.wait();
@@ -333,17 +344,38 @@ fn said(child: &mut Child, heard: &Heard) -> Result<impl Iterator<Item = Value>,
     Some(said)
   }))
 }
-fn claude(child: &mut Child, prompt: &str, formed: bool, heard: &Heard, piece: &dyn Fn(&str)) -> Result<(), String> {
+fn claude(child: &mut Child, what: &Ask, heard: &Heard, piece: &dyn Fn(&str)) -> Result<(), String> {
+  let formed = what.form.is_some();
   // (Given on its input, not as it's started, which other programs on the Mac could read.)
-  child.stdin.take().ok_or("no input")?.write_all(prompt.as_bytes()).map_err(|_| String::new())?;
+  let mut to = child.stdin.take().ok_or("no input")?;
+  let mut open = None; // (its input, kept open while it may ask for our tools)
+  if what.hands.is_some() {
+    for m in [json!({ "type": "control_request", "request_id": "start", "request": { "subtype": "initialize", "sdkMcpServers": ["openp41ge"] } }), json!({ "type": "user", "message": { "role": "user", "content": what.prompt }, "parent_tool_use_id": null, "session_id": "" })] { writeln!(to, "{m}").map_err(|_| String::new())?; }
+    to.flush().map_err(|_| String::new())?;
+    open = Some(to);
+  } else { to.write_all(what.prompt.as_bytes()).map_err(|_| String::new())?; std::mem::drop(to); }
+  let given = |t: &Value| what.hands.is_some_and(|h| t.as_str().and_then(|t| t.strip_prefix(OURS)).is_some_and(|t| h.tools.iter().any(|o| o["name"] == t)));
+  let mut wrote = false;
   for m in said(child, heard)? {
     match m["type"].as_str() {
       Some("system") if m["subtype"] == "init" => {
         // (Its way of answering in a form is a tool of its own, which does nothing else.)
-        let has = |k: &str| m[k].as_array().is_none_or(|a| a.iter().any(|t| !(formed && t == "StructuredOutput")));
-        if has("tools") || has("mcp_servers") { return Err("This version of Claude Code came with tools openp41ge hasn’t checked, so it wasn’t used.".into()); }
+        let other = |k: &str, known: &dyn Fn(&Value) -> bool| m[k].as_array().is_none_or(|a| a.iter().any(|t| !known(t)));
+        if other("tools", &|t| (formed && t == "StructuredOutput") || given(t)) || other("mcp_servers", &|s| what.hands.is_some() && s["name"] == "openp41ge") { return Err("This version of Claude Code came with tools openp41ge hasn’t checked, so it wasn’t used.".into()); }
       }
-      Some("stream_event") if !formed => if let Some(text) = m["event"]["delta"]["text"].as_str() { piece(text) },
+      Some("stream_event") if !formed => {
+        // (What it writes between using tools: paragraphs.)
+        if wrote && m["event"]["type"] == "content_block_start" && m["event"]["content_block"]["type"] == "text" { piece("\n\n"); }
+        if let Some(text) = m["event"]["delta"]["text"].as_str() { wrote = true; piece(text) }
+      }
+      Some("control_request") => {
+        let (Some(to), Some(hands)) = (open.as_mut(), what.hands) else { return Err(String::new()) };
+        let (asked, id) = (&m["request"], &m["request_id"]);
+        let reply = if asked["subtype"] == "mcp_message" && asked["server_name"] == "openp41ge" { json!({ "subtype": "success", "request_id": id, "response": { "mcp_response": tool_server(hands, &asked["message"]) } }) }
+          else { json!({ "subtype": "error", "request_id": id, "error": "not allowed" }) };
+        writeln!(to, "{}", json!({ "type": "control_response", "response": reply })).and_then(|_| to.flush()).map_err(|_| String::new())?;
+        *heard.lock().unwrap() = Instant::now();
+      }
       Some("result") => {
         if m["is_error"] == true { return Err(plainly(m["result"].as_str().unwrap_or(""), "Claude")); }
         if formed { piece(&m["structured_output"].to_string()); }
@@ -354,11 +386,25 @@ fn claude(child: &mut Child, prompt: &str, formed: bool, heard: &Heard, piece: &
   }
   Err(String::new())
 }
+/// Our tools as Claude Code asks for them: a server of the Model Context Protocol, over its pipe.
+fn tool_server(hands: &Hands, asked: &Value) -> Value {
+  let done = match asked["method"].as_str() {
+    Some("initialize") => json!({ "protocolVersion": asked["params"]["protocolVersion"], "capabilities": { "tools": {} }, "serverInfo": { "name": "openp41ge", "version": env!("CARGO_PKG_VERSION") } }),
+    Some("tools/list") => json!({ "tools": hands.tools }),
+    Some("tools/call") => match (hands.call)(asked["params"]["name"].as_str().unwrap_or(""), &asked["params"]["arguments"]) {
+      Ok(parts) => json!({ "content": parts.iter().map(|p| match p { Part::Text(t) => json!({ "type": "text", "text": t }), Part::Picture(data) => json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }) }).collect::<Vec<_>>() }),
+      Err(why) => json!({ "isError": true, "content": [{ "type": "text", "text": why }] }),
+    },
+    Some("ping") | Some("notifications/initialized") | Some("notifications/cancelled") => json!({}),
+    _ => return json!({ "jsonrpc": "2.0", "id": asked["id"], "error": { "code": -32601, "message": "no such method" } }),
+  };
+  json!({ "jsonrpc": "2.0", "id": asked["id"], "result": done })
+}
 fn codex(child: &mut Child, what: &Ask, work: &Path, heard: &Heard, piece: &dyn Fn(&str)) -> Result<(), String> {
   let mut to = child.stdin.take().ok_or("no input")?;
   let mut send = |m: Value| writeln!(to, "{m}").and_then(|_| to.flush()).map_err(|_| String::new());
-  send(json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "openp41ge", "title": "openp41ge", "version": env!("CARGO_PKG_VERSION") } } }))?;
-  let (mut item, mut problem) = (None::<String>, String::new());
+  send(json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "openp41ge", "title": "openp41ge", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": what.hands.is_some() } } }))?;
+  let (mut item, mut aside, mut problem, mut pictures) = (None::<String>, None::<String>, String::new(), 100);
   for m in said(child, heard)? {
     if let Some(n) = m["id"].as_u64().filter(|_| m.get("method").is_none()) {
       if let Some(e) = m["error"]["message"].as_str() { return Err(plainly(e, "ChatGPT")); }
@@ -368,6 +414,7 @@ fn codex(child: &mut Child, what: &Ask, work: &Path, heard: &Heard, piece: &dyn 
           let model = m["result"]["data"].as_array().and_then(|all| all.iter().find(|o| o["isDefault"] == true).or(all.first())).map(|o| o["id"].clone());
           let mut params = json!({ "ephemeral": true, "cwd": work, "approvalPolicy": "never", "sandbox": "read-only", "developerInstructions": what.about });
           if let Some(model) = model { params["model"] = model; }
+          if let Some(hands) = what.hands { params["dynamicTools"] = hands.tools.iter().map(|t| { let mut t = t.clone(); t["type"] = "function".into(); t }).collect::<Vec<_>>().into(); }
           send(json!({ "id": 3, "method": "thread/start", "params": params }))?;
         }
         3 => {
@@ -382,21 +429,45 @@ fn codex(child: &mut Child, what: &Ask, work: &Path, heard: &Heard, piece: &dyn 
     let p = &m["params"];
     match m["method"].as_str() {
       Some("item/agentMessage/delta") => {
-        // (More than one message in a reply: a paragraph apart.)
+        // (More than one message in a reply: a paragraph apart. Not those saying what it's about to do.)
         let of = p["itemId"].as_str().map(String::from);
+        if of.is_some() && of == aside { continue; }
         if item.is_some() && item != of { piece("\n\n"); }
         item = of;
         piece(p["delta"].as_str().unwrap_or(""));
       }
       Some("item/started") => {
         let kind = p["item"]["type"].as_str().unwrap_or("");
-        if !["userMessage", "agentMessage", "reasoning", "plan", "contextCompaction"].contains(&kind) { return Err(format!("ChatGPT tried to use a tool ({kind}), which threads don’t have, so it was stopped.")); }
+        if kind == "agentMessage" && p["item"]["phase"] == "commentary" { aside = p["item"]["id"].as_str().map(String::from); }
+        // (Codex's own way to ask what its servers offer. It has none, so it's told nothing.)
+        if kind == "mcpToolCall" && p["item"]["server"] == "codex" && p["item"]["tool"].as_str().is_some_and(|t| t.starts_with("list_mcp_resource")) { continue; }
+        if !(kind == "dynamicToolCall" && what.hands.is_some()) && !["userMessage", "agentMessage", "reasoning", "plan", "contextCompaction"].contains(&kind) { return Err(format!("ChatGPT tried to use a tool ({kind}), which threads don’t have, so it was stopped.")); }
       }
       Some("error") if p["willRetry"] != true => problem = p["error"]["message"].as_str().unwrap_or("").into(),
       Some("turn/completed") => {
         if p["turn"]["status"] == "completed" { return Ok(()); }
         let said = p["turn"]["error"]["message"].as_str().unwrap_or(&problem);
         return Err(plainly(said, "ChatGPT"));
+      }
+      // One of our tools: done, and answered.
+      Some("item/tool/call") if what.hands.is_some() => {
+        let done = what.hands.map(|h| (h.call)(p["tool"].as_str().unwrap_or(""), &p["arguments"])).unwrap_or(Err(String::new()));
+        // A picture goes in as a message, ahead of the tool's answer: its models call tools from a
+        // program of their own, which drops pictures, and they'd then make up what's in them.
+        let picture = done.as_ref().is_ok_and(|parts| parts.iter().any(|o| matches!(o, Part::Picture(_))));
+        if let (true, Ok(parts)) = (picture, &done) {
+          let input: Vec<Value> = parts.iter().map(|o| match o { Part::Text(t) => json!({ "type": "text", "text": t }), Part::Picture(data) => json!({ "type": "image", "url": format!("data:image/jpeg;base64,{data}") }) }).collect();
+          pictures += 1;
+          send(json!({ "id": pictures, "method": "turn/steer", "params": { "threadId": p["threadId"], "expectedTurnId": p["turnId"], "input": input } }))?;
+        }
+        let words = |t: &str| json!({ "type": "inputText", "text": t });
+        let parts: Vec<Value> = match &done {
+          Ok(_) if picture => vec![words("The picture is in the message that follows this.")],
+          Ok(parts) => parts.iter().filter_map(|o| match o { Part::Text(t) => Some(words(t)), Part::Picture(_) => None }).collect(),
+          Err(why) => vec![words(why)],
+        };
+        send(json!({ "id": m["id"], "result": { "success": done.is_ok(), "contentItems": parts } }))?;
+        *heard.lock().unwrap() = Instant::now();
       }
       // Asked to allow something: it can't be, as nothing is.
       Some(_) if m.get("id").is_some() => return Err("ChatGPT asked to do something threads don’t allow, so it was stopped.".into()),

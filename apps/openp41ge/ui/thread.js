@@ -8,8 +8,52 @@ const el = (tag, className, text) => Object.assign(document.createElement(tag), 
 const params = new URLSearchParams(location.search), CARD = params.get('card');
 
 const AIS = { claude: { name: 'Claude', maker: 'Anthropic', tool: 'Claude Code', get: 'claude.com/claude-code', signIn: 'claude auth login' }, chatgpt: { name: 'ChatGPT', maker: 'OpenAI', tool: 'Codex', get: 'developers.openai.com/codex', signIn: 'codex login' } };
-// What's shared, and with whom. (No cards yet: only what's in the tab's threads, which share it.)
-const sharing = (ai) => `${AIS[ai].name} can’t see your cards yet. What you write is sent to ${AIS[ai].maker}, and can be used in any of this tab’s threads.`;
+// What's shared, and with whom: the tab's PDFs, named in a list where each can be kept out, and what's
+// written in its threads, which share it.
+function sharing(where, ai, list) {
+  const all = tab?.pdfs ?? [], read = all.filter((p) => !p.apart).length, { name, maker } = AIS[ai];
+  const sent = ` is sent to ${maker}, and can be used in any of this tab’s threads.`;
+  if (!all.length) return where.replaceChildren(`${name} can read PDFs in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
+  const open = el('button', 'link', all.length === 1 ? (read ? 'the PDF' : 'PDF') : read === all.length ? `the ${all.length} PDFs` : read ? `${read} of the ${all.length} PDFs` : `${all.length} PDFs`);
+  open.type = 'button';
+  open.addEventListener('click', () => (list.querySelector('.choose') ? list.replaceChildren() : choose(list)));
+  where.replaceChildren(...(read ? [`${name} can read `, open, ` in this tab, but not web pages. What it reads, and what you write,${sent}`] : [`You’re keeping this tab’s `, open, ` out of threads, and ${name} can’t see web pages. What you write${sent}`]));
+  if (list.querySelector('.choose')) choose(list);
+}
+function choose(list) {
+  const box = el('div', 'sureness choose', 'What this tab’s threads can read. One you keep out isn’t read again, but what was read already can’t be taken back.');
+  for (const p of tab?.pdfs ?? []) {
+    const row = el('label'), tick = Object.assign(el('input'), { type: 'checkbox', checked: !p.apart });
+    tick.addEventListener('change', () => emitTo('main', 'card-apart', { view: p.view, apart: !tick.checked }));
+    row.append(tick, p.title);
+    box.append(row);
+  }
+  const row = el('div'), done = el('button', 'small', 'Done');
+  done.type = 'button';
+  done.addEventListener('click', () => list.replaceChildren());
+  row.append(done);
+  box.append(row);
+  list.replaceChildren(box);
+}
+// What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
+function readings(did) {
+  const all = new Map();
+  for (const d of did ?? []) {
+    const one = all.get(d.view ?? d.title) ?? { title: d.title, read: new Set(), see: new Set(), find: new Set() };
+    all.set(d.view ?? d.title, one);
+    if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
+  }
+  const ranges = (set) => {
+    const runs = [];
+    for (const n of [...set].sort((a, b) => a - b)) if (runs.at(-1)?.[1] === n - 1) runs.at(-1)[1] = n; else runs.push([n, n]);
+    return `page${set.size > 1 ? 's' : ''} ${runs.map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(', ').replace(/, ([^,]*)$/, ' and $1')}`;
+  };
+  return [...all.values()].map((o) => {
+    const parts = [o.read.size && `read ${ranges(o.read)}`, o.see.size && `looked at ${ranges(o.see)}`, o.find.size && `searched for ${[...o.find].map((t) => `“${t}”`).join(', ')}`].filter(Boolean).join(', ');
+    return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
+  });
+}
+const readLines = (did) => readings(did).map((text) => el('div', 'did', text));
 // The card's tab: its AI, once it has one, and how many threads it has.
 let tab = null;
 const lookAtTab = async () => {
@@ -31,7 +75,7 @@ function sure(where, words, yes, no, go) {
   keep.focus();
 }
 const both = (to, had) => `so both ${AIS[had].maker} and ${AIS[to].maker} will have this data.`;
-const changeAi = (to, where) => sure(where, `${AIS[to].name} will be given this tab’s threads from now on. ${AIS[tab.ai].name} has already seen them, ${both(to, tab.ai)}`, `Use ${AIS[to].name}`, `Keep ${AIS[tab.ai].name}`, () => invoke('thread_tab_ai', { ai: to }));
+const changeAi = (to, where) => sure(where, `${AIS[to].name} will be given this tab’s threads, and can read its PDFs, from now on. ${AIS[tab.ai].name} has already seen what’s in the threads, ${both(to, tab.ai)}`, `Use ${AIS[to].name}`, `Keep ${AIS[tab.ai].name}`, () => invoke('thread_tab_ai', { ai: to }));
 
 // --- A new thread -------------------------------------------------------------------------------
 
@@ -41,7 +85,7 @@ let states = {}; // each AI's: ready, missing or signed-out, once known
 const ask = $('ask'), start = $('start');
 function showAi() {
   for (const b of $('ai').children) b.classList.toggle('on', b.dataset.ai === ai);
-  $('shared').textContent = sharing(ai);
+  sharing($('shared'), ai, $('lists'));
   const { name, tool, get, signIn } = AIS[ai];
   $('problem').textContent = states[ai] === 'missing' ? `${name} works here through ${tool}, which isn’t on this Mac. Get it from ${get}, then come back to this card.`
     : states[ai] === 'signed-out' ? `${tool} isn’t signed in. Run “${signIn}” in Terminal, then come back to this card.` : '';
@@ -134,7 +178,7 @@ const atEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
 function showWho() {
   const with_ = tab?.ai ?? thread.ai, ask = thread.confirm;
   $('who').textContent = AIS[with_].name;
-  $('sharing').textContent = sharing(with_);
+  if (!$('sharing').dataset.problem) sharing($('sharing'), with_, $('switch'));
   $('more').hidden = $('sharing').hidden = !!ask;
   if (!ask) { if ($('switch').dataset.brought) { $('switch').replaceChildren(); delete $('switch').dataset.brought; } return; }
   if ($('switch').dataset.brought) return;
@@ -192,7 +236,7 @@ function show(t) {
       writing.set(m.run, one);
       one.el = written(one.text, goTo);
       one.box = el('div');
-      one.box.append(one.el, working(`${AIS[m.by].name} is ${one.text ? 'writing' : 'thinking'}…`));
+      one.box.append(...readLines(m.did), one.el, working(`${AIS[m.by].name} is ${one.text ? 'writing' : 'thinking'}…`));
       all.push(one.box);
       return;
     }
@@ -200,7 +244,7 @@ function show(t) {
     const reply = written(m.text, goTo);
     reply.classList.add('reply');
     if (m.stopped) reply.append(el('p', 'cut', m.text ? 'Stopped there.' : 'Stopped before it wrote anything.'));
-    box.append(reply);
+    box.append(...readLines(m.did), reply);
     if (m.run) box.append(how(m));
     all.push(box);
   });
@@ -278,12 +322,27 @@ function entryOf(e, titles) {
     fold('What it answered', e.refused);
   } else if (e.kind === 'task') {
     line(`Wrote a reply in “${named(e.thread)}”.${e.stopped ? ' It was stopped.' : ''}`);
+    for (const text of readings(e.did)) line(`${text}.`, 'dim');
     if (e.problem) line(e.problem, 'bad');
     fold('What it was given', e.given);
     fold('What it was told of itself', e.about);
     fold('What it wrote', e.reply);
   } else if (e.kind === 'late') line(`Gave up on a message in “${named(e.thread)}” that had waited too long.`);
   else line(e.did === 'ai' ? `Changed this tab’s AI to ${AIS[e.to].name}${e.from ? ` from ${AIS[e.from].name}` : ''}.` : e.did === 'stop' ? `Stopped what was being answered in “${named(e.thread)}”.` : `Cancelled a message in “${named(e.thread)}”.`);
+  return box;
+}
+// All that's gone from this tab and to whom, in one place, over the whole record.
+function shared(entries) {
+  const box = el('div', 'entry');
+  box.append(el('p', '', 'What this tab has shared'));
+  box.firstChild.style.fontWeight = 600;
+  for (const ai of Object.keys(AIS)) {
+    const its = entries.filter((e) => e.ai === ai);
+    if (!its.length) continue;
+    box.append(el('p', '', `With ${AIS[ai].maker}: what’s written in its threads, and the names of the PDFs threads can read.`));
+    for (const text of readings(its.flatMap((e) => e.did ?? []))) box.append(el('p', 'dim', `${text}.`));
+  }
+  box.append(el('p', 'dim', 'What can’t be promised: what’s read is in its maker’s hands, and a document written to mislead can make an answer wrong. Check what matters against the page.'));
   return box;
 }
 let recorded = null; // (what the record shows: { run } for one reply's, null for the tab's)
@@ -293,7 +352,7 @@ async function openRecord(run = null) {
   $('record-title').textContent = run ? 'How this was answered' : 'What the manager did in this tab';
   const { entries, titles } = await invoke('thread_record', { id: thread?.id ?? null, run }).catch(() => ({ entries: [], titles: {} }));
   const stay = $('record').scrollHeight - $('record').scrollTop - $('record').clientHeight < 40;
-  $('entries').replaceChildren(...entries.map((e) => entryOf(e, titles)));
+  $('entries').replaceChildren(...(run || !entries.length ? [] : [shared(entries)]), ...entries.map((e) => entryOf(e, titles)));
   if (!entries.length) $('entries').append(el('p', 'empty', 'Nothing yet. Everything the manager is given and decides will show here.'));
   if (!run && stay) $('record').scrollTop = $('record').scrollHeight;
 }
@@ -321,9 +380,11 @@ $('more').addEventListener('submit', async (e) => {
   next.value = '';
   fitNext();
   // (Kept in the box if it couldn't be sent, over anything typed since.)
+  delete $('sharing').dataset.problem;
   try { show(await invoke('thread_send', { id: thread.id, ai: null, text })); talk.scrollTop = talk.scrollHeight; } catch (error) {
     next.value = [text, next.value].filter(Boolean).join('\n');
     fitNext();
+    $('sharing').dataset.problem = 1; // (there until something else is sent)
     $('sharing').textContent = `That wasn’t sent: ${error}`;
   }
 });

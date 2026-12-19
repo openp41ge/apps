@@ -926,7 +926,7 @@ function recordOf(t) {
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
   return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, cards } : null;
 }
@@ -979,6 +979,7 @@ async function reopenSaved(key) {
     const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
     const card = await newCard(t, { ...what, key: c.key }, { ...c.box });
     if (c.pinned) card.pinned = c.pinned;
+    if (c.apart) card.apart = true;
     // (A PDF's page remembers its own.)
     if (c.zoom && c.zoom !== 1 && c.kind !== 'pdf') { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
     focusedCard = card.id;
@@ -1206,10 +1207,11 @@ function tellWebCards(t) {
   webCardsTold = key;
   invoke('web_cards', { cards });
 }
-// Where the thread cards are, and the thread each shows, for the tabs' managers (manager.rs).
+// Where the thread and PDF cards are, the thread each shows, and the PDFs the user keeps out of
+// threads, for the tabs' managers (manager.rs).
 let threadCardsTold = '[]';
 function tellThreadCards() {
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread').map((c) => ({ view: c.view, tab: t.key, thread: c.thread ?? null })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (c.kind === 'pdf' && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: c.title ?? '', thread: c.thread ?? null, apart: !!c.apart })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
@@ -1240,6 +1242,14 @@ listen('address-open', ({ payload }) => openAddress(payload));
 listen('address-drag', ({ payload }) => {
   clearTimeout(addressHide);
   const f = payload && lastFrames.find((o) => o.card.view === payload.card);
+// A PDF kept out of its tab's threads, or let back in, from a thread card's list of them.
+listen('card-apart', ({ payload }) => {
+  const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.view);
+  if (!card) return;
+  card.apart = payload.apart;
+  render();
+  saveSession();
+});
   if (!f) { addressHide = setTimeout(() => showOverlay(null), 60); return; }
   clearTimeout(linkDrag?.timer);
   linkDrag = null;
