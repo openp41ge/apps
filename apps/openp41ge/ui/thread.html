@@ -194,6 +194,29 @@
   .pin:focus-visible::after { border-color: color-mix(in srgb, #2882ff 40%, transparent); }
   /* (First in the conversation, and scrolled with it: the user's choice, 2026-12-19.) */
   #its-about { margin: var(--pad) calc(var(--pad) - 10px) 0 var(--pad); max-width: 720px; }
+  /* A suggestion, under the passage it's about; and a list of them, where they were asked for. */
+  /* (Its wording and what decides it stay at the top, however long the talk about it.) */
+  #suggestion { position: sticky; top: 0; z-index: 2; max-height: 50%; overflow-y: auto; box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.25); margin: 8px calc(var(--pad) - 10px) 0 var(--pad); max-width: 720px; box-sizing: border-box; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 6px; background: var(--bg); font-size: 12.5px; line-height: 1.5; }
+  #suggestion > b { font-size: 12px; font-weight: 600; }
+  #suggestion .now { margin: 3px 0 10px; white-space: pre-line; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  #suggestion mark { background: rgb(40 175 85 / 0.26); color: inherit; border-radius: 2px; }
+  #suggestion .now i { color: var(--muted); }
+  .decide { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .decide .state { display: flex; align-items: center; gap: 6px; margin-right: auto; font-weight: 500; }
+  .state svg, .suggestions svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .state.accepted, .suggestions .accepted svg { color: light-dark(#1e8c4b, #4fc47f); }
+  .state.rejected { color: var(--muted); }
+  .suggestions { margin: 2px 0 10px; }
+  .suggestions button { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-bottom-width: 0; background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; text-align: left; }
+  .suggestions button:first-of-type { border-radius: 6px 6px 0 0; }
+  .suggestions button:last-of-type { border-bottom-width: 1px; border-radius: 0 0 6px 6px; }
+  .suggestions button:only-of-type { border-radius: 6px; }
+  .suggestions button:hover { background: var(--hover); }
+  .suggestions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .suggestions .open svg { color: var(--accent); }
+  .suggestions .rejected { color: var(--muted); }
+  .suggestions span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .suggestions small { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
   /* Begun on a passage, it's about that: no list of the others. */
   body.asking main { padding: 14px; }
   body.asking :is(h2, .threads, .empty) { display: none; }
@@ -220,7 +243,7 @@
   <p class="empty" id="none" hidden>Your threads show here, the latest first, to pick up where you left off.</p>
 </main>
 <section id="thread">
-  <div id="talk"><div class="about" id="its-about"></div><div id="said"></div></div>
+  <div id="talk"><div class="about" id="its-about"></div><div id="suggestion" hidden></div><div id="said"></div></div>
   <div id="foot">
     <div id="switch"></div>
     <div class="notice" id="sharing" role="note" hidden></div>

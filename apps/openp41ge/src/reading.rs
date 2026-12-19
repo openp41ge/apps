@@ -37,14 +37,20 @@ pub fn card_answer(webview: Webview, id: u64, said: Value) {
   if all.get(&id).is_some_and(|a| a.0 == webview.label()) { if let Some((_, say)) = all.remove(&id) { let _ = say.send(said); } }
 }
 
+/// Whose work it is: the thread it's for, the AI doing it, and the task.
+pub struct Who { pub thread: String, pub ai: String, pub run: String }
+/// A passage, as its document's page found it.
+pub struct Place { pub print: String, pub page: u64, pub start: u64, pub end: u64, pub text: String }
+
 /// What a sub agent's been given to work with: the tab's PDFs as they were when it began, by the
 /// names it calls them, and what its brief left out of its own thread.
 /// `read`: by its name, the draft of each document whose source it's been given, so what it would
-/// write its next from; and `wrote`, the preview it has written of each.
-pub struct Desk { tab: String, thread: String, pdfs: Vec<(String, Card)>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>> }
+/// write its next from; and `wrote`, the preview it has written of each. `deciding`: its thread is a
+/// suggestion the user hasn't decided on.
+pub struct Desk { tab: String, who: Who, pub deciding: bool, pdfs: Vec<(String, Card)>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>> }
 impl Desk {
   /// Looks at the tab's cards, and says what's there, for its brief.
-  pub fn new(app: &AppHandle, tab: &str, thread: &str, earlier: Option<String>) -> (Desk, String) {
+  pub fn new(app: &AppHandle, tab: &str, who: Who, earlier: Option<String>) -> (Desk, String) {
     let all = crate::manager::pdfs(tab);
     let kept = all.iter().filter(|c| c.apart).count();
     let pdfs: Vec<(String, Card)> = all.into_iter().filter(|c| !c.apart).enumerate().map(|(i, c)| (format!("P{}", i + 1), c)).collect();
@@ -54,7 +60,7 @@ impl Desk {
     })).collect();
     if kept > 0 { told.push(format!("- {kept} more that the user keeps out of threads: if it matters, say you can’t read it")); }
     let words = if told.is_empty() { String::new() } else { format!("PDFs open in the user’s tab:\n{}", told.join("\n")) };
-    (Desk { tab: tab.into(), thread: thread.into(), pdfs, earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
+    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, pdfs, earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
   }
   pub fn tools(&self) -> Vec<Value> {
     let mut all = Vec::new();
@@ -65,6 +71,15 @@ impl Desk {
       all.push(tool("read_pages", "The text of some pages of a PDF in the tab. A long range may come in parts, and says where to go on from.", json!({ "card": card, "from": page("The first page"), "to": page("The last page, the same as the first for one") })));
       all.push(tool("find_in_pdf", "Finds words in a PDF in the tab, case ignored: which pages they're on, with the words round them. Use it to find the right pages of a long one.", json!({ "card": card, "text": { "type": "string", "description": "The exact words" } })));
       all.push(tool("see_page", "A picture of a page of a PDF in the tab: for its look, a chart, a picture, or a page with no text.", json!({ "card": card, "page": page("The page") })));
+    }
+    if self.deciding { all.push(tool("change_suggestion", "Changes the wording this conversation's suggestion gives its passage. Only when the user wants it different, or agrees it should be.", json!({ "wording": { "type": "string", "description": "The whole passage as it would be. Empty takes it out" } }))); }
+    else if !self.pdfs.is_empty() {
+      all.push(tool("suggest_changes", "Puts suggestions on a document in the tab, each beside its passage in a thread of its own, for the user to accept, reject or question. Read the document first. Only when the user asked for suggestions or improvements.", json!({ "card": card, "suggestions": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["page", "passage", "wording", "why", "title"], "properties": {
+        "page": page("The page the passage is on"),
+        "passage": { "type": "string", "description": "The words it would change, copied exactly from the page: as few as make sense on their own, such as a sentence or a line, all on that page. To add something, the words it goes after" },
+        "wording": { "type": "string", "description": "The same passage as it would be, whole, ready to use. Empty takes it out" },
+        "why": { "type": "string", "description": "Why it's better, to the user, in a sentence or two" },
+        "title": { "type": "string", "description": "What it does, in a few words, such as: Lead with the result" } } } } })));
       all.push(tool("draft_to_change", "What a change to a document in the tab is made to: its newest version's source if it has one, its paper, and how to write the next. Call it before write_draft.", json!({ "card": card })));
       all.push(tool("write_draft", "Writes a document's next draft, as a preview for the user to compare with it, then accept or discard. Only when the user asked for the document to be changed.", json!({ "card": card,
         "html": { "type": "string", "description": "The complete updated document as self-contained HTML: inline CSS, no scripts, nothing from the internet, with an @page size and margin. Keep the current look, and lay it out in reading order without absolute positioning" },
@@ -77,6 +92,12 @@ impl Desk {
   /// Does what a tool asks, giving what the AI's told, and what to say of it to the user.
   pub fn call(&self, app: &AppHandle, name: &str, asked: &Value) -> Result<(Vec<Part>, Option<Value>), String> {
     if name == "earlier_messages" { return Ok((vec![Part::Text(self.earlier.clone().ok_or("there are none")?)], None)); }
+    if name == "change_suggestion" {
+      let wording = asked["wording"].as_str().ok_or("“wording” should be the whole passage as it would be")?.trim();
+      crate::suggest::revise(app, &self.who.thread, wording)?;
+      return Ok((vec![Part::Text("It’s changed, and the user sees it at the top of this conversation.".into())], Some(json!({ "what": "revise" }))));
+    }
+    if self.deciding && matches!(name, "suggest_changes" | "draft_to_change" | "write_draft") { return Err("this conversation is about one suggestion, which the user decides on".into()); }
     let id = asked["card"].as_str().unwrap_or("").trim();
     let was = &self.pdfs.iter().find(|p| p.0 == id).ok_or_else(|| format!("there’s no PDF {id}"))?.1;
     // As it is now: closed, moved to another tab or kept out of threads since, it isn't read.
@@ -102,6 +123,28 @@ impl Desk {
         let said = ask_card(app, &card.view, json!({ "what": "see", "page": page }))?;
         let picture = said["picture"].as_str().and_then(|p| p.strip_prefix("data:image/jpeg;base64,")).ok_or("the page couldn’t be drawn")?;
         Ok((vec![Part::Text(marked(&format!("Page {page}, as it looks."))), Part::Picture(picture.into())], of("see", json!({ "from": page, "to": page }))))
+      }
+      "suggest_changes" => {
+        let l = changeable(app, &card)?;
+        if !l.showing { return Err("a draft preview of this document is waiting, newer than what the card shows: tell the user to switch to it, or accept or discard it, then ask again".into()); }
+        let (mut made, mut not) = (Vec::new(), Vec::new());
+        for one in asked["suggestions"].as_array().into_iter().flatten().take(30) {
+          let said = |k: &str, most: usize| one[k].as_str().unwrap_or("").trim().chars().take(most).collect::<String>();
+          let done = (|| {
+            let (passage, wording, why) = (said("passage", 20_000), said("wording", 20_000), said("why", 2000));
+            if passage.is_empty() || why.is_empty() { return Err("it needs a passage and a reason".to_string()); }
+            let at = ask_card(app, &card.view, json!({ "what": "locate", "page": one["page"], "text": passage }))?;
+            let n = |k: &str| at[k].as_u64().unwrap_or(0);
+            let at = Place { print: at["print"].as_str().unwrap_or("").into(), page: n("page"), start: n("start"), end: n("end"), text: at["text"].as_str().unwrap_or("").into() };
+            if at.text.split_whitespace().eq(wording.split_whitespace()) { return Err("its wording changes nothing".into()); }
+            let title = Some(said("title", 80)).filter(|t| !t.is_empty()).unwrap_or_else(|| crate::threads::title(&why));
+            crate::suggest::make(app, &crate::suggest::From { tab: &self.tab, ai: &self.who.ai, thread: &self.who.thread, batch: &self.who.run }, crate::suggest::New { at, doc: &l.name, title, now: wording, why })
+          })();
+          match done { Ok(id) => made.push(id), Err(why) => not.push(format!("- “{}”: {why}", said("passage", 80))) }
+        }
+        let mut told = format!("{} put beside the document, waiting for the user.", made.len());
+        if !not.is_empty() { told += &format!(" These weren’t, and can be tried again put right (only these):\n{}", not.join("\n")); }
+        Ok((vec![Part::Text(told)], if made.is_empty() { None } else { of("suggest", json!({ "title": l.name, "ids": made })) }))
       }
       "draft_to_change" => {
         let l = changeable(app, &card)?;
@@ -130,7 +173,7 @@ impl Desk {
         let had: Vec<String> = about["links"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(plain_link)).collect();
         let mut links: Vec<String> = Vec::new();
         for l in links_in(html) { if !had.contains(&l) && !links.contains(&l) { links.push(l); } }
-        let (doc, number) = crate::library::preview(app, card.doc.as_deref().unwrap_or(""), card.variation.as_deref(), &was, html, &pdf, &summary, &self.thread)?;
+        let (doc, number) = crate::library::preview(app, card.doc.as_deref().unwrap_or(""), card.variation.as_deref(), &was, html, &pdf, &summary, &self.who.thread)?;
         self.read.borrow_mut().insert(id.into(), doc.clone());
         self.wrote.borrow_mut().insert(id.into(), doc.clone());
         let on = if count > 0 { format!(", {count} page{}", if count == 1 { "" } else { "s" }) } else { String::new() };

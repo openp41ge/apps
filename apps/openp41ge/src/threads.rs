@@ -82,6 +82,7 @@ pub fn threads_list(app: AppHandle) -> Vec<Value> {
   let Some(list) = dir(&app).ok().and_then(|d| fs::read_dir(d).ok()) else { return Vec::new() };
   let mut all: Vec<Value> = list.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
     .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok())
+    .filter(|t| !t["suggestion"].is_object()) // (in the list of the thread it was asked for in)
     .map(|t| {
       let last = t["messages"].as_array().and_then(|m| m.iter().rev().find(|m| m["text"].as_str().is_some_and(|t| !t.is_empty()))).cloned().unwrap_or_default();
       let text: String = last["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();

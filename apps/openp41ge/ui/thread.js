@@ -1,6 +1,8 @@
 // A thread card: a new thread and those before it, then the thread itself. It isn't a chat with an
 // AI: it shows a history the app keeps and the tab's manager, an AI, curates (src/manager.rs).
 import { quoteCard } from './quote.js';
+import { SUGGESTION } from './suggest-icons.js';
+import { diffText } from './word-diff.js';
 import { written } from './written.js';
 const { invoke } = window.__TAURI__.core;
 const { emit, emitTo, listen } = window.__TAURI__.event;
@@ -60,7 +62,7 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of (did ?? []).filter((d) => d.what !== 'draft')) {
+  for (const d of (did ?? []).filter((d) => !['draft', 'suggest', 'revise'].includes(d.what))) {
     const one = all.get(d.view ?? d.title) ?? { title: d.title, read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
@@ -93,7 +95,46 @@ function draftLine(d) {
   if (d.links?.length && (waits || nth)) box.append(el('p', 'links', `It has ${d.links.length === 1 ? 'a link' : `${d.links.length} links`} the document didn’t: ${d.links.join(', ')}`));
   return box;
 }
-const readLines = (did) => [...readings(did).map((text) => el('div', 'did', text)), ...draftsIn(did).map(draftLine)];
+// Suggestions it made, each a thread of its own beside its passage (suggest.rs): a list, with how each
+// stands, to open them from. What's known of them is asked for once, then kept up as they change.
+const suggested = new Map(); // by id: { id, title, about, suggestion }, or null while it's asked for
+const madeIn = (did) => (did ?? []).filter((d) => d.what === 'suggest');
+async function knowSuggestions(ids) {
+  for (const id of ids) if (!suggested.has(id)) suggested.set(id, null);
+  for (const s of await invoke('suggestions', { ids })) suggested.set(s.id, s);
+  if (thread) show(thread);
+}
+listen('thread', ({ payload }) => {
+  if (!payload.suggestion || !suggested.has(payload.id)) return;
+  suggested.set(payload.id, { id: payload.id, title: payload.title, about: payload.about, suggestion: payload.suggestion });
+  if (thread && payload.id !== thread.id) show(thread);
+});
+function openSuggestion(s, where) {
+  clearTimeout(here);
+  here = setTimeout(() => { where.textContent = 'Open that draft in this tab first'; setTimeout(() => { if (thread) show(thread); }, 2500); }, 500);
+  emit('passage-show', { ...s.about, card: CARD, thread: s.id });
+}
+function suggestLines(did) {
+  const made = madeIn(did), ids = made.flatMap((d) => d.ids);
+  if (!ids.length) return [];
+  const unknown = ids.filter((id) => !suggested.has(id));
+  if (unknown.length) knowSuggestions(unknown);
+  const its = ids.map((id) => suggested.get(id)).filter(Boolean).sort((a, b) => a.about.parts[0].page - b.about.parts[0].page || a.about.parts[0].start - b.about.parts[0].start), left = its.filter((s) => s.suggestion.state === 'open').length;
+  const box = el('div', 'suggestions');
+  box.append(el('div', 'did', `${ids.length} suggestion${ids.length === 1 ? '' : 's'} for “${made[0].title}”${!its.length ? '' : left ? `, ${left === ids.length ? (left === 1 ? '' : 'all ') : `${left} `}to decide` : ', all decided'}`));
+  for (const s of its) {
+    const row = el('button', s.suggestion.state);
+    row.type = 'button';
+    row.innerHTML = SUGGESTION[s.suggestion.state].icon;
+    const where = el('small', '', `${s.suggestion.state === 'open' ? '' : `${SUGGESTION[s.suggestion.state].name} · `}Page ${s.about.parts[0].page}`);
+    row.append(el('span', '', s.title), where);
+    row.addEventListener('click', () => openSuggestion(s, where));
+    box.append(row);
+  }
+  return [box];
+}
+const revised = (did) => (did?.some((d) => d.what === 'revise') ? ['Changed the suggested wording'] : []);
+const readLines = (did) => [...[...readings(did), ...revised(did)].map((text) => el('div', 'did', text)), ...suggestLines(did), ...draftsIn(did).map(draftLine)];
 const knowLibrary = (now) => { library = now; if (thread) show(thread); };
 listen('library-changed', ({ payload }) => knowLibrary(payload.library));
 invoke('library').then(knowLibrary, () => {});
@@ -202,6 +243,49 @@ async function showList() {
 // --- A thread -----------------------------------------------------------------------------------
 
 let thread = null;
+// One of the AI's suggestions: the wording it'd have, what's new in it marked, under the passage as it
+// is; and the user's decision, which can be changed until the last of those made with it is settled.
+let deciding = false;
+async function showSuggestion() {
+  const box = $('suggestion'), s = thread?.suggestion;
+  box.hidden = !s;
+  if (!s) return;
+  const was = thread.about.parts.map((p) => p.text).join('\n'), words = el('p', 'now');
+  if (s.now) {
+    let at = 0;
+    for (const { added } of diffText(was, s.now).flatMap((c) => c.parts)) if (added) { words.append(s.now.slice(at, added.start), el('mark', '', s.now.slice(added.start, added.end))); at = added.end; }
+    words.append(s.now.slice(at));
+  } else words.append(el('i', '', 'Take this out'));
+  const row = el('div', 'decide'), state = el('span', `state ${s.state}`);
+  const button = (name, to, className = 'small') => {
+    const b = Object.assign(el('button', className, name), { type: 'button', disabled: deciding });
+    b.addEventListener('click', async () => {
+      deciding = true;
+      showSuggestion();
+      try { await invoke('suggestion_decide', { id: thread.id, state: to }); $('unsent').textContent = ''; } catch (error) { $('unsent').textContent = `That couldn’t be kept: ${error}`; }
+      deciding = false;
+      showSuggestion();
+    });
+    return b;
+  };
+  if (s.state === 'open') row.append(button('Reject', 'rejected'), button('Accept', 'accepted', 'small go'));
+  else {
+    state.innerHTML = SUGGESTION[s.state].icon;
+    state.append(s.applied && s.state === 'accepted' ? 'Accepted, for the next draft' : SUGGESTION[s.state].name);
+    row.append(state);
+    if (!s.applied) row.append(button('Change', 'open', 'link'));
+  }
+  box.replaceChildren(el('b', '', 'Suggested'), words, row);
+  if (s.state === 'open') return;
+  // On to the next one still to decide, in the order they come in the document.
+  const id = thread.id, all = await invoke('suggestions_with', { id });
+  if (thread?.id !== id || !thread.suggestion || thread.suggestion.state === 'open' || row.querySelector('.next')) return;
+  const open = all.filter((o) => o.suggestion.state === 'open'), i = all.findIndex((o) => o.id === id), to = open.find((o) => all.indexOf(o) > i) ?? open[0];
+  if (!to) return;
+  const b = Object.assign(el('button', 'small next', `Next of ${open.length} Left`), { type: 'button' });
+  b.addEventListener('click', () => openSuggestion(to, b));
+  row.append(b);
+}
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 // The passage it's about: among its page's words (`among`), to change, until something's asked.
 function showAbout(where, among = null) {
@@ -265,10 +349,15 @@ function open(t) {
   show(t);
   talk.scrollTop = talk.scrollHeight;
   // Its card is this thread's now, named after it, and comes back with it next time.
-  emitTo('main', 'thread-card', { card: CARD, thread: t.id, title: t.title });
+  emitTo('main', 'thread-card', { card: CARD, thread: t.id, title: t.title, suggestion: t.suggestion ? t.about.doc : null });
+  // (What was typed in a suggestion's card, which another's takes the place of.)
+  next.value = sessionTyped(t.id) ?? next.value;
+  next.dispatchEvent(new Event('input'));
   lookAtTab();
   next.focus();
 }
+const typedKey = (id) => `thread-typed-${id}`, sessionTyped = (id) => localStorage.getItem(typedKey(id));
+$('next').addEventListener('input', () => { if (!thread?.suggestion) return; if ($('next').value.trim()) localStorage.setItem(typedKey(thread.id), $('next').value); else localStorage.removeItem(typedKey(thread.id)); });
 const atEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < 40;
 // The AI it's with, and what's shared; and if it's been brought to a tab with another, whether to
 // give it that one.
@@ -294,6 +383,7 @@ const working = (words) => { const w = Object.assign(el('div', 'working'), { inn
 function show(t) {
   const stay = atEnd();
   thread = t;
+  showSuggestion();
   if (t.about && about) about.doc = t.about.doc; // (a preview written again since)
   if (t.about && !about) { about = t.about; showAbout($('its-about')); }
   const all = [], name = AIS[tab?.ai ?? t.ai].name, still = new Set();
@@ -424,7 +514,7 @@ function entryOf(e, titles) {
     fold('What it answered', e.refused);
   } else if (e.kind === 'task') {
     line(`Wrote a reply in “${named(e.thread)}”.${e.stopped ? ' It was stopped.' : ''}`);
-    for (const text of [...readings(e.did), ...draftsIn(e.did).map(wroteDraft)]) line(`${text}.`, 'dim');
+    for (const text of [...readings(e.did), ...revised(e.did), ...madeIn(e.did).map((d) => `Made ${d.ids.length} suggestion${d.ids.length === 1 ? '' : 's'} for “${d.title}”`), ...draftsIn(e.did).map(wroteDraft)]) line(`${text}.`, 'dim');
     if (e.problem) line(e.problem, 'bad');
     fold('What it was given', e.given);
     fold('What it was told of itself', e.about);
@@ -496,6 +586,7 @@ $('more').addEventListener('submit', async (e) => {
   const text = next.value;
   if (!text.trim()) return;
   next.value = '';
+  localStorage.removeItem(typedKey(thread.id));
   fitNext();
   // (Kept in the box if it couldn't be sent, over anything typed since.)
   $('unsent').textContent = '';

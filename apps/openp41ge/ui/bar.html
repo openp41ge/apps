@@ -1226,8 +1226,12 @@ function tellThreadCards() {
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
+  tellShown();
   invoke('thread_cards', { cards });
 }
+// And which threads have cards, for the documents that mark them.
+const tellShown = () => window.__TAURI__.event.emit('threads-shown', { threads: tabs.flatMap((t) => t.cards).map((c) => c.thread).filter(Boolean) });
+listen('threads-shown-ask', tellShown);
 const cardOfView = (view) => tab()?.cards.find((c) => c.view === view);
 async function openAddress({ url, card: view }) {
   const t = tab(), card = view && cardOfView(view);
@@ -1244,7 +1248,7 @@ async function openAddress({ url, card: view }) {
 listen('thread-card', ({ payload }) => {
   const card = cardOf(payload.card);
   if (card?.kind !== 'thread') return;
-  Object.assign(card, { thread: payload.thread, title: payload.title, draft: payload.thread ? null : card.draft });
+  Object.assign(card, { thread: payload.thread, title: payload.title, draft: payload.thread ? null : card.draft, suggestion: payload.suggestion ?? null });
   render();
   saveSession();
 });
@@ -1282,6 +1286,9 @@ listen('passage-let-go', ({ payload }) => { if (asking?.view === payload.view) {
 listen('passage-open', async ({ payload }) => {
   const from = withView(payload.view), t = from?.t;
   if (!t || t !== tab()) return;
+  // (Another of the AI's suggestions for this document, opened before: put away, so there's one to
+  // think about. Never a thread open for something else. The user's choice, 2026-12-19.)
+  if (payload.suggestion) for (const c of t.cards.filter((c) => c.kind === 'thread' && c.suggestion === payload.suggestion && c.thread !== payload.thread)) removeCard(t, c);
   const had = payload.thread && tabs.flatMap((o) => o.cards.map((card) => ({ t: o, card }))).find(({ card }) => card.thread === payload.thread);
   const now = asking = { view: payload.view, card: null, over: asking?.view === payload.view && asking.again && asking.over };
   // (One at a side comes out of it, beside its passage: the user's choice, 2026-12-19.)
@@ -1317,7 +1324,7 @@ listen('passage-open', async ({ payload }) => {
     card = spare ? adoptSpare(t, box, 'thread') : await newCard(t, { kind: 'thread', title: 'New thread card' }, box);
     card.pinned = Date.now();
   }
-  Object.assign(card, payload.thread ? { thread: payload.thread, title: payload.title ?? card.title } : { draft: payload.view });
+  Object.assign(card, payload.thread ? { thread: payload.thread, title: payload.title ?? card.title, suggestion: payload.suggestion ?? null } : { draft: payload.view });
   localStorage.setItem(`thread-take-${card.id}`, JSON.stringify(payload.take));
   focusedCard = card.id;
   toFront(t, card.id);

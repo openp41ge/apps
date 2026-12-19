@@ -10,13 +10,14 @@
 // `update({ zoom, pages, layout })`, which shows the row once there are pages. `goTo({ name, doc,
 // variation }, same)`: shows another draft; `compare(before, after)`: begins or ends a comparison of two
 // ({ id, name }), and `comparing()` says if there's one; `ask`: a question (ask.js).
+import { SUGGESTION } from './suggest-icons.js';
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const GAP = 12; // the least space between the draft's button and the middle
 
-export function createDocBar({ draft, variation: chosen, act, least, most, goTo, compare, comparing, ask }) {
+export function createDocBar({ draft, variation: chosen, act, least, most, goTo, compare, comparing, ask, openSuggestion }) {
   const bar = $('bar'), button = $('draft'), label = $('draft-label'), card = $('drafts'), middle = $('view-controls');
   let shown = null; // { doc, variation, n, preview }: the draft showing, in the library (`preview`: it's that)
   let layout = 'single';
@@ -104,6 +105,46 @@ export function createDocBar({ draft, variation: chosen, act, least, most, goTo,
   });
   $('discard').addEventListener('click', () => ask('Discard this draft preview?', `It’s deleted, and “${shown.doc.name}” stays as it is. This can’t be undone.`, ['Discard', () => decide('draft-discard')]));
 
+  // --- The AI's suggestions: how many are still to decide, opening a list of them all ---
+  const deciding = $('deciding'), toDecide = $('to-decide'), list = $('suggestions');
+  let suggested = []; // [{ id, title, page, state }]
+  function showList(open) {
+    list.hidden = !open;
+    toDecide.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    list.style.bottom = `${bar.offsetHeight - 2}px`;
+    list.replaceChildren(...suggested.map((s) => {
+      const b = el('button', s.state);
+      b.setAttribute('role', 'menuitem');
+      b.innerHTML = SUGGESTION[s.state].icon;
+      b.append(el('span', '', s.title), el('small', '', `${s.state === 'open' ? '' : `${SUGGESTION[s.state].name} · `}Page ${s.page}`));
+      b.addEventListener('click', () => { showList(false); openSuggestion(s.id); });
+      return b;
+    }));
+  }
+  function suggest(all) {
+    suggested = all;
+    const left = all.filter((s) => s.state === 'open').length;
+    deciding.hidden = !left;
+    toDecide.textContent = `${left} to decide`;
+    toDecide.title = 'Your AI’s suggestions still to accept or reject';
+    showList(!list.hidden && !!left);
+    place();
+  }
+  toDecide.addEventListener('click', () => showList(list.hidden));
+  addEventListener('pointerdown', (e) => { if (!list.hidden && !list.contains(e.target) && !toDecide.contains(e.target)) showList(false); }, true);
+  addEventListener('blur', () => showList(false));
+  addEventListener('keydown', (e) => {
+    if (list.hidden) return;
+    if (e.key === 'Escape') { showList(false); toDecide.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const all = [...list.children];
+      all[(all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : all.length - (document.activeElement === toDecide ? 0 : 1))) % all.length]?.focus({ focusVisible: true });
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
   // --- Zoom and layout ---
   for (const name of ['zoom-out', 'zoom-reset', 'zoom-in']) $(name).addEventListener('click', () => act(name));
   // (Pressed again, back to one page under another.)
@@ -114,7 +155,7 @@ export function createDocBar({ draft, variation: chosen, act, least, most, goTo,
     if (bar.hidden) return;
     middle.style.visibility = '';
     const left = button.hidden ? bar.getBoundingClientRect().left : button.parentElement.getBoundingClientRect().right;
-    const right = $('preview-controls').hidden ? bar.getBoundingClientRect().right : $('preview-controls').getBoundingClientRect().left;
+    const right = Math.min(bar.getBoundingClientRect().right, ...[deciding, $('preview-controls')].filter((o) => !o.hidden).map((o) => o.getBoundingClientRect().left));
     const { left: from, right: to } = middle.getBoundingClientRect();
     if (from < left + GAP || to > right - GAP) middle.style.visibility = 'hidden';
     card.style.bottom = `${bar.offsetHeight - 2}px`;
@@ -131,6 +172,7 @@ export function createDocBar({ draft, variation: chosen, act, least, most, goTo,
   });
   invoke('library').then(know, () => know(null)).then(() => { if (shown?.preview && new URLSearchParams(location.search).has('compare')) compare(...both()); });
   return {
+    suggest,
     update(state) {
       layout = state.layout;
       bar.hidden = !state.pages;

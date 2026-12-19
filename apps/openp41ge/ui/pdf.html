@@ -47,6 +47,15 @@
   .threaded .bar { position: absolute; box-sizing: border-box; border-bottom: 2px solid rgb(40 130 255 / 0.75); }
   .to-thread { position: absolute; z-index: 4; width: 20px; height: 20px; margin: -2px 0 0 5px; border-radius: 10px 10px 10px 3px; display: grid; place-items: center; background: #0a6cff; box-shadow: 0 0 0 1.5px #fff, 0 1px 4px rgb(0 0 0 / 0.5); }
   .to-thread:hover, .to-thread:focus-visible { background: #0054d1; }
+  /* One of the AI's suggestions, by its state (its shape too, not colour alone), filled while its card's open. */
+  .threaded.accepted .bar { border-color: rgb(30 140 75 / 0.6); }
+  .threaded.rejected .bar { border-color: rgb(120 120 128 / 0.45); }
+  .to-thread.suggested { --tone: #0a6cff; background: #fff; color: var(--tone); box-shadow: 0 0 0 1.5px var(--tone), 0 1px 4px rgb(0 0 0 / 0.35); border-radius: 6px; }
+  .to-thread.accepted { --tone: #1e8c4b; }
+  .to-thread.rejected { --tone: #77777f; }
+  .to-thread.suggested:hover, .to-thread.suggested:focus-visible { background: color-mix(in srgb, var(--tone) 18%, #fff); }
+  .to-thread.suggested.shown { background: var(--tone); color: #fff; }
+  .to-thread.suggested svg { stroke: currentColor; }
   .to-thread svg { width: 11px; height: 11px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   body.held, body.held * { -webkit-user-select: none !important; user-select: none !important; }
   /* (The user's, 2026-12-19: nothing there ahead of the line being drawn, and plain to see on blue
@@ -99,7 +108,19 @@
   #bar { flex-wrap: wrap; height: auto; min-height: 44px; box-sizing: border-box; gap: 4px 12px; padding: 5px 10px; }
   .words { height: 26px; padding: 0 10px; border-radius: 7px; line-height: 26px; white-space: nowrap; font-weight: 500; }
   #to-preview { color: var(--accent); }
-  #preview-controls { margin-left: auto; }
+  #preview-controls, #deciding { margin-left: auto; }
+  #deciding:not([hidden]) + #preview-controls { margin-left: 0; }
+  #to-decide { color: var(--accent); }
+  #to-decide[aria-expanded="true"] { background: var(--hover); }
+  #suggestions { position: fixed; z-index: 12; right: 8px; bottom: 42px; box-sizing: border-box; width: min(340px, 100vw - 16px); max-height: calc(100vh - 60px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px var(--border), 0 12px 32px rgb(0 0 0 / 0.26); font-size: 13px; -webkit-user-select: none; user-select: none; }
+  #suggestions button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; }
+  #suggestions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #suggestions svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); }
+  #suggestions .accepted svg { color: light-dark(#1e8c4b, #4fc47f); }
+  #suggestions .rejected { color: var(--muted); }
+  #suggestions .rejected svg { color: inherit; }
+  #suggestions span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #suggestions small { color: var(--muted); font-size: 11.5px; }
   #compare-with[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   #accept { background: light-dark(#0a66d8, #2f74dd); color: #fff; }
   #accept:hover { background: light-dark(#0857b8, #3f82e8); }
@@ -176,6 +197,7 @@
     <button class="icon" id="layout-two" title="Two pages side by side" aria-label="Two pages side by side" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button>
     <button class="icon" id="layout-book" title="Book: facing pages, as printed" aria-label="Book: facing pages, as printed" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
   </div>
+  <div class="capsule" id="deciding" hidden><button class="words" id="to-decide" aria-haspopup="menu" aria-expanded="false" aria-controls="suggestions"></button></div>
   <div class="capsule" id="preview-controls" role="group" aria-label="Draft preview" hidden>
     <button class="words" id="compare-with" aria-pressed="false"></button>
     <button class="words" id="discard">Discard</button>
@@ -183,6 +205,7 @@
   </div>
 </div>
 <div id="drafts" role="menu" aria-label="Drafts" hidden></div>
+<div id="suggestions" class="rows" role="menu" aria-label="Suggestions" hidden></div>
 <div id="notes" hidden><div id="notes-text"></div><button class="icon" id="notes-close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <form id="find" hidden>
   <svg class="grip" viewBox="0 0 12 20"><circle cx="3.5" cy="5" r="1.2"/><circle cx="8.5" cy="5" r="1.2"/><circle cx="3.5" cy="10" r="1.2"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="3.5" cy="15" r="1.2"/><circle cx="8.5" cy="15" r="1.2"/></svg>

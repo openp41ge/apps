@@ -3,6 +3,7 @@ import { ask } from './ask.js';
 import { createCompare } from './compare.js';
 import { createDocBar } from './doc-bar.js';
 import { blocksOf, breaksOf, passageAt } from './passages.js';
+import { SUGGESTION } from './suggest-icons.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -211,7 +212,7 @@ const act = (name) => {
   if (comparing) { if (name !== 'find') return; showCompare(null); }
   acts[name]?.();
 };
-const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act, least: ZOOMS[0], most: ZOOMS.at(-1), goTo: goToDraft, compare: (before, after) => showCompare(comparing ? null : [before, after]), comparing: () => comparing, ask });
+const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act, least: ZOOMS[0], most: ZOOMS.at(-1), goTo: goToDraft, compare: (before, after) => showCompare(comparing ? null : [before, after]), comparing: () => comparing, ask, openSuggestion: (id) => openSuggestion(id) });
 
 // Another draft of this document, in this one's place, so going back leads to where the document was
 // opened from; at the place this one's read to, if it's not been read itself. `same`: it's this one
@@ -604,7 +605,8 @@ for (const kind of ['click', 'contextmenu', 'dragstart', 'selectstart']) addEven
 
 // The threads about this document: each a line under its passage and a button beside it, which opens
 // it again. Found by place, and by its words if the place no longer holds them.
-let threads = []; // [{ id, title, parts: [{ p, start, end }] }]
+let threads = []; // [{ id, title, parts: [{ p, start, end }], suggestion }] (`suggestion`: its, if it's one of the AI's: suggest.rs)
+let shownThreads = new Set(); // (those with a card in this tab)
 async function findThreads() {
   const all = print && pages.length ? await invoke('threads_about', { doc: print }).catch(() => []) : [];
   const found = [];
@@ -616,10 +618,11 @@ async function findThreads() {
       const words = textOf(await contentOf(p)), at = words.slice(start, end) === text ? start : words.indexOf(text);
       if (at >= 0) parts.push({ p, start: at, end: at + text.length });
     }
-    if (parts.length) found.push({ id: t.id, title: t.title, parts });
+    if (parts.length) found.push({ id: t.id, title: t.title, parts, suggestion: t.suggestion ?? null });
   }
   threads = found;
   pages.forEach(markThreads);
+  bar.suggest(threads.filter((t) => t.suggestion).sort((a, b) => a.parts[0].p.n - b.parts[0].p.n || a.parts[0].start - b.parts[0].start).map((t) => ({ id: t.id, title: t.title, page: t.parts[0].p.n, state: t.suggestion.state })));
 }
 const BUBBLE = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>';
 function markThreads(p) {
@@ -630,7 +633,7 @@ function markThreads(p) {
   for (const t of threads) for (const part of t.parts.filter((o) => o.p === p)) {
     const bars = barsOf(p, part.start, part.end);
     if (!bars.length) continue;
-    const over = el('div', 'marks threaded');
+    const state = t.suggestion?.state, over = el('div', `marks threaded ${state ?? ''}`);
     over.append(...bars.map((r) => boxOver(p, r, 'bar')));
     p.el.append(over);
     if (part !== t.parts[0]) continue;
@@ -641,7 +644,10 @@ function markThreads(p) {
     spot.left = Math.min(spot.left, box.right - 28);
     taken.push(spot);
     const button = boxOver(p, { ...spot, right: spot.left, bottom: spot.top }, 'to-thread'), open = el('button', 'to-thread');
-    Object.assign(open, { innerHTML: BUBBLE, title: `Open the thread: ${t.title}` });
+    Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, title: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
+    if (state) open.classList.add('suggested', state);
+    open.classList.toggle('shown', shownThreads.has(t.id));
+    open.dataset.thread = t.id;
     open.style.left = button.style.left;
     open.style.top = button.style.top;
     open.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
@@ -654,11 +660,23 @@ const blocksIn = (p) => (p.blocks ??= blocksOf(p.items, p.page.getViewport({ sca
 const threadAt = (parts, chosen) => threads.find((t) => t.parts.length === parts.length && t.parts.every((o, i) => o.p === parts[i].p && o.start === parts[i].start && o.end === parts[i].end))
   ?? (chosen ? null : threads.find((t) => t.parts.some((o) => o.p === parts[0].p && parts[0].at >= o.start && parts[0].at < o.end)));
 listen('thread-gone', ({ payload }) => { if (threads.some((t) => t.id === payload)) findThreads(); });
-listen('thread', ({ payload }) => { if (print && payload.about?.doc === print && !threads.some((t) => t.id === payload.id)) findThreads(); });
-async function showSpot(p, start, end) {
+listen('thread', ({ payload }) => {
+  if (!print || payload.about?.doc !== print) return;
+  const had = threads.find((t) => t.id === payload.id);
+  if (!had || had.suggestion?.state !== payload.suggestion?.state) soonFind();
+});
+// (Several may come at once, as suggestions do.)
+let finding = 0;
+const soonFind = () => { clearTimeout(finding); finding = setTimeout(findThreads, 60); };
+listen('threads-shown', ({ payload }) => {
+  shownThreads = new Set(payload.threads);
+  for (const b of document.querySelectorAll('.to-thread[data-thread]')) b.classList.toggle('shown', shownThreads.has(b.dataset.thread));
+});
+emitTo('main', 'threads-shown-ask', {});
+async function showSpot(p, start, end, behavior = 'smooth') {
   await layText(p);
   const r = barsOf(p, start, end)[0], view = holder.getBoundingClientRect();
-  if (r && (r.top < view.top + PAD || r.bottom > view.bottom - 80)) holder.scrollBy({ top: r.top - view.top - 0.25 * view.height, behavior: 'smooth' });
+  if (r && (r.top < view.top + PAD || r.bottom > view.bottom - 80)) holder.scrollBy({ top: r.top - view.top - 0.25 * view.height, behavior });
 }
 
 // A thread about a passage, in a card of its own beside it, pinned (bar.html; the user's choice,
@@ -673,7 +691,7 @@ async function openThread(parts, thread = null) {
   const bars = barsOf(parts[0].p, parts[0].start, parts[0].end), [one] = parts;
   if (!bars.length) return;
   const on = { left: Math.min(...bars.map((r) => r.left)), right: Math.max(...bars.map((r) => r.right)), top: bars[0].top, bottom: Math.max(...bars.map((r) => r.bottom)) };
-  emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on, thread, title: threads.find((t) => t.id === thread)?.title,
+  emitTo('main', 'passage-open', { suggestion: threads.find((t) => t.id === thread)?.suggestion ? print : null, view: VIEW, wide: innerWidth, on, thread, title: threads.find((t) => t.id === thread)?.title,
     take: thread ? { thread } : { from: VIEW, about: aboutOf(parts), among: parts.length === 1 ? { text: one.p.model.text, breaks: breaksOf(one.p.model.text, blocksIn(one.p)) } : null } });
 }
 // (The card has moved to make room for the thread's: said again, from where the passage is now.)
@@ -693,8 +711,18 @@ listen('passage-show', async ({ payload }) => {
   if (payload.another) return openThread(parts).then(() => emitTo('main', 'passage-let-go', { view: VIEW }));
   emitTo('main', 'card-front', { view: VIEW });
   if (comparing) showCompare(null);
-  showSpot(parts[0].p, parts[0].start, parts[0].end);
+  await showSpot(parts[0].p, parts[0].start, parts[0].end, payload.thread ? 'instant' : 'smooth');
+  if (payload.thread) openSuggestion(payload.thread);
 });
+// A suggestion from a list: its place on the page, then its card beside it.
+async function openSuggestion(id) {
+  const t = threads.find((o) => o.id === id);
+  if (!t) return;
+  if (comparing) showCompare(null);
+  await showSpot(t.parts[0].p, t.parts[0].start, t.parts[0].end, 'instant');
+  await openThread(t.parts, id);
+  emitTo('main', 'passage-let-go', { view: VIEW });
+}
 
 // Where Find floats: in shares of the room there is for it, so it stays put as the card's resized;
 // where the user last dragged it, in any PDF, else the top right (under the note, if it shows).
@@ -800,6 +828,17 @@ const forThreads = {
     }
     if (n <= last) out.push(`(Not all of it: go on from page ${n}.)`);
     return { text: out.join('\n\n'), from, to: n - 1 };
+  },
+  // A passage as a suggestion gives it: where it is on its page, or on the one either side, and the
+  // words there.
+  async locate({ page, text }) {
+    pageAt(page);
+    const pattern = patternFor(text);
+    for (const p of [pages[page - 1], pages[page], pages[page - 2]].filter(Boolean)) {
+      const m = pattern && [...textOf(await contentOf(p)).matchAll(pattern)][0];
+      if (m) return { print, page: p.n, start: m.index, end: m.index + m[0].length, text: m[0] };
+    }
+    throw new Error(`those words aren’t on page ${page} just so: copy them exactly, from one page`);
   },
   async find({ text }) {
     const pattern = patternFor(text), out = [];
