@@ -1,4 +1,5 @@
 // A PDF card's page: see pdf.html.
+import { blocksOf, passageAt } from './passages.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -354,6 +355,7 @@ holder.addEventListener('mousedown', (e) => {
   selection.setBaseAndExtent(from.node, from.offset, from.node, from.offset);
   let last = p;
   const move = (m) => {
+    if (held) return; // (a long press since: it's that, not a selection)
     last = on(document.elementFromPoint(m.clientX, m.clientY)) ?? last;
     const to = nearestText(last, m.clientX, m.clientY);
     if (to) selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
@@ -428,21 +430,129 @@ function mark(p) {
   const here = p.model ? matches.filter((m) => m.p === p) : [];
   if (!here.length) return;
   p.marks = el('div', 'marks');
-  const box = p.el.getBoundingClientRect(), range = document.createRange();
-  for (const m of here) for (const span of p.model.spans) {
-    const node = span.el?.firstChild;
-    if (span.end <= m.start || span.start >= m.end || !node) continue;
-    range.setStart(node, Math.max(0, m.start - span.start));
-    range.setEnd(node, Math.min(node.length, m.end - span.start));
-    for (const r of range.getClientRects()) {
-      if (r.width < 0.5) continue;
-      const one = el('div', m === matches[current] ? 'mark current' : 'mark');
-      Object.assign(one.style, { left: `${((r.left - box.left) / box.width) * 100}%`, top: `${((r.top - box.top) / box.height) * 100}%`, width: `${(r.width / box.width) * 100}%`, height: `${(r.height / box.height) * 100}%` });
-      p.marks.append(one);
-    }
-  }
+  for (const m of here) for (const r of placesOf(p, m.start, m.end)) p.marks.append(boxOver(p, r, m === matches[current] ? 'mark current' : 'mark'));
   p.el.append(p.marks);
 }
+// Where some of a page's text is in the view, a box for each piece of it.
+function placesOf(p, start, end) {
+  const out = [], range = document.createRange();
+  for (const span of p.model.spans) {
+    const node = span.el?.firstChild;
+    if (span.end <= start || span.start >= end || !node) continue;
+    range.setStart(node, Math.max(0, start - span.start));
+    range.setEnd(node, Math.min(node.length, end - span.start));
+    out.push(...[...range.getClientRects()].filter((r) => r.width >= 0.5));
+  }
+  return out;
+}
+function boxOver(p, r, className) {
+  const box = p.el.getBoundingClientRect(), one = el('div', className);
+  Object.assign(one.style, { left: `${((r.left - box.left) / box.width) * 100}%`, top: `${((r.top - box.top) / box.height) * 100}%`, width: `${((r.right - r.left) / box.width) * 100}%`, height: `${((r.bottom - r.top) / box.height) * 100}%` });
+  return one;
+}
+
+// --- Long press -----------------------------------------------------------------------------------
+
+// Held still for a moment, the pointer picks a passage to start a thread about (the user's design,
+// plans/2026-12-18-threads.md): the words highlighted, if it's on them, else the sentence, heading,
+// list item or cell there (passages.js). A ring is drawn round the pointer as it's held, so it's
+// clear something's about to happen; moving, which is selecting or dragging, or letting go before it
+// closes, calls it off. No ring shows where there's nothing to pick.
+const HOLD = 500, SHOW_AFTER = 130, STILL = 4;
+let held = false; // (from when it's picked until the press that did it is over)
+let passage = null; // what's picked: [{ p, start, end }], a part for each page it's on
+
+// The highlighted words, if the point's on them.
+function highlightAt(x, y) {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed) return null;
+  const range = s.getRangeAt(0);
+  if (![...range.getClientRects()].some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2)) return null;
+  const parts = [];
+  for (const p of pages) {
+    if (!p.model || !range.intersectsNode(p.el)) continue;
+    let start = Infinity, end = -1;
+    for (const span of p.model.spans) {
+      const node = span.el?.firstChild;
+      if (!node || !range.intersectsNode(node)) continue;
+      const a = span.start + (range.startContainer === node ? range.startOffset : 0), b = range.endContainer === node ? span.start + range.endOffset : span.end;
+      if (b > a) { start = Math.min(start, a); end = Math.max(end, b); }
+    }
+    const words = p.model.text.slice(start, end);
+    if (words.trim()) parts.push({ p, start: start + words.length - words.trimStart().length, end: start + words.trimEnd().length });
+  }
+  return parts.length ? parts : null;
+}
+async function guessAt(p, x, y) {
+  await layText(p);
+  const content = await contentOf(p), box = p.el.getBoundingClientRect();
+  p.blocks ??= blocksOf(content, p.page.getViewport({ scale: 1 }).transform);
+  const found = passageAt(p.model.text, p.blocks, (x - box.left) / p.scale, (y - box.top) / p.scale);
+  return found && [{ p, ...found }];
+}
+const wordsOf = (parts) => parts.map(({ p, start, end }) => p.model.text.slice(start, end)).join('\n');
+
+function showPassage(parts) {
+  for (const old of document.querySelectorAll('.passage')) old.remove();
+  passage = parts;
+  for (const { p, start, end } of parts ?? []) {
+    const over = el('div', 'marks passage');
+    // One bar a line, over the spaces between its pieces and whatever their sizes.
+    const lines = [];
+    for (const r of placesOf(p, start, end)) {
+      const l = lines.findLast((o) => Math.min(o.bottom, r.bottom) - Math.max(o.top, r.top) > 0.4 * Math.min(o.bottom - o.top, r.height) && r.left - o.right < 3 * r.height && o.left - r.right < 3 * r.height);
+      if (l) Object.assign(l, { left: Math.min(l.left, r.left), right: Math.max(l.right, r.right), top: Math.min(l.top, r.top), bottom: Math.max(l.bottom, r.bottom) });
+      else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    over.append(...lines.map((l) => boxOver(p, { left: l.left - 2, right: l.right + 2, top: l.top - 1, bottom: l.bottom + 1 }, 'bar')));
+    p.el.append(over);
+  }
+}
+
+holder.addEventListener('pointerdown', async (down) => {
+  if (passage && down.button === 0) showPassage(null);
+  const p = pages[down.target.closest?.('.page')?.dataset.page - 1];
+  if (down.button !== 0 || !down.isPrimary || !p || down.shiftKey || down.metaKey || down.ctrlKey || down.altKey) return;
+  const { clientX: x, clientY: y } = down, began = performance.now();
+  // (Looked at before the press itself lets go of what was highlighted.)
+  let parts = highlightAt(x, y), ring = null, over = false;
+  const timers = [];
+  const off = () => {
+    over = true;
+    timers.forEach(clearTimeout);
+    ring?.remove();
+    for (const [kind, f] of ends) removeEventListener(kind, f, true);
+  };
+  const ends = [['pointermove', (m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > STILL) off(); }], ['pointerup', off], ['pointercancel', off], ['wheel', off], ['keydown', off], ['blur', (b) => { if (b.target === window) off(); }]]; // (not a field's blur, as the press takes the keys)
+  for (const [kind, f] of ends) addEventListener(kind, f, true);
+  parts ??= await guessAt(p, x, y).catch(() => null);
+  if (over) return;
+  if (!parts) return off();
+  const after = (ms, f) => timers.push(setTimeout(f, Math.max(0, began + ms - performance.now())));
+  after(SHOW_AFTER, () => {
+    ring = el('div', 'ring');
+    ring.innerHTML = `<svg viewBox="0 0 72 72">${['dark', 'light', 'blue'].map((c) => `<circle class="${c}" cx="36" cy="36" r="28" pathLength="1"/>`).join('')}</svg>`;
+    Object.assign(ring.style, { left: `${x}px`, top: `${y}px` });
+    ring.style.setProperty('--time', `${Math.max(0, began + HOLD - performance.now())}ms`);
+    document.body.append(ring);
+  });
+  after(HOLD, () => {
+    const closed = ring;
+    ring = null;
+    off();
+    closed?.classList.add('closed');
+    setTimeout(() => closed?.remove(), 260);
+    held = true;
+    document.body.classList.add('held');
+    getSelection().removeAllRanges();
+    showPassage(parts);
+  });
+}, true);
+// What ends the press that picked it, a click, a menu or a drag of the words, does nothing more.
+const letGo = () => setTimeout(() => { held = false; document.body.classList.remove('held'); });
+for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, letGo, true);
+addEventListener('blur', (e) => { if (e.target === window) letGo(); });
+for (const kind of ['click', 'contextmenu', 'dragstart', 'selectstart']) addEventListener(kind, (e) => { if (held) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 // Where Find floats: in shares of the room there is for it, so it stays put as the card's resized;
 // where the user last dragged it, in any PDF, else the top right (under the note, if it shows).
@@ -507,6 +617,7 @@ $('find-on').addEventListener('click', () => step(1));
 $('find-close').addEventListener('click', closeFind);
 
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && passage) { e.preventDefault(); return showPassage(null); }
   if (e.key === 'Escape' && !$('find').hidden) { e.preventDefault(); return closeFind(); }
   if (!e.metaKey || e.ctrlKey || e.altKey) return;
   const does = { f: openFind, g: () => ($('find').hidden ? openFind() : step(e.shiftKey ? -1 : 1)), '=': acts['zoom-in'], '+': acts['zoom-in'], '-': acts['zoom-out'], 0: acts['zoom-reset'] }[e.key.toLowerCase()];
