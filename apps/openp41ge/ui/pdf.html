@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>PDF</title>
 <link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="ask.css">
 <style>
   /* A PDF card's page (pdf.js): the document's pages one under another, two side by side or as a
    * book, as wide as the card leaves room for and zoomed from there, drawn by our reader
@@ -78,7 +79,7 @@
   #notes-text b { display: block; }
 
   /* The row along the bottom (doc-bar.js), as the Electron app's: its colours, sizes and capsules. */
-  #bar { position: relative; flex: none; display: flex; align-items: center; height: 44px; padding: 0 10px; background: light-dark(#dcdce1, #1f1f22); font-size: 13px; -webkit-user-select: none; user-select: none; }
+  #bar { position: relative; flex: none; display: flex; align-items: center; background: light-dark(#dcdce1, #1f1f22); font-size: 13px; -webkit-user-select: none; user-select: none; }
   .capsule { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid light-dark(#e2e2e7, #3a3a3f); border-radius: 9px; background: color-mix(in srgb, var(--page-bg) 82%, transparent); box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); }
   #bar .capsule:has(> #draft[hidden]) { display: none; }
   #bar button { transition: background-color 0.12s ease, color 0.12s ease; }
@@ -93,6 +94,41 @@
   #zoom-reset { min-width: 48px; height: 26px; padding: 0 4px; border-radius: 6px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
   #layout-divider { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
   #bar button:focus-visible, .draft-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  /* What can be done about a draft: the way to its preview, and a preview's, at the right, all in the
+   * Electron app's places. Where they don't fit beside the draft's name, they go under it. */
+  #bar { flex-wrap: wrap; height: auto; min-height: 44px; box-sizing: border-box; gap: 4px 12px; padding: 5px 10px; }
+  .words { height: 26px; padding: 0 10px; border-radius: 7px; line-height: 26px; white-space: nowrap; font-weight: 500; }
+  #to-preview { color: var(--accent); }
+  #preview-controls { margin-left: auto; }
+  #compare-with[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #accept { background: light-dark(#0a66d8, #2f74dd); color: #fff; }
+  #accept:hover { background: light-dark(#0857b8, #3f82e8); }
+  .pill { display: inline; margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 11px; font-weight: 600; font-style: normal; }
+
+  /* A preview beside the draft it was written from (compare.js). */
+  #compare-room { display: none; position: relative; flex: 1; min-height: 0; }
+  .comparing #compare-room { display: block; }
+  .comparing :is(#pages, #notes, #view-controls) { display: none !important; }
+  #compare { display: flex; flex-direction: column; height: 100%; overflow: auto; overflow-y: scroll; overscroll-behavior-y: contain; outline: none; }
+  .compare-pages { flex: none; display: grid; grid-template-columns: repeat(2, auto); justify-content: center; align-items: start; gap: 16px; padding: 16px 14px 12px 24px; }
+  #compare .textLayer { pointer-events: none; }
+  .compare-head { position: sticky; bottom: 10px; flex: none; margin: auto 0 10px; z-index: 5; display: flex; justify-content: center; align-items: center; gap: 10px; padding: 0 12px; font-size: 12px; pointer-events: none; -webkit-user-select: none; user-select: none; }
+  .compare-head > * { pointer-events: auto; background: var(--panel); min-width: 0; }
+  .compare-head .side { display: block; padding: 6px 12px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .compare-head .side::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: #28af55; }
+  .compare-head .side.removed::before { background: #e23c3c; }
+  .compare-head .status { width: 112px; color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @media (max-width: 460px) { .compare-head { gap: 6px; padding: 0 8px; } .compare-head .side { padding: 6px 8px; font-size: 11px; } .compare-head .status { width: 98px; } }
+  .change { position: absolute; z-index: 2; border-radius: 2px; pointer-events: none; transition: opacity 0.15s ease; }
+  .change.removed { background: rgb(226 60 60 / 0.34); }
+  .change.added { background: rgb(40 175 85 / 0.36); }
+  .stepping .change:not(.current) { opacity: 0.25; }
+  .change.current { outline: 1px solid #0a6cff; }
+  #changes { position: absolute; top: 0; bottom: 0; right: 0; width: 10px; pointer-events: none; }
+  #changes i { position: absolute; width: 4px; height: 4px; margin-top: -2px; border-radius: 1px; }
+  #changes .removed { left: 0; background: #e23c3c; }
+  #changes .added { right: 0; background: #28af55; }
+  #changes .dim { opacity: 0.35; }
   /* The drafts to choose from, opened upwards from the draft's name. */
   #drafts { position: fixed; z-index: 12; left: 8px; bottom: 42px; display: grid; gap: 6px; box-sizing: border-box; width: min(320px, 100vw - 16px); max-height: calc(100vh - 60px); overflow: auto; padding: 8px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px var(--border), 0 2px 4px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.26); font-size: 13px; line-height: 1.4; -webkit-user-select: none; user-select: none; }
   #drafts .heading { margin: 6px 4px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
@@ -129,8 +165,9 @@
 </head>
 <body>
 <div id="pages" tabindex="-1"></div>
+<div id="compare-room"><div id="compare" tabindex="-1" role="region" aria-label="Comparison"></div><div id="changes" aria-hidden="true"></div></div>
 <div id="bar" role="toolbar" aria-label="Document" hidden>
-  <div class="capsule"><button id="draft" aria-haspopup="menu" aria-expanded="false" aria-controls="drafts" hidden><span id="draft-label"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+  <div class="capsule"><button id="draft" aria-haspopup="menu" aria-expanded="false" aria-controls="drafts" hidden><span id="draft-label"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><button class="words" id="to-preview" hidden>Switch to draft preview</button></div>
   <div class="capsule" id="view-controls" role="group" aria-label="Zoom and pages">
     <button class="icon" id="zoom-out" title="Zoom out (⌘−)" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
     <button id="zoom-reset" title="Back to the fitted size (⌘0)">100%</button>
@@ -138,6 +175,11 @@
     <span id="layout-divider" hidden></span>
     <button class="icon" id="layout-two" title="Two pages side by side" aria-label="Two pages side by side" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button>
     <button class="icon" id="layout-book" title="Book: facing pages, as printed" aria-label="Book: facing pages, as printed" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
+  </div>
+  <div class="capsule" id="preview-controls" role="group" aria-label="Draft preview" hidden>
+    <button class="words" id="compare-with" aria-pressed="false"></button>
+    <button class="words" id="discard">Discard</button>
+    <button class="words" id="accept"></button>
   </div>
 </div>
 <div id="drafts" role="menu" aria-label="Drafts" hidden></div>

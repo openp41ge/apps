@@ -1222,7 +1222,7 @@ function tellWebCards(t) {
 // threads, for the tabs' managers (manager.rs).
 let threadCardsTold = '[]';
 function tellThreadCards() {
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (c.kind === 'pdf' && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: c.title ?? '', thread: c.thread ?? null, apart: !!c.apart })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (c.kind === 'pdf' && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: c.title ?? '', thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
@@ -1352,6 +1352,18 @@ listen('address-drop', ({ payload }) => {
   openAddress(payload);
 });
 
+// A draft preview, from the thread it was written in: in a card that shows it, else in one that shows
+// its document, else in a new one.
+listen('draft-open', ({ payload }) => {
+  const t = tab(), doc = library?.documents.find((d) => d.variations.some((v) => draftsOf(v).some((x) => x.id === payload.doc)));
+  if (!t || t.page || !doc) return;
+  const variation = doc.variations.find((v) => draftsOf(v).some((x) => x.id === payload.doc)), all = draftsOf(variation).map((x) => x.id);
+  const cards = t.cards.filter((c) => c.kind === 'pdf'), card = cards.find((c) => c.doc === payload.doc) ?? cards.find((c) => all.includes(c.doc));
+  const what = pdfCard(payload.doc, doc.name, { variation: variation.id });
+  if (!card) return addCard(t, what);
+  if (card.doc !== payload.doc) invoke('view_go', { label: card.view, url: new URL(what.url, location.href).href }).catch((error) => say(`go failed ${error}`));
+  cardFront(t, card);
+});
 // What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
 // come out as it is) or from last time, in one of its variations (a draft can be in several); or why a file can't be one (`problem`).
 const pdfCard = (doc, name, { variation = null, fresh = false, problem = null } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }) })}` });
@@ -3118,17 +3130,19 @@ function ownPage(card, payload) {
 // its variation if it isn't the original.
 let library = null;
 const keepLibrary = (now) => { library = now; };
+// A variation's drafts, and the preview of its next if there's one.
+const draftsOf = (v) => [...v.drafts, ...(v.preview ? [v.preview] : [])];
 function crumbsOf(card) {
   if (card.app === 'smartdoc') return [{ name: 'Apps', icon: 'app', to: 'app.html' }, { name: 'SmartDoc' }];
   if (card.kind !== 'pdf') return null;
   const to = (at) => `smartdoc.html?${new URLSearchParams(at)}`;
   const trail = [{ name: 'SmartDoc', icon: 'smartdoc', to: 'smartdoc.html' }];
-  const doc = library?.documents.find((d) => d.variations.some((v) => v.drafts.some((x) => x.id === card.doc)));
+  const doc = library?.documents.find((d) => d.variations.some((v) => draftsOf(v).some((x) => x.id === card.doc)));
   if (!doc) return [...trail, { name: card.title }];
   const folders = [];
   for (let f = library.folders.find((x) => x.id === doc.folder); f && !folders.includes(f); f = library.folders.find((x) => x.id === f.parent)) folders.unshift(f);
   for (const f of folders) trail.push({ name: f.name, to: to({ folder: f.id }) });
-  const variation = doc.variations.find((v) => v.id === card.variation) ?? doc.variations.find((v) => v.drafts.some((x) => x.id === card.doc));
+  const variation = doc.variations.find((v) => v.id === card.variation) ?? doc.variations.find((v) => draftsOf(v).some((x) => x.id === card.doc));
   if (variation.id === 'original') return [...trail, { name: doc.name }];
   return [...trail, { name: doc.name, to: to({ doc: doc.id }) }, { name: variation.name }];
 }
@@ -3136,7 +3150,11 @@ function crumbsOf(card) {
 // from Home's tabs from last time too.
 listen('library-changed', ({ payload }) => {
   keepLibrary(payload.library);
-  const names = new Map(payload.library.documents.flatMap((d) => d.variations.flatMap((v) => v.drafts.map((x) => [x.id, d.name]))));
+  const names = new Map(payload.library.documents.flatMap((d) => d.variations.flatMap((v) => draftsOf(v).map((x) => [x.id, d.name]))));
+  // (A preview's card goes on to what took its place, by itself: pdf.js. Here, and in tabs from last
+  // time, it's known by that from now on.)
+  const moved = payload.moved ?? {};
+  for (const c of [...tabs, ...saved].flatMap((t) => t.cards ?? [])) if (moved[c.doc]) c.doc = moved[c.doc];
   for (const t of [...tabs]) for (const card of [...t.cards]) {
     if (card.kind !== 'pdf' || !card.doc) continue;
     if (payload.gone.includes(card.doc)) removeCard(t, card);

@@ -4,6 +4,7 @@
 mod library;
 mod manager;
 mod reading;
+mod render;
 mod threads;
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, sync::Mutex};

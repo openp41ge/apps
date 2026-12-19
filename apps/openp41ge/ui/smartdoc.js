@@ -1,5 +1,6 @@
 // SmartDoc's home screen: see smartdoc.html. Nothing is chosen but by the user: each column waits
 // for a click to show the next. What's kept, and every change to it, is library.rs's.
+import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
 import { createMenuPicker, sortPicker } from './menu-picker.js';
 import { watchDrag } from './row-drag.js';
@@ -155,10 +156,11 @@ function tool(name, label, act) {
   b.addEventListener('click', act);
   return b;
 }
-function row(list, { glyph, title, meta, summary, pressed = false, leads = true, act, menu, drag, drop }) {
+function row(list, { glyph, title, pill, meta, summary, pressed = false, leads = true, act, menu, drag, drop }) {
   const item = el('li', 'item'), r = el('button', 'row'), head = el('div', 'title');
   if (glyph) head.append(icon(glyph));
   head.append(el('span', '', title));
+  if (pill) head.append(el('i', 'pill', pill));
   r.append(head, el('div', 'meta', meta));
   if (summary) r.append(el('div', 'summary', summary));
   const arrow = icon(leads ? 'arrow' : 'open');
@@ -241,6 +243,9 @@ function fillVariations(list, sorted, doc) {
   }
 }
 function fillDrafts(list, sorted, doc, variation) {
+  // (What's waiting for the user first, however the rest are sorted.)
+  const { preview } = variation;
+  if (preview) row(list, { title: `Draft ${variation.drafts.length}`, pill: 'Preview', meta: when(preview.at), summary: preview.summary || 'Your AI’s next draft, for you to accept or discard', leads: false, act: () => openDraft(doc, variation, preview) });
   sorted(variation.drafts.map((d, n) => ({ d, n }))).forEach(({ d, n }) => {
     row(list, { title: n ? `Draft ${n}` : 'Original', meta: when(d.at), summary: d.summary, leads: false, act: () => openDraft(doc, variation, d) });
   });
@@ -324,23 +329,6 @@ addEventListener('keydown', (e) => {
   e.stopPropagation();
 }, true);
 
-// A question over the page, or with nothing to do (`yes`), something to tell the user.
-function ask(title, detail = '', yes = null) {
-  const sheet = el('dialog', 'sheet'), buttons = el('div');
-  const no = el('button', '', yes ? 'Cancel' : 'OK');
-  no.addEventListener('click', () => sheet.close());
-  buttons.append(no);
-  if (yes) {
-    const b = el('button', 'danger', yes[0]);
-    b.addEventListener('click', () => { sheet.close(); yes[1](); });
-    buttons.append(b);
-  }
-  sheet.append(el('b', '', title), ...(detail ? [el('p', '', detail)] : []), buttons);
-  sheet.addEventListener('close', () => sheet.remove());
-  document.body.append(sheet);
-  sheet.showModal();
-  no.focus({ focusVisible: false });
-}
 const deleteFolder = (folder) => change({ do: 'folder-delete', id: folder.id }); // (what's in it moves up)
 const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
 
@@ -356,7 +344,7 @@ try {
   const at = new URLSearchParams(location.search);
   for (const key of Object.keys(chosen)) chosen[key] = at.get(key);
   // (Back from a draft reopened after a restart: the document it's one of, its drafts showing.)
-  if (at.get('draft')) for (const d of library.documents) for (const v of d.variations) if (v.drafts.some((x) => x.id === at.get('draft'))) chosen = { folder: d.folder ?? null, doc: d.id, variation: v.id };
+  if (at.get('draft')) for (const d of library.documents) for (const v of d.variations) if (v.preview?.id === at.get('draft') || v.drafts.some((x) => x.id === at.get('draft'))) chosen = { folder: d.folder ?? null, doc: d.id, variation: v.id };
   settle();
   draw();
 } catch (error) {

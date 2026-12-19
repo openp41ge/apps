@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>SmartDoc</title>
 <link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="ask.css">
 <style>
   /* SmartDoc's home screen, in an app card (smartdoc.js): its documents and folders, then the chosen
    * one's variations, then that one's drafts, each a column added on the right (columns.js), as in
@@ -50,13 +51,14 @@
   .title svg { color: var(--muted); }
   .title span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.3; } /* (two lines: long names often differ only at their ends) */
   .row[aria-pressed="true"] .title { color: var(--accent); }
+  .pill { flex: none; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 11px; font-style: normal; font-weight: 600; }
   .meta { font-size: 11.5px; color: var(--muted); }
   .summary { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 1.35; opacity: 0.8; }
   /* An arrow at a row's right slides in while it's pointed at, and stays on the one chosen. */
   .arrow { position: absolute; top: 8px; right: 10px; color: var(--muted); opacity: 0; transform: translateX(-6px); transition: opacity 0.15s, transform 0.15s; }
   .item:hover .arrow, .row[aria-pressed="true"] .arrow, .row:focus-visible .arrow { opacity: 1; transform: none; }
   .row[aria-pressed="true"] .arrow { color: var(--accent); }
-  .row:focus-visible, .tool:focus-visible, .sheet button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .row:focus-visible, .tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .empty { padding: 6px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   /* A name being typed: a skeleton of the entry it makes, a bar where its line under it goes. */
   .naming { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--hover-tint); }
@@ -65,16 +67,8 @@
   .menu { position: fixed; z-index: 30; min-width: 150px; padding: 5px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); box-shadow: 0 10px 28px rgb(0 0 0 / 0.28); }
   .menu button { display: block; width: 100%; padding: 6px 10px; border-radius: 6px; }
   .menu button:hover, .menu button:focus-visible { background: var(--hover-tint); }
-  .menu .danger, .sheet .danger { color: var(--danger); }
+  .menu .danger { color: var(--danger); }
   .menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
-  /* The question before a document's deleted, and why something couldn't be done. */
-  .sheet { box-sizing: border-box; width: min(340px, 100vw - 32px); padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); color: var(--text); box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); line-height: 1.45; }
-  .sheet::backdrop { background: rgb(0 0 0 / 0.35); }
-  .sheet b { display: block; margin-bottom: 6px; font-size: 14px; overflow-wrap: anywhere; }
-  .sheet p { margin: 0; color: var(--muted); }
-  .sheet div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-  .sheet button { padding: 6px 14px; border-radius: 8px; background: var(--hover-tint); font-weight: 500; }
-  .sheet button:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
   @media (prefers-reduced-motion: reduce) { .arrow { transition: none; } }
 </style>
 </head>

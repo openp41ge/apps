@@ -1,0 +1,12 @@
+/* A question over one of our pages, and something it has to tell the user (ask.js). */
+.sheet { --sheet-bg: light-dark(#fff, #232326); --sheet-text: light-dark(#1d1d1f, #f2f2f4); box-sizing: border-box; width: min(340px, 100vw - 32px); padding: 18px; border: 1px solid light-dark(#dcdce2, #36363b); border-radius: 14px; background: var(--sheet-bg); color: var(--sheet-text); box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); font-size: 13px; line-height: 1.45; -webkit-user-select: none; user-select: none; }
+.sheet::backdrop { background: rgb(0 0 0 / 0.35); }
+.sheet b { display: block; margin-bottom: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.sheet p { margin: 0; color: light-dark(#6e6e73, #a1a1a8); overflow-wrap: anywhere; }
+.sheet div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.sheet button { padding: 6px 14px; border-radius: 8px; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)); font-weight: 500; }
+.sheet button:hover { background: color-mix(in srgb, var(--sheet-text) 16%, transparent); }
+.sheet .danger { color: light-dark(#c22f2f, #ff7b72); }
+.sheet .go { background: light-dark(#2f6fde, #3d78e0); color: #fff; }
+.sheet .go:hover { background: light-dark(#255cbd, #4a86ee); }
+.sheet button:focus-visible { outline: 2px solid light-dark(#2f6fde, #6ea3f7); outline-offset: 1px; }

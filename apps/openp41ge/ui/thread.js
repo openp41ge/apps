@@ -60,7 +60,7 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of did ?? []) {
+  for (const d of (did ?? []).filter((d) => d.what !== 'draft')) {
     const one = all.get(d.view ?? d.title) ?? { title: d.title, read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
@@ -75,7 +75,28 @@ function readings(did) {
     return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
   });
 }
-const readLines = (did) => readings(did).map((text) => el('div', 'did', text));
+// A draft preview it wrote (the last, if it wrote it again), with the way to it while it's there to be
+// decided on, or what became of it.
+let library = null;
+const draftsIn = (did) => [...new Map((did ?? []).filter((d) => d.what === 'draft').map((d) => [d.view, d])).values()];
+const wroteDraft = (d) => `Wrote a draft preview of “${d.title}”`;
+function draftLine(d) {
+  const box = el('div', 'did drafted'), all = library?.documents.flatMap((o) => o.variations) ?? [];
+  const waits = all.some((v) => v.preview?.id === d.doc), nth = all.map((v) => v.drafts.findIndex((x) => x.id === d.doc)).find((n) => n >= 0);
+  box.append(el('span', '', `${wroteDraft(d)}${!library || waits ? '' : nth ? `, accepted as Draft ${nth}` : ', since discarded or written again'}`));
+  if (waits || nth) {
+    const show = el('button', 'small', waits ? 'Show Preview' : 'Show');
+    show.addEventListener('click', () => emitTo('main', 'draft-open', { doc: d.doc }));
+    box.append(show);
+  }
+  // (An address can carry words away with it once it's pressed: never put there unsaid.)
+  if (d.links?.length && (waits || nth)) box.append(el('p', 'links', `It has ${d.links.length === 1 ? 'a link' : `${d.links.length} links`} the document didn’t: ${d.links.join(', ')}`));
+  return box;
+}
+const readLines = (did) => [...readings(did).map((text) => el('div', 'did', text)), ...draftsIn(did).map(draftLine)];
+const knowLibrary = (now) => { library = now; if (thread) show(thread); };
+listen('library-changed', ({ payload }) => knowLibrary(payload.library));
+invoke('library').then(knowLibrary, () => {});
 // The card's tab: its AI, once it has one, and how many threads it has.
 let tab = null, about = null, from = null; // (and the passage it's about, if it is; and the PDF card's view it's begun from)
 const lookAtTab = async () => {
@@ -273,6 +294,7 @@ const working = (words) => { const w = Object.assign(el('div', 'working'), { inn
 function show(t) {
   const stay = atEnd();
   thread = t;
+  if (t.about && about) about.doc = t.about.doc; // (a preview written again since)
   if (t.about && !about) { about = t.about; showAbout($('its-about')); }
   const all = [], name = AIS[tab?.ai ?? t.ai].name, still = new Set();
   // What's being done for each message that's not been answered, under it.
@@ -402,7 +424,7 @@ function entryOf(e, titles) {
     fold('What it answered', e.refused);
   } else if (e.kind === 'task') {
     line(`Wrote a reply in “${named(e.thread)}”.${e.stopped ? ' It was stopped.' : ''}`);
-    for (const text of readings(e.did)) line(`${text}.`, 'dim');
+    for (const text of [...readings(e.did), ...draftsIn(e.did).map(wroteDraft)]) line(`${text}.`, 'dim');
     if (e.problem) line(e.problem, 'bad');
     fold('What it was given', e.given);
     fold('What it was told of itself', e.about);

@@ -1,4 +1,6 @@
 // A PDF card's page: see pdf.html.
+import { ask } from './ask.js';
+import { createCompare } from './compare.js';
 import { createDocBar } from './doc-bar.js';
 import { blocksOf, breaksOf, passageAt } from './passages.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
@@ -204,9 +206,36 @@ const acts = {
   'layout-single': () => layOut('single'), 'layout-two': () => layOut('two'), 'layout-book': () => layOut('book'),
   find: () => openFind(),
 };
-const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act: (name) => acts[name](), least: ZOOMS[0], most: ZOOMS.at(-1) });
+// (Comparing, only Find does anything, and goes back to the document for it.)
+const act = (name) => {
+  if (comparing) { if (name !== 'find') return; showCompare(null); }
+  acts[name]?.();
+};
+const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act, least: ZOOMS[0], most: ZOOMS.at(-1), goTo: goToDraft, compare: (before, after) => showCompare(comparing ? null : [before, after]), comparing: () => comparing, ask });
+
+// Another draft of this document, in this one's place, so going back leads to where the document was
+// opened from; at the place this one's read to, if it's not been read itself. `same`: it's this one
+// written again, or what's left with it gone, compared as this was.
+function goToDraft({ name, doc, variation }, same = false) {
+  const places = kept('pdf-places', {});
+  if (places[DOC] && !places[doc]) keep('pdf-places', { ...places, [doc]: { ...places[DOC], at: Date.now() } });
+  location.replace(`pdf.html?${new URLSearchParams({ name, doc, variation, ...(same && comparing && { compare: 1 }) })}`);
+}
+// The preview beside the draft it was written from, in place of the document's own pages.
+let comparing = false;
+const compare = createCompare({ el: $('compare'), track: $('changes'), open: (id) => {
+  let doc = null;
+  return { promise: invoke('doc_bytes', { id }).then((data) => (doc = getDocument({ data: new Uint8Array(data), fonts })).promise), destroy: () => doc?.destroy() };
+}, words: layWords, bars: barsOf, boxOver });
+function showCompare(both) {
+  comparing = !!both;
+  if (both) closeFind();
+  document.body.classList.toggle('comparing', comparing);
+  if (both) compare.show(...both); else { compare.close(); holder.focus({ preventScroll: true }); }
+  bar.update({ zoom, pages: pages.length, layout: shownLayout() });
+}
 // (Every view hears every event: only those for this one.)
-listen('pdf-act', ({ payload }) => { if (payload.view === VIEW && pages.length) acts[payload.action]?.(); });
+listen('pdf-act', ({ payload }) => { if (payload.view === VIEW && pages.length) act(payload.action); });
 holder.addEventListener('wheel', (e) => {
   if (!e.ctrlKey && !e.metaKey) return;
   e.preventDefault();
@@ -286,25 +315,30 @@ async function draw(p) {
 const contentOf = (p) => (p.content ??= p.page.getTextContent().catch(() => ({ items: [], styles: {} })));
 const textOf = (content) => content.items.filter((i) => typeof i.str === 'string').map((i) => i.str + (i.hasEOL ? '\n' : '')).join('');
 
-// Lays a page's text over it, to select, and its links over that.
+// Lays a page's text over it.
+async function layWords(p) {
+  const content = p.items = await contentOf(p);
+  const viewport = p.page.getViewport({ scale: 1 });
+  const layer = el('div', 'textLayer');
+  const divs = renderTextLayer({ textContent: content, container: layer, viewport });
+  let at = 0;
+  const spans = content.items.filter((i) => typeof i.str === 'string').map((i, k) => {
+    const span = { el: divs[k], start: at, end: at + i.str.length };
+    at = span.end + (i.hasEOL ? 1 : 0);
+    return span;
+  });
+  // While selecting, what can't be selected fills the gaps between the lines (as pdf.js's viewer
+  // does), so the selection doesn't jump to the page's end over them.
+  layer.append(el('div', 'endOfContent'));
+  layer.addEventListener('mousedown', () => layer.classList.add('selecting'));
+  p.el.append(layer);
+  p.model = { text: textOf(content), spans };
+  return viewport;
+}
+// The same, to select, with what's marked on it, and its links over that.
 function layText(p) {
   return (p.laying ??= (async () => {
-    const content = p.items = await contentOf(p);
-    const viewport = p.page.getViewport({ scale: 1 });
-    const layer = el('div', 'textLayer');
-    const divs = renderTextLayer({ textContent: content, container: layer, viewport });
-    let at = 0;
-    const spans = content.items.filter((i) => typeof i.str === 'string').map((i, k) => {
-      const span = { el: divs[k], start: at, end: at + i.str.length };
-      at = span.end + (i.hasEOL ? 1 : 0);
-      return span;
-    });
-    // While selecting, what can't be selected fills the gaps between the lines (as pdf.js's viewer
-    // does), so the selection doesn't jump to the page's end over them.
-    layer.append(el('div', 'endOfContent'));
-    layer.addEventListener('mousedown', () => layer.classList.add('selecting'));
-    p.el.append(layer);
-    p.model = { text: textOf(content), spans };
+    const viewport = await layWords(p);
     mark(p);
     markThreads(p);
     for (const link of await p.page.getLinks().catch(() => [])) addLink(p, link, viewport);
@@ -658,6 +692,7 @@ listen('passage-show', async ({ payload }) => {
   emit('passage-here', { card: payload.card });
   if (payload.another) return openThread(parts).then(() => emitTo('main', 'passage-let-go', { view: VIEW }));
   emitTo('main', 'card-front', { view: VIEW });
+  if (comparing) showCompare(null);
   showSpot(parts[0].p, parts[0].start, parts[0].end);
 });
 
@@ -725,9 +760,11 @@ $('find-on').addEventListener('click', () => step(1));
 $('find-close').addEventListener('click', closeFind);
 
 addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape' && !$('find').hidden) { e.preventDefault(); return closeFind(); }
+  if (e.key === 'Escape' && comparing) { e.preventDefault(); return showCompare(null); }
   if (!e.metaKey || e.ctrlKey || e.altKey) return;
-  const does = { f: openFind, g: () => ($('find').hidden ? openFind() : step(e.shiftKey ? -1 : 1)), '=': acts['zoom-in'], '+': acts['zoom-in'], '-': acts['zoom-out'], 0: acts['zoom-reset'] }[e.key.toLowerCase()];
+  const does = { f: () => act('find'), g: () => ($('find').hidden ? act('find') : step(e.shiftKey ? -1 : 1)), '=': () => act('zoom-in'), '+': () => act('zoom-in'), '-': () => act('zoom-out'), 0: () => act('zoom-reset') }[e.key.toLowerCase()];
   if (!does) return;
   e.preventDefault();
   does();
@@ -740,7 +777,15 @@ addEventListener('keydown', (e) => {
 const MOST_TEXT = 40000, MOST_FOUND = 40, PICTURE = 1500;
 const pageAt = (n) => { if (!pages[n - 1]) throw new Error(`there’s no page ${n}: it has ${pages.length}`); return pages[n - 1]; };
 const forThreads = {
-  about: () => ({ pages: pages.length, at: spotAt(holder.getBoundingClientRect().top + PAD)?.p.n ?? 1 }),
+  async about({ links }) {
+    const size = (n) => Math.round(n * 100) / 100;
+    return { pages: pages.length, at: spotAt(holder.getBoundingClientRect().top + PAD)?.p.n ?? 1, w: size(pages[0].w), h: size(pages[0].h),
+      links: links && (await withDraft(links, async (pdf) => { // (a draft's, by its id)
+        const all = [];
+        for (let n = 1; n <= pdf.numPages; n++) all.push(...(await (await pdf.getPage(n)).getLinks()));
+        return all.map((l) => l.url).filter(Boolean);
+      })) };
+  },
   async read({ from, to }) {
     pageAt(from);
     const out = [];
@@ -769,17 +814,27 @@ const forThreads = {
     }
     return { text: count ? `Found ${count} time${count > 1 ? 's' : ''}${count > MOST_FOUND ? `, the first ${MOST_FOUND} here` : ''}.\n${out.join('\n')}` : 'Not found.' };
   },
-  async see({ page }) {
-    const p = pageAt(page);
-    const viewport = p.page.getViewport({ scale: PICTURE / Math.max(p.w, p.h) });
-    const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.floor(viewport.width)), height: Math.max(1, Math.floor(viewport.height)) });
-    const c = canvas.getContext('2d');
-    c.fillStyle = '#fff';
-    c.fillRect(0, 0, canvas.width, canvas.height);
-    await p.page.render({ canvas, viewport }).promise;
-    return { picture: canvas.toDataURL('image/jpeg', 0.85) };
-  },
+  // (Or a page of the draft it has just written, `doc`, which needn't be open.)
+  see: ({ page, doc }) => (doc ? withDraft(doc, async (pdf) => picture(await pageIn(pdf, page))) : picture(pageAt(page))),
 };
+async function withDraft(id, use) {
+  const other = getDocument({ data: new Uint8Array(await invoke('doc_bytes', { id })), fonts });
+  try { return await use(await other.promise); } finally { other.destroy(); }
+}
+async function pageIn(pdf, n) {
+  if (n > pdf.numPages) throw new Error(`there’s no page ${n}: it has ${pdf.numPages}`);
+  const page = await pdf.getPage(n), { width: w, height: h } = page.getViewport({ scale: 1 });
+  return { page, w, h };
+}
+async function picture(p) {
+  const viewport = p.page.getViewport({ scale: PICTURE / Math.max(p.w, p.h) });
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.floor(viewport.width)), height: Math.max(1, Math.floor(viewport.height)) });
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  await p.page.render({ canvas, viewport }).promise;
+  return { picture: canvas.toDataURL('image/jpeg', 0.85) };
+}
 listen('card-ask', async ({ payload }) => {
   if (payload.view !== VIEW) return;
   let said;
