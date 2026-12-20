@@ -50,22 +50,36 @@ pub fn suggestions(app: AppHandle, ids: Vec<String>) -> Vec<Value> {
   all.iter().map(|t| json!({ "id": t["id"], "title": t["title"], "about": t["about"], "suggestion": t["suggestion"] })).collect()
 }
 
-/// Of some drafts, by id, those with suggestions the user has still to decide on, for the document
-/// card to say so. (A draft's file never changes, so what it's known by is worked out once.)
-#[tauri::command(async)]
-pub fn suggestions_open(app: AppHandle, drafts: Vec<String>) -> Vec<String> {
+/// The suggestions the user has still to decide on that are about one of some drafts (by id), each
+/// with the draft's. (A draft's file never changes, so what it's known by is worked out once.)
+fn waiting(app: &AppHandle, all: Vec<Value>, drafts: &[String]) -> Vec<(String, Value)> {
   static PRINTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-  let open: Vec<Value> = all(&app).into_iter().filter(|t| t["suggestion"]["state"] == "open").collect();
+  let open: Vec<Value> = all.into_iter().filter(|t| t["suggestion"]["state"] == "open").collect();
   if open.is_empty() { return Vec::new(); }
   let mut known = PRINTS.lock().unwrap_or_else(|e| e.into_inner());
   let known = known.get_or_insert_default();
-  drafts.into_iter().filter(|id| {
-    if !known.contains_key(id) {
-      let Some(pdf) = crate::doc_file(&app, id, "pdf").ok().and_then(|f| fs::read(f).ok()) else { return false };
-      known.insert(id.clone(), manager::print_of(&pdf));
-    }
-    open.iter().any(|t| t["about"]["doc"] == known[id])
-  }).collect()
+  for id in drafts {
+    if known.contains_key(id) { continue; }
+    if let Some(pdf) = crate::doc_file(app, id, "pdf").ok().and_then(|f| fs::read(f).ok()) { known.insert(id.clone(), manager::print_of(&pdf)); }
+  }
+  open.into_iter().filter_map(|t| { let draft = drafts.iter().find(|id| known.get(*id).is_some_and(|p| t["about"]["doc"] == *p))?.clone(); Some((draft, t)) }).collect()
+}
+/// Of some drafts, those with any, for the document card to say so.
+#[tauri::command(async)]
+pub fn suggestions_open(app: AppHandle, drafts: Vec<String>) -> Vec<String> {
+  let open = waiting(&app, all(&app), &drafts);
+  drafts.into_iter().filter(|id| open.iter().any(|(d, _)| d == id)).collect()
+}
+/// How the tabs' threads stand, for each tab to say so: the tabs with any (`tabs`: each thread's id
+/// and its tab), and the suggestions waiting for the user, about the library's drafts.
+#[tauri::command(async)]
+pub fn threads_stand(app: AppHandle, drafts: Vec<String>) -> Value {
+  let every: Vec<Value> = threads::dir(&app).ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok()).collect();
+  let tabs: serde_json::Map<String, Value> = every.iter().filter(|t| t["tab"].is_string()).filter_map(|t| Some((t["id"].as_str()?.to_string(), t["tab"].clone()))).collect();
+  let open: Vec<Value> = waiting(&app, every.into_iter().filter(|t| t["suggestion"].is_object()).collect(), &drafts).into_iter()
+    .map(|(draft, t)| json!({ "id": t["id"], "title": t["title"], "tab": t["tab"], "draft": draft })).collect();
+  json!({ "tabs": tabs, "open": open })
 }
 
 /// The same, of all those made with one, for going on to the next.

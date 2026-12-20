@@ -62,6 +62,20 @@ fn locale() -> String {
   "en_US".into()
 }
 
+#[cfg(all(target_os = "macos", debug_assertions))]
+unsafe fn on_screen(ns: usize, to: &str) -> bool {
+  use objc2::{msg_send, rc::Retained, AnyThread};
+  use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWindow};
+  use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+  use objc2_core_graphics::CGImage;
+  extern "C" { fn CGWindowListCreateImage(area: CGRect, which: u32, window: u32, how: u32) -> *mut CGImage; }
+  let nowhere = CGRect { origin: CGPoint { x: f64::INFINITY, y: f64::INFINITY }, size: CGSize { width: 0.0, height: 0.0 } };
+  let image = CGWindowListCreateImage(nowhere, 1 << 3, (*(ns as *const NSWindow)).windowNumber() as u32, 1); // (that window alone, without its shadow)
+  if image.is_null() { return false; }
+  let rep: Retained<NSBitmapImageRep> = msg_send![NSBitmapImageRep::alloc(), initWithCGImage: image];
+  rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &objc2_foundation::NSDictionary::new()).is_some_and(|png| fs::write(to, png.to_vec()).is_ok())
+}
+
 /// For checking: one step of a trackpad's scroll given to a page (`phase`: 1 begun, 2 moving, 4 ended).
 #[cfg(all(target_os = "macos", debug_assertions))]
 unsafe fn scrolled(page: usize, x: f64, y: f64, dy: f64, phase: i64) {
@@ -2448,7 +2462,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2604,6 +2618,20 @@ fn main() {
           if let Some(what) = js.strip_prefix("menu ").map(String::from) {
             if let Some(ns) = handle.get_window("main").and_then(|w| w.ns_window().ok()).map(|ns| ns as usize) {
               let _ = handle.run_on_main_thread(move || unsafe { menus::probe(ns, &what) });
+            }
+            continue;
+          }
+          // (`draft <html file> <pdf file>`: a draft's HTML made into a PDF, as the AI's is.)
+          if let Some((from, to)) = js.strip_prefix("draft ").and_then(|f| f.trim().split_once(' ')) {
+            eprintln!("eval drag: draft {:?}", fs::read_to_string(from).map_err(|e| e.to_string()).and_then(|html| render::pdf(&handle, &html, "Draft", (595.28, 841.89))).and_then(|pdf| fs::write(to, pdf).map_err(|e| e.to_string())));
+            continue;
+          }
+          // (`screen <file>`: the app's own window as it is on the screen, which macOS lets an app see.
+          // A view's snapshot draws its page again, so it can't show one left out of date.)
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(to) = js.strip_prefix("screen ").map(|f| f.trim().to_string()) {
+            if let Some(ns) = handle.get_window(label).and_then(|w| w.ns_window().ok()).map(|ns| ns as usize) {
+              let _ = handle.run_on_main_thread(move || eprintln!("eval drag: screen {}", unsafe { on_screen(ns, &to) }));
             }
             continue;
           }

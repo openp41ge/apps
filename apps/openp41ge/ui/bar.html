@@ -41,6 +41,18 @@
   .tab:hover { background: var(--button-active); }
   .tab.active { background: var(--window-bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
   .tab .title { font-weight: 500; }
+  /* How the tab's AI stands (see "How a tab's AI stands"), pressed for what it's about. At work, it's the
+     dot a thread shows as it's written (thread.html's `.working`). */
+  .tab .signal { --tone: var(--accent); flex: none; display: grid; place-items: center; width: 18px; height: 20px; margin-left: -6px; border-radius: 5px; }
+  .tab .signal[role="button"]:hover { background: var(--close-hover); }
+  .tab .signal i { box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+  .tab .signal svg { width: 11px; height: 11px; fill: none; stroke: var(--tone); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tab .signal.working i { animation: breathe 1.4s ease-in-out infinite; }
+  .tab .signal.done { --tone: light-dark(#1e8c4b, #4fc47f); }
+  .tab .signal.failed { --tone: light-dark(#c22f2f, #ff6b62); }
+  .tab .signal.to-do { --tone: light-dark(#d97706, #ffa53d); }
+  .tab .signal.idle i { background: none; border: 1.5px solid var(--muted); }
+  @keyframes breathe { 50% { opacity: 0.25; } }
   /* Home: first, a house alone, as wide as it's tall, never shrinking. */
   .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
   .tab.home svg, .tab.settings svg { width: 16px; height: 16px; }
@@ -1072,7 +1084,7 @@ function drawTabs() {
     const first = cardOf(t.order.at(-1));
     const title = el('span', 'title');
     title.textContent = first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
-    node.append(title, close);
+    node.append(...signal(t), title, close);
     node.addEventListener('click', () => showTab(t));
     row.append(node);
   }
@@ -1269,6 +1281,121 @@ listen('thread-card', ({ payload }) => {
   render();
   saveSession();
 });
+// --- How a tab's AI stands -------------------------------------------------------------------------
+// A signal before the tab's name (the user's choice, 2026-12-20: a thread can be behind another card, at
+// a side or closed, and nothing showed that anything was happening). The first of these that's so, by
+// its shape as well as its colour: at work; a thread failed, or done, since the user last looked at it;
+// something waiting for them (a draft preview, or suggestions to decide); or, having threads, idle.
+const AI_NAMES = { claude: 'Claude', chatgpt: 'ChatGPT' };
+const busy = new Map(); // the threads with a message still to be answered, by id: { id, title, tab, ai }
+let ended = new Map(); // and those ended and not looked at yet: the same, with `failed`
+try { ended = new Map(JSON.parse(localStorage.getItem('threads-ended') ?? '[]')); } catch {}
+const keepEnded = () => localStorage.setItem('threads-ended', JSON.stringify([...ended]));
+let stand = { tabs: {}, open: [] }; // (suggest.rs)
+let standSoon = 0;
+function findStand() {
+  clearTimeout(standSoon);
+  standSoon = setTimeout(async () => {
+    const drafts = library?.documents.flatMap((d) => d.variations.flatMap((v) => draftsOf(v).map((x) => x.id))) ?? [];
+    try { stand = await invoke('threads_stand', { drafts }); } catch (error) { return say(`threads not read: ${error}`); }
+    for (const id of [...ended.keys()]) if (!stand.tabs[id]) { ended.delete(id); keepEnded(); }
+    render();
+  }, 150);
+}
+listen('thread', ({ payload: t }) => {
+  const on = t.busy && !t.problem, was = busy.get(t.id), now = { id: t.id, title: t.title, tab: t.tab, ai: t.ai };
+  if (!was || !on || t.suggestion) findStand();
+  if (!on && !was) return;
+  if (on && was && was.title === t.title && was.tab === t.tab && was.ai === t.ai) return;
+  if (on) { busy.set(t.id, now); ended.delete(t.id); } else {
+    busy.delete(t.id);
+    // (Stopped by the user, there's nothing to look at.)
+    const last = (t.messages ?? []).filter((m) => m.by === 'user').at(-1)?.state, failed = !!t.problem || last === 'failed';
+    if (failed || !['stopped', 'cancelled'].includes(last)) ended.set(t.id, { ...now, failed });
+  }
+  keepEnded();
+  render();
+});
+listen('thread-gone', ({ payload }) => { busy.delete(payload); if (ended.delete(payload)) keepEnded(); findStand(); });
+
+// Looked at: its card mostly in sight, in the window being used, for a moment (so it's seen to have
+// ended, too).
+const inSight = (id) => lastFrames.some((f, i) => {
+  if (f.card.thread !== id || f.template || spread || isAside(tab(), f.card.id)) return false;
+  const left = cutAway({ x: f.x, y: f.y, w: f.w, h: f.h }, lastFrames.slice(i + 1).map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h })));
+  return left.reduce((sum, p) => sum + p.w * p.h, 0) > 0.6 * f.w * f.h;
+});
+const looking = new Map(); // since when
+setInterval(async () => {
+  if (!ended.size) return;
+  const used = document.visibilityState === 'visible' && !tab()?.page && await window.__TAURI__.window.getCurrentWindow().isFocused().catch(() => true);
+  let seen = false;
+  for (const id of [...ended.keys()]) {
+    if (!used || !inSight(id)) looking.delete(id);
+    else if (!looking.has(id)) looking.set(id, performance.now());
+    else if (performance.now() - looking.get(id) > 1800) { looking.delete(id); ended.delete(id); seen = true; }
+  }
+  if (seen) { keepEnded(); render(); }
+}, 500);
+
+// Whose a thread is: the tab's it was asked in, or else one's with its card.
+const isOf = (t, id, key) => (tabs.some((o) => o.key && o.key === key) ? t.key === key : t.cards.some((c) => c.thread === id));
+// The draft previews waiting, each with the thread it was written in.
+const previews = () => (library?.documents ?? []).flatMap((d) => d.variations.filter((v) => v.preview).map((v) => ({ name: d.name, ids: draftsOf(v).map((x) => x.id), variation: v.id, thread: v.preview.thread })));
+function signalOf(t) {
+  const at = [...busy.values()].filter((b) => isOf(t, b.id, b.tab)), over = [...ended.values()].filter((b) => isOf(t, b.id, b.tab));
+  const failed = over.filter((b) => b.failed), done = over.filter((b) => !b.failed);
+  const drafts = previews().filter((p) => t.cards.some((c) => c.kind === 'pdf' && p.ids.includes(c.doc)) || (p.thread && isOf(t, p.thread, stand.tabs[p.thread])));
+  const open = stand.open.filter((o) => isOf(t, o.id, o.tab));
+  const called = (b) => `“${b.title || 'New thread'}”`, by = AI_NAMES[at[0]?.ai] ?? 'The AI';
+  const says = [
+    at.length && ['working', at.length > 1 ? `${by} is working in ${at.length} threads` : `${by} is working in ${called(at[0])}`, () => showThread(t, at)],
+    failed.length && ['failed', failed.length > 1 ? `${failed.length} threads stopped on a problem` : `${called(failed[0])} stopped on a problem`, () => showThread(t, failed)],
+    done.length && ['done', done.length > 1 ? `${done.length} threads are done` : `${called(done[0])} is done`, () => showThread(t, done)],
+    drafts.length && ['to-do', drafts.length > 1 ? `${drafts.length} new drafts to look at` : `A new draft of “${drafts[0].name}” to accept or discard`, () => showWaiting(t, { ids: drafts[0].ids, thread: drafts[0].thread })],
+    open.length && ['to-do', open.length > 1 ? `${open.length} suggestions to decide` : `A suggestion to decide: “${open[0].title}”`, () => showWaiting(t, { ids: [open[0].draft], suggestion: open[0] })],
+  ].filter(Boolean);
+  if (says.length) return { state: says[0][0], says: says.map((s) => s[1]).join(' · '), show: says[0][2] };
+  if (t.cards.some((c) => c.thread) || Object.values(stand.tabs).includes(t.key)) return { state: 'idle', says: 'The AI is idle: nothing new, and nothing waiting for you', show: null };
+  return null;
+}
+const SIGNALS = { done: '<svg viewBox="0 0 12 12"><path d="M2.2 6.4l2.6 2.6 5-5.8"/></svg>', failed: '<svg viewBox="0 0 12 12"><path d="M2.8 2.8l6.4 6.4M9.2 2.8L2.8 9.2"/></svg>' };
+function signal(t) {
+  const now = signalOf(t);
+  if (!now) return [];
+  const dot = el('span', `signal ${now.state}`, SIGNALS[now.state] ?? '<i></i>');
+  dot.title = now.says;
+  dot.setAttribute('role', now.show ? 'button' : 'img');
+  dot.setAttribute('aria-label', now.says);
+  // (The tabs are drawn again as anything changes: it goes on from where it was.)
+  if (now.state === 'working') dot.firstChild.style.animationDelay = `${-(performance.now() % 1400)}ms`;
+  if (now.show) dot.addEventListener('click', (e) => { e.stopPropagation(); now.show(); });
+  return [dot];
+}
+// One of some threads brought to the front, out of a side if it's there, or in a card again if it
+// has none. With several, one not in front already.
+async function showThread(t, of) {
+  const { id, title } = of.find((b) => cardOf(focusedCard)?.thread !== b.id) ?? of[0], had = t.cards.find((c) => c.thread === id);
+  if (had) return showCard(t, had);
+  if (t !== tab()) showTab(t);
+  const { W, H } = board(), { w, h } = FLOATS.thread, card = await newCard(t, { kind: 'thread', thread: id, title }, { cx: 0.5, cy: 0.5, w: Math.min(w / W, 0.9), h: Math.min(h / H, 0.9), snap: null });
+  cardFront(t, card);
+  saveSession();
+}
+function showCard(t, card) {
+  if (t === tab() && isAside(t, card.id)) glide(t, () => comeOut(t, card.id));
+  if (card.pinned) card.pinned = Date.now();
+  cardFront(t, card);
+  invoke('view_focus', { label: card.view });
+}
+// What's waiting for the user, in its document's card; with none in the tab, the thread it's from.
+function showWaiting(t, { ids, thread, suggestion }) {
+  const card = t.cards.find((c) => c.kind === 'pdf' && ids.includes(c.doc));
+  if (!card) return showThread(t, [suggestion ?? { id: thread }]);
+  showCard(t, card);
+  window.__TAURI__.event.emitTo(card.view, 'show-waiting', { view: card.view, thread: suggestion?.id ?? null });
+}
+
 // --- A passage's thread, from a long press on it (pdf.js) -----------------------------------------
 
 const withView = (view) => { const t = tabs.find((o) => o.cards.some((c) => c.view === view)); return t && { t, card: t.cards.find((c) => c.view === view) }; };
@@ -3086,6 +3213,11 @@ function toggleSpread() {
   invoke('view_focus', { label: 'main' });
   raise(true);
 }
+function comeOut(t, id) {
+  const box = t.boxes[id], { W, H } = board(), room = { w: (t.zone * W - 2 * GAP) / W, h: (H - 2 * GAP) / H };
+  for (const k of ['shift', 'grab', 'held', 'aside']) delete box[k];
+  Object.assign(box, { cx: 0.5, cy: 0.5, w: Math.min(box.w, room.w), h: Math.min(box.h, room.h), snap: null, off: null });
+}
 function endSpread(pick = null) {
   const t = tab(), was = spread;
   if (!was) return;
@@ -3096,11 +3228,7 @@ function endSpread(pick = null) {
     if (!card) return;
     if (t.full && t.full !== pick) t.full = null;
     // One at a side comes out of it, to the middle of the focus area, in front.
-    if (isAside(t, pick)) {
-      const box = t.boxes[pick], { W, H } = board(), room = { w: (t.zone * W - 2 * GAP) / W, h: (H - 2 * GAP) / H };
-      for (const k of ['shift', 'grab', 'held', 'aside']) delete box[k];
-      Object.assign(box, { cx: 0.5, cy: 0.5, w: Math.min(box.w, room.w), h: Math.min(box.h, room.h), snap: null, off: null });
-    }
+    if (isAside(t, pick)) comeOut(t, pick);
     focusedCard = pick;
     toFront(t, pick);
   });
@@ -3482,7 +3610,7 @@ function ownPage(card, payload) {
 // dropped here or opened from the rest): Documents, the folders a document's in, the document, and
 // its variation if it isn't the original.
 let library = null;
-const keepLibrary = (now) => { library = now; };
+const keepLibrary = (now) => { library = now; findStand(); };
 // A variation's drafts, and the preview of its next if there's one.
 const draftsOf = (v) => [...v.drafts, ...(v.preview ? [v.preview] : [])];
 function crumbsOf(card) {

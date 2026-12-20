@@ -640,19 +640,20 @@ function markThreads(p) {
     over.append(...bars.map((r) => boxOver(p, r, 'bar')));
     p.el.append(over);
     if (part !== t.parts[0]) continue;
-    // Beside its first line, clear of the column's words.
-    const block = blocksIn(p).find((b) => part.start >= b.start && part.start < b.end), box = p.el.getBoundingClientRect();
-    const spot = { left: Math.max(bars[0].right, box.left + (block ? Math.max(...block.lines.map((l) => l.x1)) * p.scale : 0)), top: bars[0].top };
-    while (taken.some((o) => Math.abs(o.left - spot.left) < 22 && Math.abs(o.top - spot.top) < 18)) spot.left += 24;
-    spot.left = Math.min(spot.left, box.right - 28);
+    // At the end of its first line, as tall as the passage's mark there and level with it (the user's
+    // choice, 2026-12-20: clear of the whole column's words, and its own size, it looked set down anywhere).
+    const block = blocksIn(p).find((b) => part.start >= b.start && part.start < b.end), line = block?.lines.findLast((l) => part.start >= l.start), box = p.el.getBoundingClientRect();
+    const mid = (bars[0].top + bars[0].bottom) / 2, size = Math.min(28, Math.max(16, bars[0].bottom - bars[0].top));
+    const spot = { left: Math.max(bars[0].right, box.left + (line ? line.x1 * p.scale : 0)) + size * 0.3, top: mid - size / 2 };
+    while (taken.some((o) => Math.abs(o.left - spot.left) < size + 2 && Math.abs(o.top - spot.top) < size - 2)) spot.left += size + 4;
+    spot.left = Math.min(spot.left, box.right - size - 4);
     taken.push(spot);
-    const button = boxOver(p, { ...spot, right: spot.left, bottom: spot.top }, 'to-thread'), open = el('button', 'to-thread');
+    const button = boxOver(p, { ...spot, right: spot.left + size, bottom: spot.top + size }, 'to-thread'), open = el('button', 'to-thread');
     Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, title: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
     if (state) open.classList.add('suggested', state);
     open.classList.toggle('shown', shownThreads.has(t.id));
     open.dataset.thread = t.id;
-    open.style.left = button.style.left;
-    open.style.top = button.style.top;
+    for (const k of ['left', 'top', 'width', 'height']) open.style[k] = button.style[k];
     open.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
     p.el.append(open);
   }
@@ -716,6 +717,11 @@ listen('passage-show', async ({ payload }) => {
   if (comparing) showCompare(null);
   await showSpot(parts[0].p, parts[0].start, parts[0].end, payload.thread ? 'instant' : 'smooth');
   if (payload.thread) openSuggestion(payload.thread);
+});
+// What's waiting for the user here, from their tab's signal: a suggestion to decide, or the draft preview.
+listen('show-waiting', ({ payload }) => {
+  if (payload.view !== VIEW) return;
+  if (payload.thread) openSuggestion(payload.thread); else if (!$('to-preview').hidden) $('to-preview').click();
 });
 // A suggestion from a list: its place on the page, then its card beside it.
 async function openSuggestion(id) {
