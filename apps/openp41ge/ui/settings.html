@@ -47,6 +47,10 @@
   <p class="hint">What a new tab’s threads start with. Each tab uses one AI for all its threads, which you can change there.</p>
   <div class="choices wide" id="ais" role="radiogroup" aria-labelledby="ai-title"></div>
 
+  <h2 id="bar-title">Card bar</h2>
+  <p class="hint">Where the bar that shows all your cards, and new ones, is.</p>
+  <div class="choices wide" id="bars" role="radiogroup" aria-labelledby="bar-title"></div>
+
   <h2 id="track-title">Updates</h2>
   <p class="hint">Which versions openp41ge updates itself to.</p>
   <div class="choices wide" id="tracks" role="radiogroup" aria-labelledby="track-title"></div>
@@ -108,6 +112,14 @@ const lookAtAis = () => invoke('ais').then((states) => {
   }
 }).catch(() => {});
 
+// --- The card bar (foot.html), which bar.html moves as this changes -------------------------------
+const BARS = [
+  { id: 'top', name: 'Top', line: 'Under the tabs, away from the Dock' },
+  { id: 'bottom', name: 'Bottom', line: 'On the window’s bottom edge' },
+];
+const barKept = () => (localStorage.getItem('card-bar') === 'bottom' ? 'bottom' : 'top');
+const showBar = choices($('bars'), BARS, barKept(), (id) => localStorage.setItem('card-bar', id));
+
 // --- Updates ------------------------------------------------------------------------------------
 const TRACKS = [
   { id: 'stable', name: 'Stable', line: 'Finished versions' },
@@ -162,7 +174,7 @@ $('back').addEventListener('click', async () => {
 });
 
 // Shown again, or changed in a card meanwhile.
-addEventListener('storage', () => { showEngine(engineKept()); showAi(aiKept()); });
+addEventListener('storage', () => { showEngine(engineKept()); showAi(aiKept()); showBar(barKept()); });
 const look = () => { lookAtAis(); lookAtUpdates(); };
 addEventListener('focus', look);
 look();

@@ -2462,7 +2462,7 @@ const LIGHT_AFTER = 150; // ms the pointer stays on an edge before it lights
 let litSoon = null; // an edge about to light: { key, timer }
 function cancelLight() { if (litSoon) clearTimeout(litSoon.timer); litSoon = null; }
 // Over the foot (its window, in the gap under the cards): no edge lights there.
-const overFoot = (x, y) => { const r = footRect(); return x >= r.x && x < r.x + r.w && y >= r.y; };
+const overFoot = (x, y) => { const r = footRect(); return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; };
 const overGrip = (g, [x, y]) => { if (overFoot(x, y)) return false; const r = g.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
 // (Over the grip of that card and side, drawn again since.)
 const overGrips = (lit, at) => [...document.querySelectorAll('.grip')].some((g) => g.dataset.of === lit.card && g.style.cursor === `${DIRS[lit.dir]}-resize` && overGrip(g, at));
@@ -2820,7 +2820,7 @@ function placeHandles(t, extras) {
   // The half bars: one hanging from the board's top, one standing on the window's bottom.
   const half = (label, x, top) => ({ label, x: x - HALF_BAR.w / 2, y: top ? TOP : viewH() - HALF_BAR.h, w: HALF_BAR.w, h: HALF_BAR.h, shown: true });
   footFor(t);
-  const base = { label: 'foot', ...footRect(), shown: true };
+  const base = { label: 'foot', ...footFrame(), shown: true };
   invoke('handles_place', { places: [...(edges
     ? [half('handle-left-top', xs[0], true), half('handle-left-bottom', xs[0], false), half('handle-right-top', xs[1], true), half('handle-right-bottom', xs[1], false),
       ...['left', 'right'].map((side, i) => (barsInPage ? { label: `handle-${side}-middle`, shown: false }
@@ -2842,16 +2842,41 @@ function placeHandles(t, extras) {
 // for its shadow. As wide as its cards need, so wider with each kind added: the user's choice,
 // 2026-12-20, in place of the bar's own shape scaled up. `card`, `gap` and `inset` are as in foot.html. The bar is the pill `small` times over, its window `beside` wider each side of it.)
 const FOOT = { small: 0.25, beside: 40, past: 6, pill: 44, card: 40, gap: 6, inset: 6, up: 10, round: 24 };
+// Unless it's chosen to be there, it's on the line between the tabs and the cards, half over each, and pulled down, all of it the
+// other way up (a setting, the top unless changed: the user's choices, 2026-12-20, as the Dock opens
+// under the pointer at the bottom of a screen, and it looks better). Kept as Settings keeps it, read again as it changes.
+const footAtTop = () => localStorage.getItem('card-bar') !== 'bottom';
+let atTop = footAtTop();
 const NEW_CARDS = { web: 'Web card', document: 'Document card', thread: 'Thread card' };
 // `up`: the new cards are up; `lift`, how far (0 to 1, as the bar's dragged: `held`); `tall`, its
 // window has room for them (from before they rise until they've sunk); `gone`, the one pulled out.
 const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0, tip: 0 };
 const pillWide = () => { const n = Object.keys(NEW_CARDS).length; return n * FOOT.card + (n - 1) * FOOT.gap + 2 * FOOT.inset; };
 // (In the board's points.)
-const pillRect = () => ({ x: (viewW() - pillWide()) / 2, y: board().H - FOOT.up - FOOT.pill, w: pillWide(), h: FOOT.pill });
-const footRect = () => (foot.tall ? { x: pillRect().x - FOOT.round, y: pillRect().y + TOP - FOOT.round, w: pillWide() + 2 * FOOT.round, h: FOOT.pill + FOOT.round + FOOT.up + FOOT.past }
-  : { x: viewW() / 2 - pillWide() * FOOT.small / 2 - FOOT.beside, y: viewH() - GAP, w: pillWide() * FOOT.small + 2 * FOOT.beside, h: GAP + FOOT.past });
-const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide() });
+const pillRect = () => ({ x: (viewW() - pillWide()) / 2, y: atTop ? FOOT.up : board().H - FOOT.up - FOOT.pill, w: pillWide(), h: FOOT.pill });
+// Its window is always as wide as the open pill needs, only as tall as it needs to be now, not to be over
+// the cards. (Moved and widened as the pill opened, it showed the bar to the left a moment, drawn for the size it
+// was: the user's find, 2026-12-20.)
+const footFrame = () => {
+  const h = foot.tall ? FOOT.pill + FOOT.round + FOOT.up + FOOT.past : GAP + FOOT.past;
+  return { x: pillRect().x - FOOT.round, y: atTop ? TOP - FOOT.past : viewH() + FOOT.past - h, w: pillWide() + 2 * FOOT.round, h };
+};
+// What of it can be pressed: the bar and a little round it, or all of it with the pill open.
+const footRect = () => (foot.tall ? footFrame()
+  : { x: viewW() / 2 - pillWide() * FOOT.small / 2 - beside(), y: atTop ? TOP - FOOT.past : viewH() - GAP, w: pillWide() * FOOT.small + 2 * beside(), h: GAP + FOOT.past });
+// (Less at the top, where its window's over the tabs' bottoms too.)
+const beside = () => (atTop ? FOOT.beside / 2 : FOOT.beside);
+// From how far something is from the foot's edge (its window's bottom, or its top at the top), which
+// stays put as it grows, to the window's points.
+const footY = (from) => (atTop ? TOP - FOOT.past + from : viewH() + FOOT.past - from);
+addEventListener('storage', (event) => {
+  if (event.key !== 'card-bar' || atTop === footAtTop()) return;
+  atTop = footAtTop();
+  dropTip();
+  tellFoot();
+  soon();
+});
+const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide(), beside: beside(), top: atTop });
 function footTall(on) {
   clearTimeout(foot.timer);
   if (foot.tall === on) return;
@@ -2861,6 +2886,9 @@ function footTall(on) {
 }
 function raise(up) {
   const was = foot.up;
+  // (What the bar does, said or about to be, goes as it opens, however it's opened, and a new card's
+  // name as it closes.)
+  if (up !== was) footSays(null);
   Object.assign(foot, { up, held: false, lift: up ? 1 : 0 });
   syncOverlay();
   if (up) {
@@ -2915,7 +2943,7 @@ function barPress(y) {
   let moved = false, done = false;
   return {
     move(_, my) {
-      const up = y - my;
+      const up = (y - my) * (atTop ? -1 : 1);
       if (done || (!moved && Math.abs(up) < 4)) return;
       if (!moved) { moved = true; dropTip(); clearTimeout(foot.tip); }
       if (!from && !canRaise()) return;
@@ -2934,11 +2962,11 @@ function barPress(y) {
     },
   };
 }
-listen('foot-press', ({ payload }) => { if (tab()?.cards.length) follow(barPress(viewH() + FOOT.past - payload.up)); });
+listen('foot-press', ({ payload }) => { if (tab()?.cards.length) follow(barPress(footY(payload.from))); });
 listen('foot-away', () => lower());
-// (From its window's bottom to the window's points.)
-const footBox = (b) => ({ x: footRect().x + b.x, y: viewH() + FOOT.past - b.up, w: b.w, h: b.h });
-listen('foot-grab', ({ payload }) => { if (!pull) follow(startPull(payload.type, footBox(payload.box), footRect().x + payload.x, viewH() + FOOT.past - payload.up)); });
+// (Its window's points to the main window's.)
+const footBox = (b) => ({ x: footFrame().x + b.x, y: footY(b.from), w: b.w, h: b.h });
+listen('foot-grab', ({ payload }) => { if (!pull) follow(startPull(payload.type, footBox(payload.box), footFrame().x + payload.x, footY(payload.from))); });
 // The pointer on it: nothing under it stays lit (`foot-hover`, from its tracking area), and it says
 // what it does after a moment, as a button's tooltip does.
 function footSays(text, box) {
@@ -2946,15 +2974,30 @@ function footSays(text, box) {
   if (tip?.view === 'foot') showTip(null);
   if (text) foot.tip = setTimeout(() => { if (appActive && !dragging && !pull && !foot.held) showTip({ view: 'foot', text, x: box.x, y: box.y - TOP, w: box.w, h: box.h }); }, 450);
 }
-listen('foot-hover', ({ payload }) => {
-  foot.hover = payload.on;
+// (The tracking area is its whole window's: while the pointer's in that, where it is is asked for.)
+let overIt = false, askingIt = false;
+listen('foot-hover', async ({ payload }) => {
+  overIt = payload.on;
+  if (!overIt) return footHover(false);
+  if (askingIt) return;
+  askingIt = true;
+  while (overIt) {
+    const at = await invoke('pointer_at').catch(() => null);
+    if (overIt) footHover(!!at && overFoot(at[0], at[1]));
+    await new Promise((done) => setTimeout(done, 40));
+  }
+  askingIt = false;
+});
+function footHover(on) {
+  if (foot.hover === on) return;
+  foot.hover = on;
   tellFoot();
   if (!foot.hover) { if (!foot.up) footSays(null); return; }
   unlightDivider();
   cancelLight();
   if (edgeLit && !resizing) { edgeLit = null; soon(); }
-  if (!foot.up) footSays('See all your cards (⇧⌘\\)\nPull up for a new one (⌘N)', { ...footRect(), h: GAP });
-});
+  if (!foot.up && !foot.tall) footSays(`See all your cards (⇧⌘\\)\nPull ${atTop ? 'down' : 'up'} for a new one (⌘N)`, { ...footRect(), h: GAP });
+}
 listen('foot-near', ({ payload }) => {
   const name = NEW_CARDS[payload.type];
   footSays(name, name && footBox(payload.box));
@@ -3075,7 +3118,7 @@ function endSpreadIfChanged(t) {
   if (same) anim = { tab: t.id, from: Object.fromEntries(lastFrames.map((f) => [f.card.id, f])), start: performance.now() };
   raise(false);
 }
-// (`foot`: room under them for the new cards.)
+// (`foot`: room under them, or over them, for the new cards.)
 const SPREAD = { foot: 44, edge: 36, gap: 28, name: 26, most: 0.8 };
 function spreadLayout(t) {
   const { W, H: all } = board(), H = all - SPREAD.foot;
@@ -3100,7 +3143,7 @@ function spreadLayout(t) {
     if (!best || s > best.s * 1.02) best = { s, rows, tall };
   }
   const s = Math.max(best.s, 0.02), at = {};
-  let y = (H - best.tall.reduce((a, b) => a + b * s, 0) - best.rows.length * SPREAD.name - (best.rows.length - 1) * SPREAD.gap) / 2;
+  let y = (atTop ? SPREAD.foot : 0) + (H - best.tall.reduce((a, b) => a + b * s, 0) - best.rows.length * SPREAD.name - (best.rows.length - 1) * SPREAD.gap) / 2;
   best.rows.forEach((row, i) => {
     let x = (W - row.reduce((a, c) => a + c.w * c.k * s, 0) - (row.length - 1) * SPREAD.gap) / 2;
     for (const c of row) {
@@ -3185,9 +3228,9 @@ function startPull(type, box, x, y) {
   return {
     move(mx, my) {
       if (out) return pullMove(mx, my);
-      const up = y - my;
+      const way = atTop ? -1 : 1, up = (y - my) * way;
       if (Math.hypot(mx - x, up) >= 4) moved = true;
-      give = up > 0 ? -GIVE * (1 - 1 / (1 + up / GIVE)) : 0;
+      give = up > 0 ? -way * GIVE * (1 - 1 / (1 + up / GIVE)) : 0;
       say(give, type);
       if (up < PULL_OUT) return;
       out = true;
@@ -3219,7 +3262,9 @@ function pullBox(it) {
   // once it has caught up: pulled out, it was behind the pointer, held back by the foot (`lag`),
   // and closes the gap quickly, easing in (PULL_CATCH_UP ms).
   const k = it.lag ? (1 - clamp((performance.now() - it.lag.at) / PULL_CATCH_UP, 0, 1)) ** 3 : 0;
-  const x = px - it.fx * w - (it.lag?.x ?? 0) * k, y = py - TOP - it.fy * h - (it.lag?.y ?? 0) * k;
+  const x = px - it.fx * w - (it.lag?.x ?? 0) * k;
+  let y = py - TOP - it.fy * h - (it.lag?.y ?? 0) * k;
+  if (atTop) y = Math.max(y, 0); // (Pulled down, it never grows up over the tabs.)
   return { cx: (x + w / 2) / W, cy: (y + h / 2) / H, w: PULLED.w / W, h: PULLED.h / H, held: it.s, pulling: true, snap: null };
 }
 // The next pulled card of each kind the foot offers, made ahead, its page loaded, out of sight: a
@@ -3309,7 +3354,7 @@ function pullMove(x, y) {
   if (!it) return;
   it.last = [x, y];
   if (it.drag) return it.drag.move(x, y);
-  const p = clamp((it.y - y) / RISE, 0, 1);
+  const p = clamp(((it.y - y) * (atTop ? -1 : 1)) / RISE, 0, 1);
   it.s = it.s0 + (1 - it.s0) * p;
   if (!it.card || !t.boxes[it.card.id]) return;
   Object.assign(t.boxes[it.card.id], pullBox(it));

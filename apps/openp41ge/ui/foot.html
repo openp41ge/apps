@@ -8,7 +8,7 @@
    * at once; pulled up, it grows into a pill just large enough for the new cards (the user's choice,
    * 2026-12-20; a drawer the window's whole width, then a much wider pill, before that), which stays for one to be dragged out. A window of
    * its own in the gap under the cards, reaching a little past the main window's bottom so the whole
-   * gap can be pressed, and larger while the pill's open (bar.html's `foot`, which says what shows).
+   * gap can be pressed (`#press`), always as wide as the open pill needs, and taller while it's open (bar.html's `foot`, which says what shows).
    * Everything's placed from its bottom, so growing it moves nothing. `--lift`: 0, the bar, to 1. */
   :root { color-scheme: light dark; --bar: light-dark(#a1a1a8, #6e6e75); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a0a0a8);
     --spring: 0.38s cubic-bezier(0.3, 1.22, 0.55, 1); }
@@ -16,20 +16,27 @@
    * under it; in the cards' gap's own colour, near enough. Round the open pill it's wholly clear: a
    * grey a hundredth solid still showed there, a box round it, the user's find, 2026-12-19.) */
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
-  body:not(.tall) { background: light-dark(rgb(217 217 222 / 0.01), rgb(17 17 19 / 0.01)); }
-  /* (The window's bottom 6pt are past the main window's: the bar is half off it, on the line along
-   * that edge, half a point inside, as the sides' bars are, and the pill at a quarter of its size, the same
-   * shape all the way between: the user's choices, 2026-12-20. `--size`: how much of the pill's.) */
-  #pill { --size: calc(0.25 + var(--lift, 0) * 0.75); position: absolute; left: 50%; bottom: calc(1px + var(--lift, 0) * 15px); width: calc(var(--size) * var(--wide, 144px)); height: calc(var(--size) * 44px);
-    box-sizing: border-box; border-radius: 30px; translate: -50% 0; background: var(--bar); border: 0 solid light-dark(#cfcfd5, #3a3a40);
-    transition: width var(--spring), height var(--spring), bottom var(--spring), scale 0.18s ease-out, background-color 0.2s, box-shadow 0.2s; }
+  #press { position: absolute; left: 50%; bottom: 0; translate: -50% 0; height: 14px; width: calc(0.25 * var(--wide, 144px) + 2 * var(--beside, 20px)); background: light-dark(rgb(217 217 222 / 0.01), rgb(17 17 19 / 0.01)); }
+  body.tall #press { display: none; }
+  /* One thing, the open pill with its cards in it, drawn smaller: at a quarter of its size it's the bar (the
+   * user's choice, 2026-12-20; the cards beside it and growing on their own, they looked like something
+   * else taking the bar's place). Its middle goes from the main window's edge, half a point inside (the
+   * window's bottom 6pt are past it), to where it opens, 31.5pt in. */
+  #pill { --way: 1; --near: 1; position: absolute; left: 50%; bottom: 16px; width: var(--wide, 144px); height: 44px; box-sizing: border-box; border-radius: 22px;
+    translate: -50% calc(var(--way) * (1 - var(--lift, 0)) * 31.5px); scale: calc((0.25 + var(--lift, 0) * 0.75) * var(--near));
+    background: var(--bar); border: 0 solid light-dark(#cfcfd5, #3a3a40); transition: scale 0.18s ease-out, translate 0.18s ease-out, background-color 0.2s, box-shadow 0.2s; }
+  body.tall #pill { transition: scale var(--spring), translate var(--spring), background-color 0.2s, box-shadow 0.2s; }
   body.up #pill { background: light-dark(#e9e9ed, #1f1f22); border-width: 1px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.3); }
-  body.held #pill { transition: scale 0.18s ease-out, background-color 0.2s; }
-  body.near:not(.tall) #pill { scale: 1.15; background: light-dark(#6e6e75, #b4b4bb); }
-  /* The cards in it, coming up with it (beside it, not in it, as one pulled goes past its edge). */
-  #cards { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; gap: 6px; opacity: 0; scale: 0.3; transform-origin: 50% 100%; pointer-events: none; transition: scale var(--spring), opacity 0.12s; }
-  body.up #cards { opacity: 1; scale: calc(0.3 + 0.7 * var(--lift, 0)); pointer-events: auto; transition: scale var(--spring), opacity 0.2s 0.06s; }
-  body.held #cards { transition: none; }
+  body.held #pill { transition: background-color 0.2s; }
+  body.near:not(.tall) #pill { --near: 1.15; background: light-dark(#6e6e75, #b4b4bb); }
+  /* The cards in it (one pulled goes past its edge). */
+  #cards { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+  body.up #cards { opacity: 1; pointer-events: auto; transition: opacity 0.16s; }
+  /* On the line under the tabs (the setting's default), all of it the other way up: placed from its window's top,
+   * which is as far over the line. Beside the bar its part over the tabs is wholly clear, so a press
+   * there is the tab's. */
+  body.top #press { bottom: auto; top: 6px; height: 8px; }
+  body.top #pill { --way: -1; bottom: auto; top: 16px; }
   .card { flex: none; width: 40px; height: 32px; box-sizing: border-box; display: grid; place-items: center;
     border: 1px solid light-dark(#c8c8d0, #46464c); border-radius: 6px; background: light-dark(#fbfbfc, #2a2a2e); color: var(--muted);
     translate: 0 var(--py, 0px); transition: translate 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.12s, border-color 0.12s; }
@@ -46,19 +53,24 @@
 </style>
 </head>
 <body>
-<div id="pill" role="button" aria-label="See all your cards, or pull up for a new one"></div>
+<div id="press"></div>
+<div id="pill" role="button" aria-label="See all your cards, or pull it for a new one">
 <div id="cards">
   <div class="card" data-type="web" role="button" aria-label="Web card"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
   <div class="card" data-type="document" role="button" aria-label="Document card"><svg viewBox="0 0 24 24" style="width:17px;height:17px"><path d="M5.5 7.6a1.6 1.6 0 0 1 1.3-1.6l10-1.9a1.4 1.4 0 0 1 1.7 1.4v10.9a1.6 1.6 0 0 1-1.3 1.6l-10 1.9a1.4 1.4 0 0 1-1.7-1.4z"/><path d="m9 9.8 6-1.1M9 13l4.4-.8M9 16.2l6-1.1" stroke-width="1.8"/></svg></div>
   <div class="card" data-type="thread" role="button" aria-label="Thread card"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg></div>
 </div>
+</div>
 <script>
 const { emitTo, listen } = window.__TAURI__.event;
 const cards = [...document.querySelectorAll('.card')], body = document.body.classList;
+const atTop = () => body.contains('top');
+body.toggle('top', localStorage.getItem('card-bar') !== 'bottom');
 listen('foot-state', ({ payload }) => {
-  for (const k of ['near', 'held', 'tall', 'up']) body.toggle(k, !!payload[k]);
+  for (const k of ['near', 'held', 'tall', 'up', 'top']) body.toggle(k, !!payload[k]);
   document.body.style.setProperty('--lift', payload.lift);
   document.body.style.setProperty('--wide', `${payload.wide}px`);
+  document.body.style.setProperty('--beside', `${payload.beside}px`);
   for (const card of cards) card.classList.toggle('gone', card.dataset.type === payload.gone);
 });
 // One being pulled gives a little first.
@@ -67,7 +79,9 @@ listen('foot-give', ({ payload }) => { for (const card of cards) {
   card.classList.toggle('pressed', its);
   card.style.setProperty('--py', its ? `${payload.y}px` : '0px');
 } });
-const boxOf = (card) => { const r = card.getBoundingClientRect(); return { x: r.left, up: innerHeight - r.top, w: r.width, h: r.height }; };
+// (Places are told from the edge that stays put: the window's bottom, or its top at the top.)
+const from = (y) => (atTop() ? y : innerHeight - y);
+const boxOf = (card) => { const r = card.getBoundingClientRect(); return { x: r.left, from: from(r.top), w: r.width, h: r.height }; };
 // Where the pointer is (from the app, as macOS tells a window that isn't key no moves).
 let near = null;
 listen('foot-pointer', ({ payload }) => {
@@ -78,11 +92,11 @@ listen('foot-pointer', ({ payload }) => {
   emitTo('main', 'foot-near', near ? { type: near.dataset.type, box: boxOf(near) } : {});
 });
 // Pressed, the window's page follows the pointer from here (this window grows and shrinks under it,
-// which ends a drag of its own). Places are from the bottom, which stays put.
+// which ends a drag of its own).
 addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   event.preventDefault();
-  const card = event.target.closest('.card'), at = { x: event.clientX, up: innerHeight - event.clientY };
+  const card = event.target.closest('.card'), at = { x: event.clientX, from: from(event.clientY) };
   if (card) emitTo('main', 'foot-grab', { type: card.dataset.type, box: boxOf(card), ...at });
   else if (event.target.closest('#pill') || !body.contains('tall')) emitTo('main', 'foot-press', at);
   else emitTo('main', 'foot-away', at);
