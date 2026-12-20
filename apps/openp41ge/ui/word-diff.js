@@ -13,12 +13,23 @@ const MAX_EDITS = 3000;
 // Edits this few tokens apart are one change to step through ("2 iOS apps" → "an iOS app").
 const SAME_CHANGE_GAP = 2;
 
-function tokenize(pages) {
+// (`orders`: for each page, the order to read its text in, as [[start, end)], if not as it is.)
+function tokenize(pages, orders) {
   const tokens = [];
   pages.forEach((text, i) => {
+    const all = [];
     for (const match of text.matchAll(TOKEN)) {
-      tokens.push({ word: match[0], page: i + 1, start: match.index, end: match.index + match[0].length });
+      all.push({ word: match[0], page: i + 1, start: match.index, end: match.index + match[0].length, nth: all.length });
     }
+    if (!orders) return tokens.push(...all);
+    const pieces = orders[i].map(([start], k) => ({ start, k })).sort((a, b) => a.start - b.start);
+    // (Each goes with the piece it starts in: the last that starts before it.)
+    let at = 0;
+    for (const t of all) {
+      while (at + 1 < pieces.length && pieces[at + 1].start <= t.start) at++;
+      t.piece = pieces[at]?.k ?? 0;
+    }
+    tokens.push(...all.sort((a, b) => a.piece - b.piece || a.nth - b.nth));
   });
   return tokens;
 }
@@ -115,13 +126,14 @@ function slideForward(list, a, b) {
   return list;
 }
 
-// A run of tokens as one range per page it touches, white space between them included.
+// A run of tokens as one range per page it touches, white space between them included. (More than one
+// where it's in pieces in the page's own text.)
 function ranges(tokens, from, to) {
   const result = [];
   for (let i = from; i < to; i++) {
-    const { page, start, end } = tokens[i];
+    const { page, start, end, nth } = tokens[i];
     const last = result.at(-1);
-    if (last?.page === page) last.end = end;
+    if (last?.page === page && tokens[i - 1].nth === nth - 1) last.end = end;
     else result.push({ page, start, end });
   }
   return result;
@@ -130,13 +142,26 @@ function ranges(tokens, from, to) {
 // The changes from one document to another, given each one's page texts, in reading order:
 // [{ removed: [{ page, start, end }], added: [{ page, start, end }] }], with page numbers from 1
 // and offsets into that page's text.
-export function diffPages(beforePages, afterPages) {
-  const before = tokenize(beforePages);
-  const after = tokenize(afterPages);
+// `orders`: the order each one's pages are read in by where their words are (passages.js). The text's
+// own order is nearly always right, but a PDF can have it as it was drawn, and then words that haven't
+// changed look moved (the user's, 2026-12-20): whichever finds the fewest words changed is right.
+export function diffPages(beforePages, afterPages, orders = null) {
+  const compare = (before, after) => {
+    const words = [before.map((t) => t.word), after.map((t) => t.word)], list = slideForward(edits(...words), ...words);
+    return { before, after, list, size: list.reduce((n, e) => n + e.aEnd - e.aStart + e.bEnd - e.bStart, 0) };
+  };
+  let best = compare(tokenize(beforePages), tokenize(afterPages));
+  if (orders && best.size) {
+    const placed = [tokenize(beforePages, orders[0]), tokenize(afterPages, orders[1])];
+    for (const [a, b] of [[best.before, placed[1]], [placed[0], best.after], placed]) {
+      const one = compare(a, b);
+      if (one.size < best.size) best = one;
+    }
+  }
+  const { before, after, list } = best;
   const changes = [];
   let previous = null;
-  const words = [before.map((t) => t.word), after.map((t) => t.word)];
-  for (const edit of slideForward(edits(...words), ...words)) {
+  for (const edit of list) {
     if (!previous || edit.aStart - previous.aEnd > SAME_CHANGE_GAP) changes.push({ removed: [], added: [] });
     const change = changes.at(-1);
     change.removed.push(...ranges(before, edit.aStart, edit.aEnd));

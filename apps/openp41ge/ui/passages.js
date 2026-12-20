@@ -112,6 +112,31 @@ export function blocksOf(content, transform) {
   return blocks.map((ls) => ({ start: ls[0].from, end: ls.at(-1).end, lines: ls }));
 }
 
+// A page's lines in the order they're read by where they are, as places in its text: [[start, end)].
+// A PDF has its words in the order they were drawn, which can be all its headings and then all its
+// lists. Columns, with a clear gap between them down the whole of a part of the page, are read one
+// after the other; otherwise it's split at its widest gap across, and each part read in turn.
+export function readingOrder(content, transform) {
+  const read = (lines) => {
+    if (lines.length < 2) return lines;
+    const gapAt = (from, to) => {
+      const all = [...lines].sort((a, b) => a[from] - b[from]);
+      let end = all[0][to], best = null;
+      for (let i = 1; i < all.length; i++) {
+        if (all[i][from] - end > (best?.gap ?? 0)) best = { gap: all[i][from] - end, first: all.slice(0, i), rest: all.slice(i) };
+        end = Math.max(end, all[i][to]);
+      }
+      return best;
+    };
+    const columns = gapAt('x0', 'x1'), h = [...lines].sort((a, b) => a.size - b.size)[lines.length >> 1].size;
+    if (columns && columns.gap > 0.8 * h && columns.first.length > 2 && columns.rest.length > 2) return [...read(columns.first), ...read(columns.rest)];
+    const down = gapAt('top', 'bottom');
+    if (down) return [...read(down.first), ...read(down.rest)];
+    return [...lines].sort((a, b) => (Math.abs(a.y - b.y) > 0.5 * h ? a.y - b.y : a.x0 - b.x0));
+  };
+  return read(linesOf(runsOf(content, transform))).map((l) => [l.start, l.end]);
+}
+
 const segmenter = new Intl.Segmenter('en', { granularity: 'sentence' });
 // A full stop that doesn't end a sentence: a title, "e.g.", an initial.
 const SHORT = /(?:^|[\s(“"])(?:(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|No|Nos|Fig|Figs|Eq|Sec|Ch|Vol|Art|pp?|vs|cf|approx|ca|etc|al|e\.g|i\.e|Inc|Ltd|Co)\.|\p{Lu}\.)\s*$/u;

@@ -6,6 +6,7 @@
 // `el`: where it's shown, and `track` the marks over its scrollbar; `open(id)` gives a draft's
 // document; `words(p)` lays a page's text over it, and `bars(p, start, end)` and `boxOver` place a mark
 // on it, as pdf.js does for its own pages.
+import { readingOrder } from './passages.js';
 import { diffPages } from './word-diff.js';
 const node = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const GAP = 16, PAD = 24, MOST_PIXELS = 16e6;
@@ -125,7 +126,7 @@ export function createCompare({ el, track, open, words, bars, boxOver }) {
       }
       fit();
       for (const p of pages) { seen.observe(p.el); await words(p); if (mine !== ticket) return; }
-      const found = diffPages(...sides.map((side) => side.map((p) => p.model.text)));
+      const found = diffPages(...sides.map((side) => side.map((p) => p.model.text)), sides.map((side) => side.map((p) => readingOrder(p.items, p.page.getViewport({ scale: 1 }).transform))));
       changes = found.map((change) => ['removed', 'added'].flatMap((kind, i) => change[kind].flatMap(({ page, start, end }) => {
         const p = sides[i][page - 1];
         return bars(p, start, end).map((r) => { const m = boxOver(p, r, `change ${kind}`); p.el.append(m); return m; });

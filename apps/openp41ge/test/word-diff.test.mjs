@@ -57,6 +57,20 @@ describe('comparing drafts', () => {
     assert.deepEqual(change.removed, [{ page: 1, start: 5, end: 9 }, { page: 2, start: 0, end: 9 }]);
   });
 
+  test('text kept in another order than it is read in is not a change', () => {
+    const before = ['Title\nbullet one\nSecond\nbullet two old'];
+    const after = ['Title\nSecond\nbullet one\nbullet two new'];
+    const order = (text, lines) => lines.map((l) => [text.indexOf(l), text.indexOf(l) + l.length]);
+    const read = ['Title', 'bullet one', 'Second', 'bullet two'];
+    assert.equal(diffPages(before, after).flatMap((c) => c.removed).length > 1, true);
+    const [change, ...rest] = diffPages(before, after, [[order(before[0], read)], [order(after[0], read)]]);
+    assert.deepEqual(rest, []);
+    assert.deepEqual([slice(before, change.removed), slice(after, change.added)], [['old'], ['new']]);
+    // Read in order, one range stays one; what's apart in the page's text is marked apart.
+    const all = diffPages([''], after, [[[]], [order(after[0], read)]]);
+    assert.equal(slice(after, all[0].added).join(' ').replace(/\s+/g, ' ').length, after[0].length);
+  });
+
   test('applying the changes to random text gives the other text, in the fewest edits', () => {
     let seed = 7;
     const random = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;

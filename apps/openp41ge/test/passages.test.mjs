@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { blocksOf, breaksOf, passageAt, sentencesOf } from '../ui/passages.js';
+import { blocksOf, breaksOf, passageAt, readingOrder, sentencesOf } from '../ui/passages.js';
 import { getDocument } from '../ui/reader/read/viewer.js';
 
 async function page(file, n = 1) {
@@ -99,4 +99,11 @@ test('lines run on in a paragraph, and break where one ends', async () => {
   assert.ok(breaks.every((i) => text[i] === '\n'));
   assert.match(plain, /\n *Dear Ms Taylor, *\n/);
   assert.match(plain, /I have spent twelve years/);
+});
+test('a page drawn out of order is read down each of its columns', () => {
+  // [words, x, y, width], drawn headings first, then what's under them.
+  const at = [['Name', 20, 40, 60], ['Contact', 20, 60, 60], ['Skills', 20, 80, 60], ['Work', 120, 40, 60], ['First job', 120, 60, 70], ['Second job', 120, 100, 70], ['2021', 260, 60, 30], ['did one thing', 130, 78, 200], ['did another', 130, 118, 200]];
+  const content = { items: at.map(([str, x, y, width]) => ({ str, transform: [10, 0, 0, 10, x, -y], width, height: 10, fontName: 'f', hasEOL: true })) };
+  const text = content.items.map((i) => `${i.str}\n`).join('');
+  assert.deepEqual(readingOrder(content, [1, 0, 0, -1, 0, 0]).map(([a, b]) => text.slice(a, b)), ['Name', 'Contact', 'Skills', 'Work', 'First job', '2021', 'did one thing', 'Second job', 'did another']);
 });

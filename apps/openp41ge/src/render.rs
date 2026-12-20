@@ -73,6 +73,26 @@ fn made_ready(html: &str, title: &str, usual: (f64, f64)) -> (String, Paper) {
   (out, said)
 }
 
+/// Run by us in the page (its own scripts never run) before it's printed, so the PDF has its words in
+/// the order they're read. A PDF's are in the order they were drawn, and what has `position: relative`
+/// is drawn after all that hasn't: a list's items, made so to place their bullets, came after every
+/// heading, for whoever reads the PDF's text, a job site's system among them (2026-12-20). So every
+/// block is made so, which moves nothing, but those something's placed within, as that would move.
+const IN_ORDER: &str = r#"(() => {
+  const placed = (style) => style.position === 'absolute' || style.position === 'fixed';
+  const all = [...document.body.querySelectorAll('*')], holds = new Set();
+  for (const el of all) {
+    const own = ['::before', '::after'].some((which) => { const s = getComputedStyle(el, which); return s.content !== 'none' && placed(s); });
+    if (own) holds.add(el);
+    if (own || placed(getComputedStyle(el))) for (let up = el.parentElement; up; up = up.parentElement) holds.add(up);
+  }
+  for (const el of all) {
+    const s = getComputedStyle(el);
+    if (holds.has(el) || s.position !== 'static' || s.zIndex !== 'auto' || !/^(block|list-item|flow-root|flex|grid|table|table-cell)$/.test(s.display)) continue;
+    for (const [name, value] of [['position', 'relative'], ['top', 'auto'], ['right', 'auto'], ['bottom', 'auto'], ['left', 'auto']]) el.style.setProperty(name, value, 'important');
+  }
+})()"#;
+
 /// Makes the PDF, on paper of `usual` size if the HTML says nothing of its own. (Waits: never on the
 /// main thread, which does the drawing.)
 #[cfg(target_os = "macos")]
@@ -123,7 +143,8 @@ mod printing {
         decide.call((if to == "about:blank" || to == "about:srcdoc" { WKNavigationActionPolicy::Allow } else { WKNavigationActionPolicy::Cancel },));
       }
       #[unsafe(method(webView:didFinishNavigation:))]
-      fn finished(&self, _web: &WKWebView, _navigation: Option<&WKNavigation>) {
+      fn finished(&self, web: &WKWebView, _navigation: Option<&WKNavigation>) {
+        unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(super::IN_ORDER), None); }
         // (A moment later, its pictures decoded and its first layout done.)
         let _: () = unsafe { msg_send![self, performSelector: sel!(print), withObject: Option::<&AnyObject>::None, afterDelay: 0.25f64] };
       }
