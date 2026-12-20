@@ -2,12 +2,12 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>SmartDoc</title>
+<title>Documents</title>
 <link rel="stylesheet" href="scrollbars.css">
 <link rel="stylesheet" href="ask.css">
 <link rel="stylesheet" href="buttons.css">
 <style>
-  /* SmartDoc's home screen, in an app card (smartdoc.js): its documents and folders, then the chosen
+  /* Every document kept, in a document card (documents.js): the documents and folders, then the chosen
    * one's variations, then that one's drafts, each a column added on the right (columns.js), as in
    * the Electron app (the user's choice, 2026-12-19). */
   :root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --border: light-dark(#dcdce2, #36363b);
@@ -34,14 +34,6 @@
   /* (Where columns are narrow, the sort is its icon alone.) */
   .tight .sort-picker .menu-picker-text { display: none; }
   .tight .sort-picker .menu-picker-button { padding: 0 6px; }
-  /* What the first column shows, to choose another app's: its chevron hangs off to the left of the
-   * name, so the name lines up with the other columns' titles. */
-  .home-type { margin-left: -22px; }
-  .home-type .menu-picker-menu { min-width: 220px; }
-  .home-type .menu-picker-button { position: relative; padding: 0 8px 0 22px; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-  .home-type .menu-picker-button svg { position: absolute; top: 50%; left: 6px; translate: 0 -50%; }
-  .column-covered .home-type .menu-picker-button svg { visibility: hidden; }
-  .column-covered .home-type .menu-picker-button, .column-covered .home-type .menu-picker-button:hover { background: transparent; }
   svg { flex: none; }
   .list { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior-y: contain; margin: 0; padding: 0 0 0 8px; list-style: none; }
   .item { position: relative; border-radius: 8px; }
@@ -76,6 +68,6 @@
 <body>
 <div id="home"></div>
 <script src="tooltips.js"></script>
-<script type="module" src="smartdoc.js"></script>
+<script type="module" src="documents.js"></script>
 </body>
 </html>

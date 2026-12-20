@@ -1,8 +1,8 @@
-// SmartDoc's home screen: see smartdoc.html. Nothing is chosen but by the user: each column waits
+// The documents kept: see documents.html. Nothing is chosen but by the user: each column waits
 // for a click to show the next. What's kept, and every change to it, is library.rs's.
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
-import { createMenuPicker, sortPicker } from './menu-picker.js';
+import { sortPicker } from './menu-picker.js';
 import { watchDrag } from './row-drag.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -138,23 +138,24 @@ const browser = createColumnBrowser({
 const columns = new Map();
 // Its name and sort, its buttons under them, its list. The documents' sort is every folder's, each
 // column with its own button, all kept alike.
-function column(key, title, sorts, fill, { tools = [], picker = null } = {}) {
+function column(key, title, sorts, fill, { tools = [] } = {}) {
   let c = columns.get(key);
   if (!c) {
     c = { el: el('section', 'column'), title: el('h2'), list: el('ul', 'list'), head: el('div', 'head'), tools: el('div', 'tools') };
+    // (The sorts are kept under the name this had.)
     c.sort = sortPicker({ key: `smartdoc-sort-${sorts}`, sorts: SORTS[sorts], onChange: (id) => {
       if (sorts === 'documents') for (const other of columns.values()) if (other.sorts === sorts) other.sort.set(id);
       draw();
     } });
     c.sorts = sorts;
-    c.name = picker?.() ?? el('span', 'name');
+    c.name = el('span', 'name');
     c.title.append(c.name);
     c.head.append(c.title, c.sort.el);
     c.tools.append(...tools);
     c.el.append(c.head, c.tools, c.list);
     columns.set(key, c);
   }
-  if (!picker) c.name.textContent = c.title.title = title;
+  c.name.textContent = c.title.title = title;
   c.el.setAttribute('aria-label', title);
   const at = c.list.scrollTop;
   c.list.replaceChildren();
@@ -162,12 +163,6 @@ function column(key, title, sorts, fill, { tools = [], picker = null } = {}) {
   c.list.scrollTop = at;
   return { key, el: c.el };
 }
-// What the home screen shows, in place of its first column's title: each app's, the others' to come.
-const homeType = () => createMenuPicker({
-  options: [['smartdoc', 'Documents', 'SmartDoc'], ['smartspec', 'Domains', 'SmartSpec'], ['smartplan', 'Boards', 'SmartPlan'], ['smartprep', 'Topics', 'SmartPrep']]
-    .map(([id, label, app]) => ({ id, label, detail: id === 'smartdoc' ? app : `${app}, not here yet`, disabled: id !== 'smartdoc' })),
-  value: 'smartdoc', icon: ICONS.chevron, align: 'left', className: 'home-type', ariaLabel: (label) => `Home shows: ${label}`,
-}).el;
 function tool(name, label, act) {
   const b = el('button', 'tool');
   b.title = label;
@@ -301,7 +296,6 @@ function draw() {
     const place = folder?.id ?? null;
     return { ...column(`folder:${place ?? TOP}`, folder?.name ?? 'Documents', 'documents', (list, sorted) => fillFolder(list, sorted, place, path[i + 1]?.id), {
       tools: [tool('newFolder', 'New folder', () => startNaming({ parent: place })), tool('newDocument', 'New document', () => startNaming({ parent: place, document: true }))],
-      picker: place === null ? homeType : null,
     }), stack: i > 0 };
   });
   const doc = docOf(chosen.doc);

@@ -958,10 +958,10 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   let named = label.clone();
   #[cfg(target_os = "macos")]
   let web_card = label.starts_with("v-") && (site || url.starts_with("home.html"));
-  // An app card's page too goes from one to the next (the apps, SmartDoc's documents, one of them),
+  // A document card's page too goes from one to the next (the documents, one of them),
   // and back.
   #[cfg(target_os = "macos")]
-  let goes = web_card || (label.starts_with("v-") && ["app.html", "smartdoc.html", "pdf.html"].iter().any(|p| url.starts_with(p)));
+  let goes = web_card || (label.starts_with("v-") && ["documents.html", "pdf.html"].iter().any(|p| url.starts_with(p)));
   let target = if site { WebviewUrl::External(Url::parse(&url).map_err(|e| e.to_string())?) } else { WebviewUrl::App(url.into()) };
   let bar = app.clone();
   let mut builder = WebviewBuilder::new(&label, target)
@@ -2400,7 +2400,7 @@ fn update_restart(app: tauri::AppHandle) {
 }
 
 /// The kinds of new card, as the menus name them.
-const NEW_CARDS: [(&str, &str); 3] = [("web", "Web"), ("app", "Smart App"), ("thread", "Thread")];
+const NEW_CARDS: [(&str, &str); 3] = [("web", "Web"), ("document", "Document"), ("thread", "Thread")];
 
 /// The app's menu: its own Close Card (⌘W), which the bar's page does (a card, then its tab, then
 /// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
@@ -2421,8 +2421,8 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   // (New Card… brings up the three, to drag one out; the others open one: the user's choice, 2026-12-19.)
   let new_card = MenuItem::with_id(app, "new-card", "New Card…", true, Some("CmdOrCtrl+N"))?;
   let kinds = NEW_CARDS.map(|(kind, name)| MenuItem::with_id(app, format!("new-card-{kind}"), format!("New {name} Card"), true, None::<&str>));
-  let [web, apps, thread] = kinds;
-  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &new_card, &web?, &apps?, &thread?, &sep()?, &close])?;
+  let [web, document, thread] = kinds;
+  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &new_card, &web?, &document?, &thread?, &sep()?, &close])?;
   let edit = Submenu::with_items(app, "Edit", true, &[
     &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
     &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,

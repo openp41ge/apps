@@ -50,8 +50,8 @@ pub fn suggestions(app: AppHandle, ids: Vec<String>) -> Vec<Value> {
   all.iter().map(|t| json!({ "id": t["id"], "title": t["title"], "about": t["about"], "suggestion": t["suggestion"] })).collect()
 }
 
-/// Of some drafts, by id, those with suggestions the user has still to decide on, for SmartDoc's
-/// home to say so. (A draft's file never changes, so what it's known by is worked out once.)
+/// Of some drafts, by id, those with suggestions the user has still to decide on, for the document
+/// card to say so. (A draft's file never changes, so what it's known by is worked out once.)
 #[tauri::command(async)]
 pub fn suggestions_open(app: AppHandle, drafts: Vec<String>) -> Vec<String> {
   static PRINTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);

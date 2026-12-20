@@ -1,0 +1,114 @@
+2026-12-19
+
+# Cards in place of the apps, and Schema and Topic tabs
+
+What SmartDoc, SmartSpec, SmartPlan and SmartPrep did moves into openp41ge as kinds of card and two
+new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked **(proposed)**.
+
+## Names
+
+- "SmartDoc" is retired: it's a **document card**. (Built 2026-12-19.)
+- SmartSpec and SmartPrep aren't brought over as apps: a tab's middle and sides are their board
+  already, so only their cards were missing.
+- The **Smart app card is gone** from the bar under the cards, the document card in its place, which
+  shows all the documents. (Built 2026-12-19.) "Smart apps" stays free for cards users register
+  themselves.
+
+## The cards
+
+| Card | What it is |
+|---|---|
+| Document | As now. Word, Excel and PowerPoint files become one. |
+| Markdown | Writing, with links to other cards. A Markdown file dropped opens as one, not as a document. |
+| Table | As Notion's databases: simple data, or tables related to each other. |
+| Diagram | Flows and sequences, written by the AI as data and drawn by the app, as SmartSpec's. (proposed) |
+| Contract | A schema's promises, their checks, where its code is and how it's run, and the test runner's results. |
+
+**Tables**
+- Columns have types; one type is a link to rows of another table.
+- Each row opens as a Markdown card, with a link of its own. (proposed)
+- A board is a way of viewing a table, grouped by a column such as Status, so SmartPlan needs no
+  card of its own. (proposed)
+- An Excel file is a document, with Open as Table in its card's menu.
+- Totals and formulas across tables come later. (proposed)
+
+Later, or not at all: a picture card, and audio and video with SmartStudio's timeline, later
+(proposed). Adverts are left out for now. SmartSpec's overview, a map of everything in it with its
+links drawn, is dropped: the user never really used it.
+
+## Three kinds of tab
+
+There's no keeping of an ordinary tab, and no marking of its cards (both suggested, and turned down:
+they didn't separate what each tab is for). What a tab is for is its kind.
+
+| | Tab | Schema | Topic |
+|---|---|---|---|
+| For | Browsing and everyday work, as now | Designing a system | Learning or preparing for something |
+| Cards of its own | None | One contract, and Markdown, tables and diagrams | Markdown, tables and diagrams |
+| The AI's changes | As now | A draft of the whole schema, accepted together, as SmartSpec's | Written straight in, marked New or Updated until read, as SmartPrep's |
+| A long press | A thread | A thread | A thread, whose answer can become a new card, the words asked about linked to it |
+| Closing it | The tab goes, as now | Put away on Home | Put away on Home |
+
+The details below are proposed, put to the user 2026-12-19 and not objected to.
+
+**Cards that can't be deleted by accident**
+- A schema's or topic's own cards can't be closed, only moved between the middle and the sides.
+- Deleting one is separate, in its ⋯ menu. It asks first, naming the cards that link to it.
+- The contract goes only with its schema.
+- Anything else opened there (web pages, threads, documents) closes as usual, and is there again when
+  the tab is, but isn't part of it.
+
+**Where things live**
+- Every card has one home: a schema, a topic, or the library (Markdown and tables made in an ordinary
+  tab, beside the documents).
+- It can be opened in any tab: the same card, so a change shows everywhere. Closing it away from its
+  home changes nothing there.
+- It moves from one home to another only by Move to This Schema or Move to This Topic in its ⋯ menu.
+  Dragging it onto a tab only opens it there.
+- Schemas and topics have sections of their own on Home, with folders. New ones are made there, or
+  from a right click on the tab bar's +. ⌘T is still an ordinary tab.
+- Their tabs show their own icon and name.
+
+## Convert to
+
+- A right click on an ordinary tab has **Convert to**, a submenu of **Schema** and **Topic**, so kinds
+  added later don't lengthen the menu.
+- Only an ordinary tab has it. A schema or topic never becomes an ordinary tab again, and neither
+  becomes the other.
+- It asks for a name and a folder, and changes the tab where it is, its layout and threads as they
+  were. (proposed)
+- The tab's Markdown, tables and diagrams are listed, ticked: those left ticked move from the library
+  into it; the others stay in the library, and open in the tab. (proposed)
+- Web pages, documents and threads stay open, not part of it. (proposed)
+- A schema gets an empty contract, which the AI can offer to draft. (proposed)
+- As there's no way back, it says so before it's done. (proposed)
+
+## Links
+
+- `openp41ge://card/<id>#part` for a card, or a heading, row or promise in it, and
+  `openp41ge://tab/<id>` for a schema or topic. By id, so renaming or moving breaks none.
+- A click brings the card forward if it's in the tab, and opens it there if it isn't. One to a card
+  that has been deleted says so. (proposed)
+- A link only ever opens something. A web page can't follow one without the user being asked, as a
+  page could otherwise open the user's own cards. (proposed)
+- They work only on this Mac, as what they're to is only here.
+- A development copy needs a scheme of its own, or macOS could send it the released app's links.
+  (proposed)
+
+## To decide
+
+- Whether the user edits Markdown and tables themselves. Proposed: yes, their edits to a schema going
+  in its next draft.
+- Whether there are other kinds of tab: a Project, with a board and its documents, say.
+
+## Order
+
+1. SmartDoc renamed, and the Smart app card gone. Done 2026-12-19.
+2. Links, and the Markdown card.
+3. Tables, with the board view.
+4. Topic, and Convert to › Topic.
+5. Diagrams.
+6. Contracts and the test runner, Schema, and Convert to › Schema.
+
+What's left of `2026-12-18-threads.md` (the AI reading web cards, the researcher, acting on web cards)
+isn't placed among these yet.

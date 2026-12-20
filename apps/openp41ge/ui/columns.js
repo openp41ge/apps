@@ -1,4 +1,4 @@
-// (Brought from SmartDoc, the Electron app, 2026-12-19, for an app's home screen in its card.)
+// (Brought from SmartDoc, the Electron app, 2026-12-19, for the documents in their card.)
 // Home's columns, as the Finder's column view (the user's choice, 2026-11-26): each choice adds the
 // next column on the right (a folder's contents, or what's inside an item: a document's variations,
 // a variation's drafts), with no limit, the row of them scrolling sideways. A choice in an earlier

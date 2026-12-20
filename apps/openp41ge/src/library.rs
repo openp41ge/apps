@@ -1,6 +1,6 @@
-//! SmartDoc's documents, kept on this Mac (library.json): every document the user has given
+//! The documents, kept on this Mac (library.json): every document the user has given
 //! openp41ge, in the folders they put them in, each with its variations and their drafts (the user's
-//! choice, 2026-12-19: an app card shows them, files and folders, then variations, then drafts). A
+//! choice, 2026-12-19: a document card shows them, files and folders, then variations, then drafts). A
 //! document stays until the user deletes it there, whether a card shows it or not. A draft's id is
 //! its PDF's in docs/, and a document's is its original's.
 //!

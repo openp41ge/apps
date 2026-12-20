@@ -1,8 +1,8 @@
-// (Brought from the Electron apps, 2026-12-19, for an app's home screen in its card.)
+// (Brought from the Electron apps, 2026-12-19, for the documents in their card.)
 // A choice of one from a few, as a button naming the one chosen and a small menu of them all (the
 // family's own, the sort's on home's columns; not the system's select: the user's choice,
-// 2026-11-26). Used by home's columns for their sort, and by the first column's type
-// (home-type.js). `options`: [{ id, label, title?, detail?, disabled? }], `detail` shown as a pill at the
+// 2026-11-26). Used by home's columns for their sort, and in the old apps by the first column's type.
+// `options`: [{ id, label, title?, detail?, disabled? }], `detail` shown as a pill at the
 // item's end (home's types name their app so: the user's choice, 2026-12-09, over a tooltip); `value`: the id chosen; `onChoose(id)`; `icon`:
 // an SVG after the label; `align`: the menu's edge under the button ('left' or 'right');
 // `ariaLabel(label)`: the button's name. Gives { el, set(value), setOptions(options, value) }.

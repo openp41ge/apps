@@ -1,4 +1,4 @@
-// (Brought from SmartDoc, the Electron app, 2026-12-19, for an app's home screen in its card.)
+// (Brought from SmartDoc, the Electron app, 2026-12-19, for the documents in their card.)
 // Moving things on home by a long press and a drag, the same in every app with folders (the user's
 // choice, 2026-11-28: SmartDoc's documents, SmartSpec's domains and schematics, SmartPlan's boards,
 // and the folders of each). Held still for a moment, a row lifts (a ring grows round the pointer

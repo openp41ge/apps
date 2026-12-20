@@ -19,7 +19,7 @@ const el = (tag, className, text) => Object.assign(document.createElement(tag), 
 const say = (text) => holder.replaceChildren(el('div', 'say', text));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// Fonts a PDF names without embedding them, from SmartDoc's bundled stand-ins.
+// Fonts a PDF names without embedding them, from our bundled stand-ins.
 const fontFiles = new Map();
 const fonts = (file) => {
   if (!fontFiles.has(file)) fontFiles.set(file, fetch(`reader/fonts/${file}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
