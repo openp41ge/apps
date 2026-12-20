@@ -94,11 +94,15 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 - They work only on this Mac, as what they're to is only here.
 - A development copy needs a scheme of its own, or macOS could send it the released app's links.
   (proposed)
+- The AI writes them. Typing one works, but nothing's provided for making one: no picker, and no Copy
+  Link. (The user's, 2026-12-20: it's meant to be AI driven.) The same goes for Markdown: its text can be
+  changed by hand, with no tools for formatting it. (proposed from that)
+- Built 2026-12-20 for documents (`?variation=<id>`, and `#page-3` for a page) and threads: from
+  threads' replies, documents, the address box, Home and other apps. The AI is told each document's, and
+  links the pages it names. Still to come: tabs, and parts of Markdown cards, tables and contracts.
 
 ## To decide
 
-- Whether the user edits Markdown and tables themselves. Proposed: yes, their edits to a schema going
-  in its next draft.
 - Whether there are other kinds of tab: a Project, with a board and its documents, say.
 
 ## Order

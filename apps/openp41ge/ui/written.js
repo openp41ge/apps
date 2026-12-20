@@ -5,7 +5,7 @@ const el = (tag, text) => Object.assign(document.createElement(tag), text != nul
 
 // Words in a line: code, bold, italic, struck out, links and bare addresses. (Each looked for over
 // so many characters at most, so odd text can't hold the page up.)
-const INLINE = /(`+)([\s\S]{0,2000}?[^`])\1(?!`)|!?\[([^\]\n]{0,1000})\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)|(\*\*|__)(?=\S)([\s\S]{0,2000}?\S)\5|(?<![\w*])(\*|_)(?=\S)([\s\S]{0,2000}?\S)\7(?![\w*])|~~(?=\S)([\s\S]{0,2000}?\S)~~|(https?:\/\/[^\s<>()\[\]"']+[^\s<>()\[\]"'.,;:!?])|\\([\\`*_{}\[\]()#+\-.!|~>])/g;
+const INLINE = /(`+)([\s\S]{0,2000}?[^`])\1(?!`)|!?\[([^\]\n]{0,1000})\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)|(\*\*|__)(?=\S)([\s\S]{0,2000}?\S)\5|(?<![\w*])(\*|_)(?=\S)([\s\S]{0,2000}?\S)\7(?![\w*])|~~(?=\S)([\s\S]{0,2000}?\S)~~|((?:https?|openp41ge):\/\/[^\s<>()\[\]"']+[^\s<>()\[\]"'.,;:!?])|\\([\\`*_{}\[\]()#+\-.!|~>])/g;
 function inline(text, go) {
   const out = document.createDocumentFragment();
   let at = 0;
@@ -24,6 +24,12 @@ function inline(text, go) {
 function link(name, address, go) {
   let url = null;
   try { url = new URL(address); } catch { /* not an address */ }
+  // One of the user's own cards: its name is enough, as its address is only an id, and it goes nowhere else.
+  if (url?.protocol === 'openp41ge:') {
+    const a = Object.assign(el('a', name || 'Open the card'), { title: 'Open the card' });
+    a.addEventListener('click', (e) => { e.preventDefault(); if (getSelection().isCollapsed) go(url.href); });
+    return [a];
+  }
   if (!url || !/^https?:$/.test(url.protocol)) return [name ? `${name} (${address})` : address];
   const a = el('a', url.href);
   a.title = 'Open in a web card';

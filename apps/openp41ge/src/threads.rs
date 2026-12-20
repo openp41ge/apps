@@ -92,6 +92,10 @@ pub fn threads_list(app: AppHandle) -> Vec<Value> {
   all
 }
 
+/// A thread's name, if it's still kept: what a link to it opens.
+#[tauri::command(async)]
+pub fn thread_title(app: AppHandle, id: String) -> Result<String, String> { read(&app, &id).map(|t| t["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Thread").to_string()) }
+
 /// A thread's name until something better: the start of what was asked, at a word's end.
 pub fn title(text: &str) -> String {
   let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Thread");

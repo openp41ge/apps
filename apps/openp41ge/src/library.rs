@@ -143,8 +143,8 @@ fn place_of<'a>(library: &'a Value, draft: &str, read_in: Option<&str>) -> Optio
 /// What a change to the document in a card would be made to: the variation's newest, be that its
 /// preview or its last draft, with its HTML if the AI wrote it. `old`: the card shows neither, but a
 /// draft others were written from since. `called`: its name, and its variation's, for telling it from
-/// another; `purpose`: what its variation's for. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
-pub struct Latest { pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub html: Option<String> }
+/// another; `link`: what opens it; `purpose`: what its variation's for. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
+pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub html: Option<String> }
 pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Result<Latest, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let library = read(app)?;
@@ -155,7 +155,8 @@ pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Res
   let html = fs::read_to_string(doc_file(app, id, "html")?).ok();
   let name = document["name"].as_str().unwrap_or("Document");
   let called = if variation["id"] == "original" { name.to_string() } else { format!("{name} ({})", variation["name"].as_str().unwrap_or("a variation")) };
-  Ok(Latest { name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), html })
+  let link = format!("openp41ge://card/{}{}", document["id"].as_str().unwrap_or(""), if variation["id"] == "original" { String::new() } else { format!("?variation={}", variation["id"].as_str().unwrap_or("")) });
+  Ok(Latest { link, name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), html })
 }
 /// Keeps the next draft, as the AI wrote it, for the user to look at: the variation's preview, in
 /// place of one already waiting. `was`: the latest it was written from, which must still be that.

@@ -75,6 +75,8 @@ async function open() {
   fit();
   const at = pages[(place?.page ?? 0) - 1];
   if (at) holder.scrollTop = at.el.offsetTop + place.within * at.el.offsetHeight - PAD;
+  // (Opened by a link to one of its pages.)
+  if (params.has('page')) showPage(Number(params.get('page')));
   holder.focus({ preventScroll: true }); // (for the keys that scroll)
   pages.forEach((p) => seen.observe(p.el));
   findThreads();
@@ -349,7 +351,7 @@ addEventListener('mouseup', () => { for (const l of document.querySelectorAll('.
 
 const onPage = ({ transform: [a, b, c, d, e, f] }, x, y) => [a * x + c * y + e, b * x + d * y + f];
 function addLink(p, link, viewport) {
-  if (link.url && !/^https?:/i.test(link.url)) return;
+  if (link.url && !/^(https?|openp41ge):/i.test(link.url)) return;
   const [x1, y1] = onPage(viewport, link.rect[0], link.rect[1]), [x2, y2] = onPage(viewport, link.rect[2], link.rect[3]);
   const a = el('div', 'link');
   a.title = link.url ?? `Page ${link.page + 1}`;
@@ -358,7 +360,8 @@ function addLink(p, link, viewport) {
   Object.assign(a.style, { left: share(Math.min(x1, x2), p.w), top: share(Math.min(y1, y2), p.h), width: share(Math.abs(x2 - x1), p.w), height: share(Math.abs(y2 - y1), p.h) });
   a.addEventListener('click', () => {
     // A site's, in a new tab, as any link from outside the sites is; or a place in the document.
-    if (link.url) return emitTo('main', 'open-link', { url: link.url });
+    // (Another card's opens in this tab.)
+    if (link.url) return emitTo('main', /^openp41ge:/i.test(link.url) ? 'address-open' : 'open-link', { url: link.url });
     const to = pages[link.page];
     const down = link.top == null ? 0 : onPage(to.page.getViewport({ scale: 1 }), to.page.view[0], link.top)[1];
     holder.scrollTop = to.el.offsetTop + clamp(down, 0, to.h) * to.scale - PAD;
@@ -717,6 +720,13 @@ listen('passage-show', async ({ payload }) => {
   if (comparing) showCompare(null);
   await showSpot(parts[0].p, parts[0].start, parts[0].end, payload.thread ? 'instant' : 'smooth');
   if (payload.thread) openSuggestion(payload.thread);
+});
+// A page a link to this document names: the last, if it has fewer now.
+function showPage(n) { const p = pages[Math.min(n, pages.length) - 1]; if (p) holder.scrollTop = p.el.offsetTop - PAD; }
+listen('page-show', ({ payload }) => {
+  if (payload.view !== VIEW) return;
+  if (comparing) showCompare(null);
+  showPage(payload.page);
 });
 // What's waiting for the user here, from their tab's signal: a suggestion to decide, or the draft preview.
 listen('show-waiting', ({ payload }) => {

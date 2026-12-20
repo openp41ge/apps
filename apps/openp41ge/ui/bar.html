@@ -240,6 +240,7 @@ listen('settings-open', openSettings);
 // A link from outside (another app, or Home): always a new tab, with a web card of it (the
 // user's rule: never into a tab already open; a link dragged into a tab is a card there).
 async function openLink(url) {
+  if (isCardLink(url)) return openCardLink(url, true);
   let title;
   try { title = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
   const t = newTab();
@@ -1224,6 +1225,7 @@ document.addEventListener('drop', async (e) => {
 
 // Takes a web card (or a new one) to an address.
 function goTo(card, url) {
+  if (isCardLink(url)) return openCardLink(url);
   card.url = url;
   card.loading = true;
   if (card.kind === 'start') card.kind = 'web';
@@ -1263,6 +1265,7 @@ const tellShown = () => window.__TAURI__.event.emit('threads-shown', { threads: 
 listen('threads-shown-ask', tellShown);
 const cardOfView = (view) => tab()?.cards.find((c) => c.view === view);
 async function openAddress({ url, card: view }) {
+  if (isCardLink(url)) return openCardLink(url);
   const t = tab(), card = view && cardOfView(view);
   if (!t || t.page) return openLink(url);
   if (card) {
@@ -1383,7 +1386,8 @@ async function showThread(t, of) {
   saveSession();
 }
 function showCard(t, card) {
-  if (t === tab() && isAside(t, card.id)) glide(t, () => comeOut(t, card.id));
+  if (t !== tab()) showTab(t);
+  if (isAside(t, card.id)) glide(t, () => comeOut(t, card.id));
   if (card.pinned) card.pinned = Date.now();
   cardFront(t, card);
   invoke('view_focus', { label: card.view });
@@ -1504,6 +1508,52 @@ listen('address-drop', ({ payload }) => {
   openAddress(payload);
 });
 
+// --- Links to cards ---------------------------------------------------------------------------------
+// `openp41ge://card/<id>`, a document's id or a thread's (plans/2026-12-19-cards-schemas-topics.md): written by
+// the AI, and followed wherever they're pressed or typed. There's nothing here for making one (the
+// user's choice, 2026-12-20: it's meant to be the AI that does). `#page-3`: a document's page, and
+// `?variation=<id>` one of its variations. A link only ever opens something.
+const isCardLink = (url) => /^openp41ge:/i.test(url);
+// `outside`: from another app, or Home. The card is brought forward if it's open in the tab, or, from
+// outside, in any; else it opens there, or, from outside, in a new tab.
+async function openCardLink(address, outside = false) {
+  let to = null;
+  try { to = new URL(address); } catch { /* not an address */ }
+  const id = to?.host === 'card' ? to.pathname.slice(1) : '', page = Number(to?.hash.match(/^#page-(\d{1,5})$/)?.[1] ?? 0);
+  const holds = (v) => draftsOf(v).some((d) => d.id === id), doc = id && library?.documents.find((d) => d.id === id || d.variations.some(holds));
+  const title = doc ? doc.name : id && await invoke('thread_title', { id }).catch(() => null);
+  if (!title) return invoke('card_link_gone');
+  let what, shows;
+  if (doc) {
+    const all = doc.variations, v = all.find((o) => o.id === to.searchParams.get('variation')) ?? (doc.id === id ? all[0] : all.find(holds));
+    what = pdfCard(v.drafts.at(-1).id, title, { variation: v.id, page });
+    shows = (c) => c.kind === 'pdf' && (c.variation ?? 'original') === v.id && draftsOf(v).some((d) => d.id === c.doc);
+  } else {
+    what = { kind: 'thread', thread: id, title };
+    shows = (c) => c.thread === id;
+  }
+  // (A thread is only ever open in one tab.)
+  const here = tab()?.page ? null : tab(), t = [here, ...(outside || !doc ? tabs : [])].find((o) => o?.cards.some(shows));
+  if (t) {
+    // (The one in front, if there are several.)
+    const card = t.cards.find((c) => c.id === t.order.filter((o) => shows(cardOf(o))).at(-1));
+    showCard(t, card);
+    if (page) window.__TAURI__.event.emitTo(card.view, 'page-show', { view: card.view, page });
+    return;
+  }
+  if (here && !outside) { await addCard(here, what); return saveSession(); }
+  const fresh = newTab();
+  activeTab = fresh.id;
+  focusedCard = null;
+  render();
+  const card = await newCard(fresh, what);
+  focusedCard = card.id;
+  render();
+  invoke('view_focus', { label: card.view });
+}
+// (Followed in a card's page: `site`, if it's a site's, which could follow one by itself: main.rs.)
+listen('card-link', async ({ payload }) => { if (!payload.site || await invoke('card_link_ask', { site: payload.site })) openCardLink(payload.url); });
+
 // A draft preview, from the thread it was written in: in a card that shows it, else in one that shows
 // its document, else in a new one.
 listen('draft-open', ({ payload }) => {
@@ -1518,7 +1568,7 @@ listen('draft-open', ({ payload }) => {
 });
 // What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
 // come out as it is) or from last time, in one of its variations (a draft can be in several); or why a file can't be one (`problem`).
-const pdfCard = (doc, name, { variation = null, fresh = false, problem = null } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }) })}` });
+const pdfCard = (doc, name, { variation = null, fresh = false, problem = null, page = 0 } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }), ...(page && { page }) })}` });
 
 // Files dragged over the window, from anywhere in it (the app hears them over every card's page:
 // main.rs's `files`), and where they'd go, shown as the card they'd be (the user's choice,

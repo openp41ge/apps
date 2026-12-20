@@ -984,7 +984,8 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
     // commits, just before it finishes), until its WKWebView says it isn't loading.
     .on_navigation({
       let (app, label) = (app.clone(), label.clone());
-      move |_url| {
+      move |url| {
+        if is_card_link(url.as_str()) { card_link(&app, &label, url.to_string()); return false; }
         watch_loading(&app, &label);
         true
       }
@@ -992,6 +993,7 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
     .on_page_load({
       let bar = app.clone();
       move |view, page| {
+        PAGES_AT.lock().unwrap().get_or_insert_default().insert(view.label().to_string(), page.url().to_string());
         if matches!(page.event(), tauri::webview::PageLoadEvent::Started) { watch_loading(&bar, view.label()); }
         if matches!(page.event(), tauri::webview::PageLoadEvent::Finished) {
           eprintln!("loaded {} {}", view.label(), page.url());
@@ -2384,7 +2386,7 @@ fn watch_updates(app: &tauri::AppHandle) {
 static LINKS: Mutex<(bool, Vec<String>)> = Mutex::new((false, Vec::new()));
 
 fn open_links(app: &tauri::AppHandle, urls: Vec<String>) {
-  let urls: Vec<String> = urls.into_iter().filter(|u| u.starts_with("http://") || u.starts_with("https://")).collect();
+  let urls: Vec<String> = urls.into_iter().filter(|u| u.starts_with("http://") || u.starts_with("https://") || is_card_link(u)).collect();
   if urls.is_empty() { return; }
   if let Some(main) = app.get_window("main") {
     let _ = main.unminimize();
@@ -2395,6 +2397,43 @@ fn open_links(app: &tauri::AppHandle, urls: Vec<String>) {
   drop(links);
   for url in urls { let _ = app.emit_to("main", "open-link", json!({ "url": url })); }
 }
+
+/// A link to one of the user's own cards, `openp41ge://card/<id>` (plans/2026-12-19-cards-schemas-topics.md):
+/// opened by the bar's page, never loaded in a view.
+fn is_card_link(url: &str) -> bool { url.get(..10).is_some_and(|s| s.eq_ignore_ascii_case("openp41ge:")) }
+/// Where each card's page is, for whose a link is as it's followed.
+static PAGES_AT: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+/// One followed in a card's page. From a page of ours it opens; a site could follow one by itself,
+/// so there the user's asked (`site`), once, and if they say no that page isn't heard again.
+static ASKED: Mutex<Option<(String, String)>> = Mutex::new(None); // (the card and page asked for, or refused, last)
+fn card_link(app: &tauri::AppHandle, label: &str, url: String) {
+  let at = PAGES_AT.lock().unwrap().as_ref().and_then(|all| all.get(label).cloned()).unwrap_or_default();
+  if at.starts_with("tauri://") { let _ = app.emit_to("main", "card-link", json!({ "url": url })); return; }
+  let site = Url::parse(&at).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "This page".into());
+  let this = Some((label.to_string(), at));
+  let mut asked = ASKED.lock().unwrap();
+  if *asked == this { return; }
+  *asked = this;
+  let _ = app.emit_to("main", "card-link", json!({ "url": url, "site": site }));
+}
+/// Asks whether a site may open one.
+#[tauri::command]
+fn card_link_ask(site: String) -> bool {
+  use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn};
+  use objc2_foundation::{MainThreadMarker, NSString};
+  let Some(mtm) = MainThreadMarker::new() else { return false };
+  let alert = NSAlert::new(mtm);
+  alert.setMessageText(&NSString::from_str(&format!("{site} wants to open one of your cards")));
+  alert.setInformativeText(&NSString::from_str("It can’t see what’s in it."));
+  alert.addButtonWithTitle(&NSString::from_str("Open"));
+  alert.addButtonWithTitle(&NSString::from_str("Don’t Open"));
+  let yes = alert.runModal() == NSAlertFirstButtonReturn;
+  if yes { *ASKED.lock().unwrap() = None; }
+  yes
+}
+/// A link to a card that isn't there any more, or to nothing.
+#[tauri::command]
+fn card_link_gone(app: tauri::AppHandle) { tell(&app, "That card isn’t here any more".into(), "It may have been deleted, or the link may be from another Mac: links to cards only work on the one they were made on.".into()); }
 
 /// The bar's page, listening: the links that came before it.
 #[tauri::command]
@@ -2462,7 +2501,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2619,6 +2658,28 @@ fn main() {
             if let Some(ns) = handle.get_window("main").and_then(|w| w.ns_window().ok()).map(|ns| ns as usize) {
               let _ = handle.run_on_main_thread(move || unsafe { menus::probe(ns, &what) });
             }
+            continue;
+          }
+          // (`answer <n>`: the box that's up says what it says, and its nth button is chosen.)
+          #[cfg(all(target_os = "macos", debug_assertions))]
+          if let Some(n) = js.strip_prefix("answer ").and_then(|n| n.trim().parse::<usize>().ok()) {
+            let _ = handle.run_on_main_thread(move || unsafe {
+              let app = objc2_app_kit::NSApplication::sharedApplication(objc2_foundation::MainThreadMarker::new_unchecked());
+              let Some(window) = app.modalWindow() else { eprintln!("eval drag: no box"); return };
+              fn all(view: &objc2_app_kit::NSView, into: &mut Vec<objc2::rc::Retained<objc2_app_kit::NSView>>) { for v in view.subviews() { into.push(v.clone()); all(&v, into); } }
+              let mut views = Vec::new();
+              if let Some(v) = window.contentView() { all(&v, &mut views); }
+              let words: Vec<String> = views.iter().filter_map(|v| v.downcast_ref::<objc2_app_kit::NSTextField>()).map(|t| t.stringValue().to_string()).collect();
+              let buttons: Vec<_> = views.iter().filter_map(|v| v.downcast_ref::<objc2_app_kit::NSButton>()).filter(|b| !b.title().is_empty()).collect();
+              eprintln!("eval drag: box {words:?} {:?}", buttons.iter().map(|b| b.title().to_string()).collect::<Vec<_>>());
+              // (The first is the one Return chooses, whatever order they're drawn in.)
+              if n >= 1 && n <= buttons.len() {
+                app.stopModalWithCode(999 + n as isize);
+                // (It only looks whether it's to stop as an event comes.)
+                use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+                if let Some(e) = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(NSEventType::ApplicationDefined, objc2_foundation::NSPoint::new(0.0, 0.0), NSEventModifierFlags::empty(), 0.0, 0, None, 0, 0, 0) { app.postEvent_atStart(&e, true); }
+              }
+            });
             continue;
           }
           // (`draft <html file> <pdf file>`: a draft's HTML made into a PDF, as the AI's is.)

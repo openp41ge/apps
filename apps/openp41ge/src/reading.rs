@@ -55,7 +55,7 @@ impl Desk {
     let kept = all.iter().filter(|c| c.apart).count();
     let pdfs: Vec<(String, Card)> = all.into_iter().filter(|c| !c.apart).enumerate().map(|(i, c)| (format!("P{}", i + 1), c)).collect();
     let mut told: Vec<String> = pdfs.iter().map(|(id, c)| format!("- {id}: {}, {}", json!(c.title), match ask_card(app, &c.view, json!({ "what": "about" })) {
-      Ok(a) => format!("{} pages; the user has page {} in view{}{}", a["pages"], a["at"], match latest(app, c) { Ok(l) if l.preview && l.showing => "; it’s a draft preview, waiting for the user to accept or discard it", Ok(l) if l.preview => "; a draft preview of its next version is waiting for the user", _ => "" }, purpose_of(app, c)),
+      Ok(a) => format!("{} pages; the user has page {} in view{}{}", a["pages"], a["at"], match latest(app, c) { Ok(l) if l.preview && l.showing => "; it’s a draft preview, waiting for the user to accept or discard it", Ok(l) if l.preview => "; a draft preview of its next version is waiting for the user", _ => "" }, link_of(app, c) + &purpose_of(app, c)),
       Err(e) => format!("which can’t be read ({e})"),
     })).collect();
     if kept > 0 { told.push(format!("- {kept} more that the user keeps out of threads: if it matters, say you can’t read it")); }
@@ -199,6 +199,7 @@ fn purpose_of(app: &AppHandle, card: &Card) -> String {
   let Some(l) = latest(app, card).ok().filter(|l| !l.purpose.is_empty()) else { return String::new() };
   format!("; it’s a variation of the document for a purpose, which any change or suggestion there should serve, by what it chooses, puts first and how it says it, never by making anything up: {}", json!(l.purpose.chars().take(8000).collect::<String>()))
 }
+fn link_of(app: &AppHandle, card: &Card) -> String { latest(app, card).map_or(String::new(), |l| format!("; its link is {}", l.link)) }
 fn latest(app: &AppHandle, card: &Card) -> Result<crate::library::Latest, String> { crate::library::latest(app, card.doc.as_deref().unwrap_or(""), card.variation.as_deref()) }
 /// The same, for a change: only to a document's newest draft, as later ones follow on from the rest.
 fn changeable(app: &AppHandle, card: &Card) -> Result<crate::library::Latest, String> {

@@ -221,7 +221,7 @@ function draw() {
       const text = input.value.trim();
       stopEditing();
       if (!text) return;
-      const url = /^https?:\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : (ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0]).q + encodeURIComponent(text);
+      const url = /^(https?|openp41ge):\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : (ENGINES.find((e) => e.id === localStorage.getItem('search-engine')) ?? ENGINES[0]).q + encodeURIComponent(text);
       send('go', { url });
     });
     input.addEventListener('blur', () => { if (!settling()) stopEditing(); });

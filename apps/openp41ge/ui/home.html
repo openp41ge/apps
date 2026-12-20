@@ -243,7 +243,7 @@ document.getElementById('go').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = document.getElementById('address').value.trim();
   if (!text) return;
-  const url = /^https?:\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : engine.q + encodeURIComponent(text);
+  const url = /^(https?|openp41ge):\/\//.test(text) ? text : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(text) ? `https://${text}` : engine.q + encodeURIComponent(text);
   open({ kind: 'web', url });
 });
 
