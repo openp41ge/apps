@@ -28,7 +28,7 @@ pub fn make(app: &AppHandle, from: &From, one: New) -> Result<String, String> {
   if taken(&all(app), &one.at) { return Err("there’s already a suggestion about some of that passage".into()); }
   let id = manager::new_id("t");
   let thread = json!({ "version": 2, "id": id, "title": one.title, "ai": from.ai, "seen": [from.ai], "tab": from.tab, "started": now(), "used": now(),
-    "about": { "doc": one.at.print, "title": one.doc, "parts": [{ "page": one.at.page, "start": one.at.start, "end": one.at.end, "text": one.at.text }] },
+    "about": { "doc": one.at.print, "kind": if one.at.print.starts_with("note:") { "note" } else { "pdf" }, "title": one.doc, "parts": [{ "page": one.at.page, "start": one.at.start, "end": one.at.end, "text": one.at.text }] },
     "suggestion": { "batch": from.batch, "thread": from.thread, "now": one.now, "state": "open" },
     "messages": [{ "id": "m1", "by": from.ai, "text": one.why, "at": now() }] });
   threads::write(app, &thread)?;
@@ -60,7 +60,7 @@ fn waiting(app: &AppHandle, all: Vec<Value>, drafts: &[String]) -> Vec<(String, 
   let known = known.get_or_insert_default();
   for id in drafts {
     if known.contains_key(id) { continue; }
-    if let Some(pdf) = crate::doc_file(app, id, "pdf").ok().and_then(|f| fs::read(f).ok()) { known.insert(id.clone(), manager::print_of(&pdf)); }
+    if let Some(print) = crate::library::print(app, id) { known.insert(id.clone(), print); }
   }
   open.into_iter().filter_map(|t| { let draft = drafts.iter().find(|id| known.get(*id).is_some_and(|p| t["about"]["doc"] == *p))?.clone(); Some((draft, t)) }).collect()
 }

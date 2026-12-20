@@ -2,9 +2,12 @@
 import { ask } from './ask.js';
 import { createCompare } from './compare.js';
 import { createDocBar } from './doc-bar.js';
+import { createFind, patternFor } from './find.js';
 import { blocksOf, breaksOf, passageAt } from './passages.js';
+import { barsFrom, BUBBLE, longPress } from './press.js';
 import { SUGGESTION } from './suggest-icons.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
+import { pinches, ZOOMS, zoomIn, zoomOut } from './zoom.js';
 
 const { invoke } = window.__TAURI__.core;
 const { emit, emitTo, listen } = window.__TAURI__.event;
@@ -186,8 +189,7 @@ new ResizeObserver(() => {
 // --- Zoom ----------------------------------------------------------------------------------------
 
 // From the fitted size (100%): the card's menu, ⌘+ ⌘− ⌘0, and a pinch or ⌘ and
-// scrolling, which keep what's under the pointer where it is. (The steps are the card menu's.)
-const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+// scrolling, which keep what's under the pointer where it is.
 let zoom = 1;
 // What the card's menu shows of it (its ⋯, where Find is too), and the row along the bottom, which has
 // the zoom and the layouts as well (the user's choice, 2026-12-19).
@@ -203,8 +205,8 @@ function zoomTo(next, at = null) {
   tellState();
 }
 const acts = {
-  'zoom-in': () => zoomTo(ZOOMS.find((z) => z > zoom + 1e-3) ?? zoom),
-  'zoom-out': () => zoomTo(ZOOMS.findLast((z) => z < zoom - 1e-3) ?? zoom),
+  'zoom-in': () => zoomTo(zoomIn(zoom)),
+  'zoom-out': () => zoomTo(zoomOut(zoom)),
   'zoom-reset': () => zoomTo(1),
   'layout-single': () => layOut('single'), 'layout-two': () => layOut('two'), 'layout-book': () => layOut('book'),
   find: () => openFind(),
@@ -214,7 +216,7 @@ const act = (name) => {
   if (comparing) { if (name !== 'find') return; showCompare(null); }
   acts[name]?.();
 };
-const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act, least: ZOOMS[0], most: ZOOMS.at(-1), goTo: goToDraft, compare: (before, after) => showCompare(comparing ? null : [before, after]), comparing: () => comparing, ask, openSuggestion: (id) => openSuggestion(id) });
+const bar = createDocBar({ draft: DOC, variation: params.get('variation'), act, goTo: goToDraft, compare: (before, after) => showCompare(comparing ? null : [before, after]), comparing: () => comparing, ask, openSuggestion: (id) => openSuggestion(id) });
 
 // Another draft of this document, in this one's place, so going back leads to where the document was
 // opened from; at the place this one's read to, if it's not been read itself. `same`: it's this one
@@ -232,23 +234,14 @@ const compare = createCompare({ el: $('compare'), track: $('changes'), open: (id
 }, words: layWords, bars: barsOf, boxOver });
 function showCompare(both) {
   comparing = !!both;
-  if (both) closeFind();
+  if (both) finder.close();
   document.body.classList.toggle('comparing', comparing);
   if (both) compare.show(...both); else { compare.close(); holder.focus({ preventScroll: true }); }
   bar.update({ zoom, pages: pages.length, layout: shownLayout() });
 }
 // (Every view hears every event: only those for this one.)
 listen('pdf-act', ({ payload }) => { if (payload.view === VIEW && pages.length) act(payload.action); });
-holder.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey && !e.metaKey) return;
-  e.preventDefault();
-  zoomTo(zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY });
-}, { passive: false });
-// (WebKit gives a pinch as gestures, not as a wheel.)
-let pinchedFrom = 1;
-addEventListener('gesturestart', (e) => { e.preventDefault(); pinchedFrom = zoom; });
-addEventListener('gesturechange', (e) => { e.preventDefault(); zoomTo(pinchedFrom * e.scale, { x: e.clientX, y: e.clientY }); });
-addEventListener('gestureend', (e) => e.preventDefault());
+pinches(holder, () => zoom, zoomTo);
 
 // --- Drawing -------------------------------------------------------------------------------------
 
@@ -403,7 +396,7 @@ holder.addEventListener('mousedown', (e) => {
   selection.setBaseAndExtent(from.node, from.offset, from.node, from.offset);
   let last = p;
   const move = (m) => {
-    if (held) return; // (a long press since: it's that, not a selection)
+    if (isHeld()) return; // (a long press since: it's that, not a selection)
     last = on(document.elementFromPoint(m.clientX, m.clientY)) ?? last;
     const to = nearestText(last, m.clientX, m.clientY);
     if (to) selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
@@ -414,13 +407,6 @@ holder.addEventListener('mousedown', (e) => {
 
 // --- Find ----------------------------------------------------------------------------------------
 
-// Case and spacing don't matter, so a phrase is found across a line's end, and straight and curly
-// quotes are the same.
-const ALIKE = { "'": "['’‘]", '’': "['’‘]", '‘': "['’‘]", '"': '["“”]', '“': '["“”]', '”': '["“”]' };
-function patternFor(query) {
-  const words = query.trim().split(/\s+/).filter(Boolean).map((w) => [...w].map((c) => ALIKE[c] ?? c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(''));
-  return words.length ? new RegExp(words.join('\\s+'), 'gi') : null;
-}
 let query = '', matches = [], current = -1, search = 0; // matches: { p, start, end }
 
 async function find(text) {
@@ -446,8 +432,7 @@ async function find(text) {
   showCount(true);
 }
 function showCount(done = false) {
-  $('find-count').textContent = !query ? '' : matches.length ? `${Math.max(current, 0) + 1} of ${matches.length}` : done ? 'No matches' : '';
-  $('find-back').disabled = $('find-on').disabled = !matches.length;
+  finder.count(query, matches.length, current, done);
 }
 async function goTo(i) {
   const was = matches[current], m = matches[i];
@@ -462,7 +447,7 @@ async function goTo(i) {
   const view = holder.getBoundingClientRect();
   if (!r) { m.p.el.scrollIntoView({ block: 'start' }); return; }
   if (r.top < view.top + 24 || r.bottom > view.bottom - 24) holder.scrollTop += r.top - view.top - view.height / 2;
-  const over = $('find').getBoundingClientRect(), now = m.p.marks.querySelector('.current').getBoundingClientRect();
+  const over = finder.el.getBoundingClientRect(), now = m.p.marks.querySelector('.current').getBoundingClientRect();
   if (now.bottom > over.top && now.top < over.bottom && now.right > over.left && now.left < over.right) {
     holder.scrollTop += now.top - view.top - view.height * (over.top + over.height / 2 < view.top + view.height / 2 ? 0.7 : 0.3);
   }
@@ -501,14 +486,7 @@ function boxOver(p, r, className) {
 
 // --- Long press -----------------------------------------------------------------------------------
 
-// Held still for a moment, the pointer picks a passage to start a thread about (the user's design,
-// plans/2026-12-18-threads.md): the words highlighted, if it's on them, else the sentence, heading,
-// list item or cell there (passages.js). A ring is drawn round the pointer as it's held, so it's
-// clear something's about to happen; moving, which is selecting or dragging, or letting go before it
-// closes, calls it off. No ring shows where there's nothing to pick.
-const HOLD = 500, SHOW_AFTER = 130, STILL = 4;
-let held = false; // (from when it's picked until the press that did it is over)
-// (What's picked: [{ p, start, end }], a part for each page it's on.)
+// What one picks (press.js): [{ p, start, end }], a part for each page it's on.
 
 // The highlighted words, if the point's on them.
 function highlightAt(x, y) {
@@ -546,63 +524,16 @@ function showPassage(parts) {
     p.el.append(over);
   }
 }
-// One bar a line, over the spaces between its pieces and whatever their sizes.
-function barsOf(p, start, end) {
-  const lines = [];
-  for (const r of placesOf(p, start, end)) {
-    const l = lines.findLast((o) => Math.min(o.bottom, r.bottom) - Math.max(o.top, r.top) > 0.4 * Math.min(o.bottom - o.top, r.height) && r.left - o.right < 3 * r.height && o.left - r.right < 3 * r.height);
-    if (l) Object.assign(l, { left: Math.min(l.left, r.left), right: Math.max(l.right, r.right), top: Math.min(l.top, r.top), bottom: Math.max(l.bottom, r.bottom) });
-    else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-  }
-  return lines.map((l) => ({ left: l.left - 2, right: l.right + 2, top: l.top - 1, bottom: l.bottom + 1 }));
-}
+function barsOf(p, start, end) { return barsFrom(placesOf(p, start, end)); } // (a function, as it's given away above)
 
-holder.addEventListener('pointerdown', async (down) => {
-  if (down.target.closest?.('.to-thread')) return;
-  const p = pages[down.target.closest?.('.page')?.dataset.page - 1];
-  if (down.button !== 0 || !down.isPrimary || !p || down.shiftKey || down.metaKey || down.ctrlKey || down.altKey) return;
-  const { clientX: x, clientY: y } = down, began = performance.now();
-  // (Looked at before the press itself lets go of what was highlighted.)
-  let parts = highlightAt(x, y), chosen = !!parts, ring = null, over = false;
-  const timers = [];
-  const off = () => {
-    over = true;
-    timers.forEach(clearTimeout);
-    ring?.remove();
-    for (const [kind, f] of ends) removeEventListener(kind, f, true);
-  };
-  const ends = [['pointermove', (m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > STILL) off(); }], ['pointerup', off], ['pointercancel', off], ['wheel', off], ['keydown', off], ['blur', (b) => { if (b.target === window) off(); }]]; // (not a field's blur, as the press takes the keys)
-  for (const [kind, f] of ends) addEventListener(kind, f, true);
-  parts ??= await guessAt(p, x, y).catch(() => null);
-  if (over) return;
-  if (!parts) return off();
-  const after = (ms, f) => timers.push(setTimeout(f, Math.max(0, began + ms - performance.now())));
-  after(SHOW_AFTER, () => {
-    ring = el('div', 'ring');
-    ring.innerHTML = `<svg viewBox="0 0 72 72">${['dark', 'light', 'blue'].map((c) => `<circle class="${c}" cx="36" cy="36" r="28" pathLength="1"/>`).join('')}</svg>`;
-    Object.assign(ring.style, { left: `${x}px`, top: `${y}px` });
-    ring.style.setProperty('--time', `${Math.max(0, began + HOLD - performance.now())}ms`);
-    document.body.append(ring);
-  });
-  after(HOLD, () => {
-    const closed = ring;
-    ring = null;
-    off();
-    closed?.classList.add('closed');
-    setTimeout(() => closed?.remove(), 260);
-    held = true;
-    document.body.classList.add('held');
-    getSelection().removeAllRanges();
-    // (A passage with a thread opens that one: the user's go-ahead, 2026-12-19. Its card has a button for another.)
-    const had = threadAt(parts, chosen);
-    openThread(had ? had.parts : parts, had?.id);
-  });
-}, true);
-// What ends the press that picked it, a click, a menu or a drag of the words, does nothing more.
-const letGo = () => { if (held) emitTo('main', 'passage-let-go', { view: VIEW }); return setTimeout(() => { held = false; document.body.classList.remove('held'); }); };
-for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, letGo, true);
-addEventListener('blur', (e) => { if (e.target === window) letGo(); });
-for (const kind of ['click', 'contextmenu', 'dragstart', 'selectstart']) addEventListener(kind, (e) => { if (held) { e.preventDefault(); e.stopPropagation(); } }, true);
+const isHeld = longPress({
+  view: VIEW, on: holder,
+  can: (down) => !down.target.closest?.('.to-thread') && !!pages[down.target.closest?.('.page')?.dataset.page - 1],
+  highlighted: highlightAt,
+  guess: (x, y, target) => guessAt(pages[target.closest('.page').dataset.page - 1], x, y),
+  // (A passage with a thread opens that one: the user's go-ahead, 2026-12-19. Its card has a button for another.)
+  picked: (parts, chosen) => { const had = threadAt(parts, chosen); openThread(had ? had.parts : parts, had?.id); },
+});
 
 // --- The passages' threads -------------------------------------------------------------------------
 
@@ -628,7 +559,6 @@ async function findThreads() {
   pages.forEach(markThreads);
   bar.suggest(threads.filter((t) => t.suggestion).sort((a, b) => a.parts[0].p.n - b.parts[0].p.n || a.parts[0].start - b.parts[0].start).map((t) => ({ id: t.id, title: t.title, page: t.parts[0].p.n, state: t.suggestion.state })));
 }
-const BUBBLE = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>';
 function markThreads(p) {
   for (const old of p.el.querySelectorAll('.threaded, .to-thread')) old.remove();
   if (!p.model) return;
@@ -743,75 +673,15 @@ async function openSuggestion(id) {
   emitTo('main', 'passage-let-go', { view: VIEW });
 }
 
-// Where Find floats: in shares of the room there is for it, so it stays put as the card's resized;
-// where the user last dragged it, in any PDF, else the top right (under the note, if it shows).
-const EDGE = 12;
-let findAt = kept('pdf-find-at', null);
-const findRoom = () => holder.clientHeight; // (over the pages, clear of the row under them)
-function placeFind() {
-  if ($('find').hidden) return;
-  const r = $('find').getBoundingClientRect(), w = Math.max(0, innerWidth - r.width - 2 * EDGE), h = Math.max(0, findRoom() - r.height - 2 * EDGE);
-  const under = $('notes').hidden ? 0 : $('notes').getBoundingClientRect().bottom - 4;
-  $('find').style.left = `${EDGE + (findAt?.x ?? 1) * w}px`;
-  $('find').style.top = `${EDGE + (findAt ? findAt.y * h : Math.min(under, h))}px`;
-}
-addEventListener('resize', placeFind);
-$('find').addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || e.target.closest('input, button')) return;
-  e.preventDefault(); // (the field keeps the typing)
-  const box = $('find'), r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-  box.setPointerCapture(e.pointerId);
-  const move = (m) => {
-    const w = innerWidth - r.width - 2 * EDGE, h = findRoom() - r.height - 2 * EDGE;
-    findAt = { x: w > 0 ? clamp((m.clientX - dx - EDGE) / w, 0, 1) : 1, y: h > 0 ? clamp((m.clientY - dy - EDGE) / h, 0, 1) : 0 };
-    placeFind();
-  };
-  const end = () => {
-    box.removeEventListener('pointermove', move);
-    for (const type of ['pointerup', 'pointercancel']) box.removeEventListener(type, end);
-    if (findAt) keep('pdf-find-at', findAt);
-  };
-  box.addEventListener('pointermove', move);
-  for (const type of ['pointerup', 'pointercancel']) box.addEventListener(type, end);
-});
-
-function openFind() {
-  if (!pages.length) return;
-  const picked = getSelection().toString().trim().replace(/\s+/g, ' ');
-  $('find').hidden = false;
-  placeFind();
-  if (picked && document.activeElement !== $('find-text')) $('find-text').value = picked;
-  // (Let go of first, in case it was left with the focus while the card hadn't the keys.)
-  if (document.activeElement === $('find-text')) $('find-text').blur();
-  $('find-text').focus();
-  $('find-text').select();
-  if ($('find-text').value.trim() !== query) find($('find-text').value);
-}
-function closeFind() {
-  $('find').hidden = true;
-  clearTimeout(typing);
-  find('');
-  holder.focus({ preventScroll: true });
-}
-let typing = 0;
-$('find-text').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => find($('find-text').value), 120); });
-$('find').addEventListener('submit', (e) => e.preventDefault());
-$('find-text').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.isComposing) return;
-  e.preventDefault();
-  clearTimeout(typing);
-  if (e.target.value.trim() !== query) find(e.target.value); else step(e.shiftKey ? -1 : 1);
-});
-$('find-back').addEventListener('click', () => step(-1));
-$('find-on').addEventListener('click', () => step(1));
-$('find-close').addEventListener('click', closeFind);
+const finder = createFind({ room: () => holder.clientHeight, under: () => ($('notes').hidden ? 0 : $('notes').getBoundingClientRect().bottom - 4), find, query: () => query, step, done: () => holder.focus({ preventScroll: true }) });
+const openFind = () => { if (pages.length) finder.open(); };
 
 addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
-  if (e.key === 'Escape' && !$('find').hidden) { e.preventDefault(); return closeFind(); }
+  if (e.key === 'Escape' && !finder.el.hidden) { e.preventDefault(); return finder.close(); }
   if (e.key === 'Escape' && comparing) { e.preventDefault(); return showCompare(null); }
   if (!e.metaKey || e.ctrlKey || e.altKey) return;
-  const does = { f: () => act('find'), g: () => ($('find').hidden ? act('find') : step(e.shiftKey ? -1 : 1)), '=': () => act('zoom-in'), '+': () => act('zoom-in'), '-': () => act('zoom-out'), 0: () => act('zoom-reset') }[e.key.toLowerCase()];
+  const does = { f: () => act('find'), g: () => (finder.el.hidden ? act('find') : step(e.shiftKey ? -1 : 1)), '=': () => act('zoom-in'), '+': () => act('zoom-in'), '-': () => act('zoom-out'), 0: () => act('zoom-reset') }[e.key.toLowerCase()];
   if (!does) return;
   e.preventDefault();
   does();

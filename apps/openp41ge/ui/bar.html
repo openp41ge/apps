@@ -174,6 +174,8 @@ const ICONS = {
   web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   // (A document's page, leaning, in one colour as the others are.)
   document: '<svg viewBox="0 0 24 24" style="width:17px;height:17px"><path d="M5.5 7.6a1.6 1.6 0 0 1 1.3-1.6l10-1.9a1.4 1.4 0 0 1 1.7 1.4v10.9a1.6 1.6 0 0 1-1.3 1.6l-10 1.9a1.4 1.4 0 0 1-1.7-1.4z"/><path d="m9 9.8 6-1.1M9 13l4.4-.8M9 16.2l6-1.1" stroke-width="1.8"/></svg>',
+  // (Markdown's own mark: an M, and an arrow down.)
+  note: '<svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M4 18V6.5l5 6 5-6V18"/><path d="M19 8v9.5M16.2 14.8 19 17.6l2.8-2.8"/></svg>',
   thread: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
@@ -254,8 +256,8 @@ async function openLink(url) {
 }
 listen('open-link', ({ payload }) => openLink(payload.url));
 
-// A card: { id, view (its native view's label), kind: start | web | documents | pdf | thread, title, url,
-// doc (a PDF's, one of the library's documents: library.rs), thread (the one a
+// A card: { id, view (its native view's label), kind: start | web | documents | pdf | note (Markdown) | thread, title, url,
+// doc (a PDF's or Markdown's, one of the library's documents: library.rs), thread (the one a
 // thread card shows, kept whether a card shows it or not) }.
 // The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
 // home.html: a search and favourites, becoming `web` once it goes to a site), a document
@@ -904,7 +906,7 @@ function drawPage(page) {
 // Home's overview of the tabs (the user's choice, 2026-12-14: Home shows every tab in one place,
 // a click switching to it): each tab as its cards are laid out on its board, in fractions of it,
 // sent to Home's page when it changes (at most every 150 ms, as render runs every frame of a drag).
-const GLYPH = { start: 'web', web: 'web', documents: 'document', pdf: 'document', thread: 'thread' };
+const GLYPH = { start: 'web', web: 'web', documents: 'document', pdf: 'document', note: 'note', thread: 'thread' };
 const glyphOf = (c) => ICONS[GLYPH[c.kind] ?? 'card'];
 let overviewSent = '', overviewTimer = null, lastTab = null;
 function tabOverview(t) {
@@ -949,7 +951,7 @@ listen('view-loading', ({ payload }) => {
 // for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
 // closing, quitting, or anything else ending the app keeps them all.
 let saved = []; // the tabs from last time, not reopened yet
-const keepable = (card) => !(card.kind === 'pdf' && !card.doc) && !(card.kind === 'web' && !card.url?.startsWith('http'));
+const keepable = (card) => !((card.kind === 'pdf' || card.kind === 'note') && !card.doc) && !(card.kind === 'web' && !card.url?.startsWith('http'));
 function recordOf(t) {
   for (const c of t.cards) keyOf(c);
   const at = new Map(tabOverview(t).cards.map((c) => [c.key, c]));
@@ -1006,7 +1008,7 @@ async function reopenSaved(key) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title, { variation: c.variation }) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
+    const what = c.kind === 'pdf' ? pdfCard(c.doc, c.title, { variation: c.variation }) : c.kind === 'note' ? noteCard(c.doc, c.title, { variation: c.variation }) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
     // (The window may be another size than it was then.)
     const box = structuredClone(c.box);
     if (r.size?.W && r.size?.H) fitBox(t, box, r.size);
@@ -1014,7 +1016,7 @@ async function reopenSaved(key) {
     if (c.pinned) card.pinned = c.pinned;
     if (c.apart) card.apart = true;
     // (A PDF's page remembers its own.)
-    if (c.zoom && c.zoom !== 1 && c.kind !== 'pdf') { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
+    if (c.zoom && c.zoom !== 1 && !isDoc(c)) { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
     focusedCard = card.id;
   }
   render();
@@ -1253,7 +1255,7 @@ function calledIn(c) {
   return v ? `${c.title} (${v.name})` : c.title ?? '';
 }
 function tellThreadCards() {
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (c.kind === 'pdf' && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
@@ -1348,7 +1350,7 @@ const previews = () => (library?.documents ?? []).flatMap((d) => d.variations.fi
 function signalOf(t) {
   const at = [...busy.values()].filter((b) => isOf(t, b.id, b.tab)), over = [...ended.values()].filter((b) => isOf(t, b.id, b.tab));
   const failed = over.filter((b) => b.failed), done = over.filter((b) => !b.failed);
-  const drafts = previews().filter((p) => t.cards.some((c) => c.kind === 'pdf' && p.ids.includes(c.doc)) || (p.thread && isOf(t, p.thread, stand.tabs[p.thread])));
+  const drafts = previews().filter((p) => t.cards.some((c) => isDoc(c) && p.ids.includes(c.doc)) || (p.thread && isOf(t, p.thread, stand.tabs[p.thread])));
   const open = stand.open.filter((o) => isOf(t, o.id, o.tab));
   const called = (b) => `“${b.title || 'New thread'}”`, by = AI_NAMES[at[0]?.ai] ?? 'The AI';
   const says = [
@@ -1394,7 +1396,7 @@ function showCard(t, card) {
 }
 // What's waiting for the user, in its document's card; with none in the tab, the thread it's from.
 function showWaiting(t, { ids, thread, suggestion }) {
-  const card = t.cards.find((c) => c.kind === 'pdf' && ids.includes(c.doc));
+  const card = t.cards.find((c) => isDoc(c) && ids.includes(c.doc));
   if (!card) return showThread(t, [suggestion ?? { id: thread }]);
   showCard(t, card);
   window.__TAURI__.event.emitTo(card.view, 'show-waiting', { view: card.view, thread: suggestion?.id ?? null });
@@ -1511,7 +1513,8 @@ listen('address-drop', ({ payload }) => {
 // --- Links to cards ---------------------------------------------------------------------------------
 // `openp41ge://card/<id>`, a document's id or a thread's (plans/2026-12-19-cards-schemas-topics.md): written by
 // the AI, and followed wherever they're pressed or typed. There's nothing here for making one (the
-// user's choice, 2026-12-20: it's meant to be the AI that does). `#page-3`: a document's page, and
+// user's choice, 2026-12-20: it's meant to be the AI that does). `#page-3`: a document's page,
+// `#<heading>`: one of a Markdown card's, its words in small letters joined by dashes, and
 // `?variation=<id>` one of its variations. A link only ever opens something.
 const isCardLink = (url) => /^openp41ge:/i.test(url);
 // `outside`: from another app, or Home. The card is brought forward if it's open in the tab, or, from
@@ -1519,15 +1522,15 @@ const isCardLink = (url) => /^openp41ge:/i.test(url);
 async function openCardLink(address, outside = false) {
   let to = null;
   try { to = new URL(address); } catch { /* not an address */ }
-  const id = to?.host === 'card' ? to.pathname.slice(1) : '', page = Number(to?.hash.match(/^#page-(\d{1,5})$/)?.[1] ?? 0);
+  const id = to?.host === 'card' ? to.pathname.slice(1) : '', part = to?.hash.slice(1) ?? '', page = Number(part.match(/^page-(\d{1,5})$/)?.[1] ?? 0);
   const holds = (v) => draftsOf(v).some((d) => d.id === id), doc = id && library?.documents.find((d) => d.id === id || d.variations.some(holds));
   const title = doc ? doc.name : id && await invoke('thread_title', { id }).catch(() => null);
   if (!title) return invoke('card_link_gone');
   let what, shows;
   if (doc) {
     const all = doc.variations, v = all.find((o) => o.id === to.searchParams.get('variation')) ?? (doc.id === id ? all[0] : all.find(holds));
-    what = pdfCard(v.drafts.at(-1).id, title, { variation: v.id, page });
-    shows = (c) => c.kind === 'pdf' && (c.variation ?? 'original') === v.id && draftsOf(v).some((d) => d.id === c.doc);
+    what = (doc.kind === 'note' ? noteCard : pdfCard)(v.drafts.at(-1).id, title, { variation: v.id, page, part });
+    shows = (c) => isDoc(c) && (c.variation ?? 'original') === v.id && draftsOf(v).some((d) => d.id === c.doc);
   } else {
     what = { kind: 'thread', thread: id, title };
     shows = (c) => c.thread === id;
@@ -1538,7 +1541,7 @@ async function openCardLink(address, outside = false) {
     // (The one in front, if there are several.)
     const card = t.cards.find((c) => c.id === t.order.filter((o) => shows(cardOf(o))).at(-1));
     showCard(t, card);
-    if (page) window.__TAURI__.event.emitTo(card.view, 'page-show', { view: card.view, page });
+    if (card.kind === 'note') { if (part) window.__TAURI__.event.emitTo(card.view, 'part-show', { view: card.view, part }); } else if (page) window.__TAURI__.event.emitTo(card.view, 'page-show', { view: card.view, page });
     return;
   }
   if (here && !outside) { await addCard(here, what); return saveSession(); }
@@ -1560,15 +1563,18 @@ listen('draft-open', ({ payload }) => {
   const t = tab(), doc = library?.documents.find((d) => d.variations.some((v) => draftsOf(v).some((x) => x.id === payload.doc)));
   if (!t || t.page || !doc) return;
   const variation = doc.variations.find((v) => draftsOf(v).some((x) => x.id === payload.doc)), all = draftsOf(variation).map((x) => x.id);
-  const cards = t.cards.filter((c) => c.kind === 'pdf'), card = cards.find((c) => c.doc === payload.doc) ?? cards.find((c) => all.includes(c.doc));
-  const what = pdfCard(payload.doc, doc.name, { variation: variation.id });
+  const cards = t.cards.filter(isDoc), card = cards.find((c) => c.doc === payload.doc) ?? cards.find((c) => all.includes(c.doc));
+  const what = (doc.kind === 'note' ? noteCard : pdfCard)(payload.doc, doc.name, { variation: variation.id });
   if (!card) return addCard(t, what);
   if (card.doc !== payload.doc) invoke('view_go', { label: card.view, url: new URL(what.url, location.href).href }).catch((error) => say(`go failed ${error}`));
   cardFront(t, card);
 });
 // What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
 // come out as it is) or from last time, in one of its variations (a draft can be in several); or why a file can't be one (`problem`).
+const isDoc = (card) => card.kind === 'pdf' || card.kind === 'note';
 const pdfCard = (doc, name, { variation = null, fresh = false, problem = null, page = 0 } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }), ...(page && { page }) })}` });
+// And a Markdown card, from one of the library's (note.html): `part`, a heading to show.
+const noteCard = (doc, name, { variation = null, part = '' } = {}) => ({ kind: 'note', doc, variation, title: name, url: `note.html?${new URLSearchParams({ name, doc, ...(variation && { variation }), ...(part && { part }) })}` });
 
 // Files dragged over the window, from anywhere in it (the app hears them over every card's page:
 // main.rs's `files`), and where they'd go, shown as the card they'd be (the user's choice,
@@ -1576,9 +1582,9 @@ const pdfCard = (doc, name, { variation = null, fresh = false, problem = null, p
 // across the board, filling the focus area or a half or column of it, as a card dragged to the
 // top's places (a card there going aside); over the tab bar, into the tab pointed at (which opens
 // once held there, as for a card dragged), or a new one over its +, or Home's house.
-// Which card a file opens as: only PDF cards take files so far. (The user's plan: card types saying
+// Which card a file opens as: Markdown as a Markdown card, the rest as documents. (The user's plan: card types saying
 // which extensions they take, and the user choosing among those that take the same one.)
-const cardForFile = (_name) => 'document';
+const cardForFile = (name) => (/\.(md|markdown)$/i.test(name) ? 'note' : 'document');
 let fileDrag = null; // { x, y, names, place, springTo, spring }
 let fileHide = 0;
 const fileDrops = new Map(); // those let go, being read: { place, tab }, by the drop's number
@@ -1651,7 +1657,7 @@ async function openDropped(payload) {
     showTab(it.tab);
   }
   const t = it.tab;
-  const what = pdfCard(payload.doc, payload.name, { fresh: true, problem: payload.problem });
+  const what = payload.kind === 'note' ? noteCard(payload.doc, payload.name) : pdfCard(payload.doc, payload.name, { fresh: true, problem: payload.problem });
   if (place.target) {
     const snap = place.target.slot ?? `${place.target.insert}/${place.target.m + 1}`;
     const card = await newCard(t, what, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
@@ -1772,7 +1778,21 @@ function drawStage(t, { frames }) {
 // second while there are gaps (this page often never hears the pointer come or go: over a card's
 // page, the foot or the tabs, it stayed lit, or never lit).
 let dividerLit = null, dividerSince = null;
-const overDivider = (node, [x, y]) => { const r = node.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom && !overFoot(x, y); };
+const overDivider = (node, [x, y]) => { const r = node.getBoundingClientRect(); return x >= r.left && x < r.right && y >= r.top && y < r.bottom && !overFoot(x, y) && !overGaps().some((f) => x >= f.x && x < f.x + f.w && y - TOP >= f.y && y - TOP < f.y + f.h); };
+// The cards over the gaps: any that isn't in a column. Pointed at, one of them is what's pointed
+// at, not the gap behind it, and a gap's line goes behind it too (the user's, 2026-12-20).
+function overGaps() {
+  const t = tab();
+  if (!t || t.page) return [];
+  const inColumns = new Set(columnsOf(t).map((c) => c.id));
+  return lastFrames.filter((f) => !inColumns.has(f.card.id));
+}
+// What's left of a line down a gap, clear of them.
+function pastCards({ x, y, h }) {
+  let left = [[y, y + h]];
+  for (const f of overGaps()) if (x >= f.x && x < f.x + f.w) left = left.flatMap(([a, b]) => [[a, Math.min(b, f.y)], [Math.max(a, f.y + f.h), b]].filter(([from, to]) => to - from > 1));
+  return left.map(([a, b]) => ({ x: x - EDGE_T / 2, y: a, w: EDGE_T, h: b - a }));
+}
 function unlightDivider() {
   dividerSince = null;
   if (dividerLit === null) return;
@@ -2179,7 +2199,7 @@ function tellHead(t, f) {
   // right edge, which takes in the corners at its ends.)
   const LIT_TOP = { n: 'n', nw: 'nw', w: 'nw', ne: 'ne', e: 'ne' };
   const lit = null; // (the lit edge is the overlay's now, over the head too)
-  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
+  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit || overlayRects.length > 0, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
     // (Its top corners, in its own points: it's drawn at the head's scale.)
     round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading };
   const key = JSON.stringify(state);
@@ -2192,7 +2212,7 @@ function tellHead(t, f) {
 const MENU = { w: 260, h: 160 };
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 let menuOpened = -1e9, menuOf = null, menuAt = null, menuClosed = { card: null, at: 0 };
-const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: card.kind === 'pdf' && card.pages ? { pages: card.pages, layout: card.layout } : null, thread: card.kind === 'thread', opening });
+const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: isDoc(card) && card.pages ? { pages: card.pages, layout: card.layout } : null, thread: card.kind === 'thread', opening });
 function toggleMenu(t, card, f, payload) {
   // (Its ⋯ pressed again while it's open: the menu closed as the press took the keys, so not again.)
   if (menuOf === card.id || (menuClosed.card === card.id && performance.now() - menuClosed.at < 300)) return closeMenu();
@@ -2236,8 +2256,8 @@ listen('menu-act', ({ payload }) => {
       render();
       break;
     case 'zoom-in': case 'zoom-out': case 'zoom-reset': {
-      // (A PDF's pages are zoomed by its own page, which says what it came to: `pdf-state`.)
-      if (card.kind === 'pdf') { window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break; }
+      // (A document is zoomed by its own page, which says what it came to: `pdf-state`.)
+      if (isDoc(card)) { window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break; }
       const now = card.zoom ?? 1;
       card.zoom = payload.action === 'zoom-reset' ? 1
         : payload.action === 'zoom-in' ? ZOOMS.find((z) => z > now + 1e-6) ?? now : [...ZOOMS].reverse().find((z) => z < now - 1e-6) ?? now;
@@ -2430,6 +2450,8 @@ function showOverlay(rects) {
   // Square, as a card in a column is, but for a bottom corner by the window's, which follows its
   // curve; or as the card it's over (`round`).
   const round = Math.max(windowRadius - GAP, 8);
+  // (The focus line goes while something's being placed: the two ran into one, the user found, 2026-12-20.)
+  if (!!rects.length !== !!overlayRects.length) soon();
   overlayRects = rects.map((r) => ({ ...r, round: r.round ?? [r.x <= GAP + 0.5 ? round : 0, r.x + r.w >= W - GAP - 0.5 ? round : 0] }));
   syncOverlay();
 }
@@ -2446,7 +2468,7 @@ function showEdge(lines) {
 function syncOverlay() {
   const r = (v) => Math.round(v);
   // The lines lit: the column gap's (2 wide, down its middle) or an edge's.
-  const lines = [...(overlayLine ? [{ x: overlayLine.x - EDGE_T / 2, y: overlayLine.y, w: EDGE_T, h: overlayLine.h }] : []), ...(overlayEdge ?? [])];
+  const lines = [...(overlayLine ? pastCards(overlayLine) : []), ...(overlayEdge ?? [])];
   const { W, H } = board();
   // While it draws, the overlay reaches OVER_PAST past the board every way, over the tab bar and off
   // the window's edges, so the lines can run past them (the user's choice); its dimming is the
@@ -3638,17 +3660,18 @@ listen('view-loading', ({ payload }) => {
 // A document card goes from all the documents to one of them, in the same card and
 // back (the user's choice, 2026-12-19): what it is follows the page it's on.
 const OWN_PAGES = { '/documents.html': () => ({ kind: 'documents', title: EMPTY.document.title }),
-  '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc'), variation: at.get('variation') }) };
+  '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc'), variation: at.get('variation') }),
+  '/note.html': (at) => ({ kind: 'note', title: at.get('name') || 'Markdown', doc: at.get('doc'), variation: at.get('variation') }) };
 function ownPage(card, payload) {
   const at = new URL(payload.url), page = !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
-  if (!page || (card.kind !== 'documents' && card.kind !== 'pdf')) return;
+  if (!page || !['documents', 'pdf', 'note'].includes(card.kind)) return;
   const was = { kind: card.kind, doc: card.doc, variation: card.variation ?? null, title: card.title };
   Object.assign(card, { icon: undefined, doc: null, variation: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
   if (was.kind === card.kind && was.doc && was.doc === card.doc) card.title = was.title; // (renamed since)
   if (was.kind === card.kind && was.doc === card.doc && was.variation === card.variation) return render();
-  // (A PDF's page zooms itself, and says how its pages are laid out.)
+  // (A document's page zooms itself, and says how its pages are laid out.)
   if (was.kind !== card.kind) {
-    if (was.kind === 'documents' && (card.zoom ?? 1) !== 1) invoke('view_zoom', { label: card.view, zoom: 1 });
+    if (!isDoc(was) && (card.zoom ?? 1) !== 1) invoke('view_zoom', { label: card.view, zoom: 1 });
     Object.assign(card, { zoom: 1, pages: undefined, layout: undefined });
   }
   render();
@@ -3665,7 +3688,7 @@ const keepLibrary = (now) => { library = now; findStand(); };
 const draftsOf = (v) => [...v.drafts, ...(v.preview ? [v.preview] : [])];
 function crumbsOf(card) {
   if (card.kind === 'documents') return [{ name: 'Documents', icon: 'document' }];
-  if (card.kind !== 'pdf') return null;
+  if (!isDoc(card)) return null;
   const to = (at) => `documents.html?${new URLSearchParams(at)}`;
   const trail = [{ name: 'Documents', icon: 'document', to: 'documents.html' }];
   const doc = library?.documents.find((d) => d.variations.some((v) => draftsOf(v).some((x) => x.id === card.doc)));
@@ -3687,7 +3710,7 @@ listen('library-changed', ({ payload }) => {
   const moved = payload.moved ?? {};
   for (const c of [...tabs, ...saved].flatMap((t) => t.cards ?? [])) if (moved[c.doc]) c.doc = moved[c.doc];
   for (const t of [...tabs]) for (const card of [...t.cards]) {
-    if (card.kind !== 'pdf' || !card.doc) continue;
+    if (!isDoc(card) || !card.doc) continue;
     if (payload.gone.includes(card.doc) || (payload.left && card.variation === payload.left)) removeCard(t, card);
     else if (names.has(card.doc)) card.title = names.get(card.doc);
   }

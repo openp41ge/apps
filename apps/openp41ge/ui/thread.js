@@ -11,7 +11,7 @@ const el = (tag, className, text) => Object.assign(document.createElement(tag), 
 const params = new URLSearchParams(location.search), CARD = params.get('card');
 
 const AIS = { claude: { name: 'Claude', maker: 'Anthropic', tool: 'Claude Code', get: 'claude.com/claude-code', signIn: 'claude auth login' }, chatgpt: { name: 'ChatGPT', maker: 'OpenAI', tool: 'Codex', get: 'developers.openai.com/codex', signIn: 'codex login' } };
-// What's shared, and with whom: the tab's PDFs, named in a list where each can be kept out, and what's
+// What's shared, and with whom: the tab's documents (PDFs and Markdown), named in a list where each can be kept out, and what's
 // written in its threads, which share it.
 // A notice, which the user can put away, for that AI, in every thread on this Mac; the ⓘ by the box
 // brings it back, or puts it away.
@@ -34,11 +34,12 @@ function sharing(where, ai, list) {
   say(words, ai, list);
 }
 function say(where, ai, list) {
-  const all = tab?.pdfs ?? [], read = all.filter((p) => !p.apart).length, { name, maker } = AIS[ai];
-  // (A passage the user picked is sent even from a PDF kept out: said so.)
+  const all = tab?.documents ?? [], read = all.filter((p) => !p.apart).length, { name, maker } = AIS[ai];
+  // (A passage the user picked is sent even from a document kept out: said so.)
   const sent = `${about ? ', and the passage above, are' : ' is'} sent to ${maker}, and can be used in any of this tab’s threads.`;
-  if (!all.length) return where.replaceChildren(`${name} can read PDFs in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
-  const open = el('button', 'link', all.length === 1 ? (read ? 'the PDF' : 'PDF') : read === all.length ? `the ${all.length} PDFs` : read ? `${read} of the ${all.length} PDFs` : `${all.length} PDFs`);
+  if (!all.length) return where.replaceChildren(`${name} can read PDFs and Markdown in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
+  const what = all.every((d) => d.kind === 'pdf') ? 'PDF' : all.length === 1 ? 'Markdown' : 'document';
+  const open = el('button', 'link', all.length === 1 ? (read ? `the ${what}` : what) : read === all.length ? `the ${all.length} ${what}s` : read ? `${read} of the ${all.length} ${what}s` : `${all.length} ${what}s`);
   open.type = 'button';
   open.addEventListener('click', () => (list.querySelector('.choose') ? list.replaceChildren() : choose(list)));
   where.replaceChildren(...(read ? [`${name} can read `, open, ` in this tab, but not web pages. What it reads, ${about ? '' : 'and '}what you write${about ? sent : `,${sent}`}`] : [`You’re keeping this tab’s `, open, ` out of threads, and ${name} can’t see web pages. What you write${sent}`]));
@@ -46,7 +47,7 @@ function say(where, ai, list) {
 }
 function choose(list) {
   const box = el('div', 'sureness choose', 'What this tab’s threads can read. One you keep out isn’t read again, but what was read already can’t be taken back.');
-  for (const p of tab?.pdfs ?? []) {
+  for (const p of tab?.documents ?? []) {
     const row = el('label'), tick = Object.assign(el('input'), { type: 'checkbox', checked: !p.apart });
     tick.addEventListener('change', () => emitTo('main', 'card-apart', { view: p.view, apart: !tick.checked }));
     row.append(tick, p.title);
@@ -62,8 +63,8 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of (did ?? []).filter((d) => !['draft', 'suggest', 'revise'].includes(d.what))) {
-    const one = all.get(d.view ?? d.title) ?? { title: d.title, read: new Set(), see: new Set(), find: new Set() };
+  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise'].includes(d.what))) {
+    const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note', read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
   }
@@ -73,6 +74,7 @@ function readings(did) {
     return `page${set.size > 1 ? 's' : ''} ${runs.map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(', ').replace(/, ([^,]*)$/, ' and $1')}`;
   };
   return [...all.values()].map((o) => {
+    if (o.note) return `Read “${o.title}”`;
     const parts = [o.read.size && `read ${ranges(o.read)}`, o.see.size && `looked at ${ranges(o.see)}`, o.find.size && `searched for ${[...o.find].map((t) => `“${t}”`).join(', ')}`].filter(Boolean).join(', ');
     return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
   });
@@ -93,6 +95,19 @@ function draftLine(d) {
   }
   // (An address can carry words away with it once it's pressed: never put there unsaid.)
   if (d.links?.length && (waits || nth)) box.append(el('p', 'links', `It has ${d.links.length === 1 ? 'a link' : `${d.links.length} links`} the document didn’t: ${d.links.join(', ')}`));
+  return box;
+}
+// A Markdown document it made, with the way to it while it's kept.
+const madeNotes = (did) => (did ?? []).filter((d) => d.what === 'make'), madeNote = (d) => `Made “${d.title}”`;
+function noteLine(d) {
+  const box = el('div', 'did drafted'), has = library?.documents.some((o) => o.id === d.doc);
+  box.append(el('span', '', `${madeNote(d)}${!library || has ? '' : ', since deleted'}`));
+  if (has) {
+    const show = el('button', 'small', 'Open');
+    show.addEventListener('click', () => emitTo('main', 'draft-open', { doc: d.doc }));
+    box.append(show);
+  }
+  if (d.links?.length && has) box.append(el('p', 'links', `It has ${d.links.length === 1 ? 'a link' : `${d.links.length} links`}: ${d.links.join(', ')}`));
   return box;
 }
 // Suggestions it made, each a thread of its own beside its passage (suggest.rs): a list, with how each
@@ -126,7 +141,7 @@ function suggestLines(did) {
     const row = el('button', s.suggestion.state);
     row.type = 'button';
     row.innerHTML = SUGGESTION[s.suggestion.state].icon;
-    const where = el('small', '', `${s.suggestion.state === 'open' ? '' : `${SUGGESTION[s.suggestion.state].name} · `}Page ${s.about.parts[0].page}`);
+    const where = el('small', '', [s.suggestion.state !== 'open' && SUGGESTION[s.suggestion.state].name, s.about.kind !== 'note' && `Page ${s.about.parts[0].page}`].filter(Boolean).join(' · '));
     row.append(el('span', '', s.title), where);
     row.addEventListener('click', () => openSuggestion(s, where));
     box.append(row);
@@ -134,7 +149,7 @@ function suggestLines(did) {
   return [box];
 }
 const revised = (did) => (did?.some((d) => d.what === 'revise') ? ['Changed the suggested wording'] : []);
-const readLines = (did) => [...[...readings(did), ...revised(did)].map((text) => el('div', 'did', text)), ...suggestLines(did), ...draftsIn(did).map(draftLine)];
+const readLines = (did) => [...[...readings(did), ...revised(did)].map((text) => el('div', 'did', text)), ...suggestLines(did), ...draftsIn(did).map(draftLine), ...madeNotes(did).map(noteLine)];
 const knowLibrary = (now) => { library = now; if (thread) show(thread); };
 listen('library-changed', ({ payload }) => knowLibrary(payload.library));
 invoke('library').then(knowLibrary, () => {});
@@ -159,7 +174,7 @@ function sure(where, words, yes, no, go) {
   keep.focus();
 }
 const both = (to, had) => `so both ${AIS[had].maker} and ${AIS[to].maker} will have this data.`;
-const changeAi = (to, where) => sure(where, `${AIS[to].name} will be given this tab’s threads, and can read its PDFs, from now on. ${AIS[tab.ai].name} has already seen what’s in the threads, ${both(to, tab.ai)}`, `Use ${AIS[to].name}`, `Keep ${AIS[tab.ai].name}`, () => invoke('thread_tab_ai', { ai: to }));
+const changeAi = (to, where) => sure(where, `${AIS[to].name} will be given this tab’s threads, and can read its documents, from now on. ${AIS[tab.ai].name} has already seen what’s in the threads, ${both(to, tab.ai)}`, `Use ${AIS[to].name}`, `Keep ${AIS[tab.ai].name}`, () => invoke('thread_tab_ai', { ai: to }));
 
 // --- A new thread -------------------------------------------------------------------------------
 
@@ -291,14 +306,16 @@ const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 function showAbout(where, among = null) {
   if (!about) return where.replaceChildren();
   const pages = about.parts.map((p) => p.page), head = el('header');
-  const go = Object.assign(el('button', 'where', `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button', title: 'Show it in the PDF' });
+  const go = Object.assign(el('button', 'where', about.kind === 'note' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button', title: `Show it in the ${about.kind === 'note' ? 'Markdown' : 'PDF'}` });
   go.addEventListener('click', () => inPdf(go, false));
   head.append(el('b', '', 'About'), go);
   if (among) {
     head.append(el('span', 'hint', 'Drag the pins to change it'));
     const [part] = about.parts;
-    return where.replaceChildren(head, quoteCard({ ...among, start: part.start, end: part.end }, (start, end) => {
-      Object.assign(part, { start, end, text: among.text.slice(start, end) });
+    // (`at`: where the words it's among begin, if they're only some of the page's.)
+    const { at = 0 } = among;
+    return where.replaceChildren(head, quoteCard({ ...among, start: part.start - at, end: part.end - at }, (start, end) => {
+      Object.assign(part, { start: start + at, end: end + at, text: among.text.slice(start, end) });
       emit('passage-moved', { view: from, parts: about.parts });
     }));
   }
@@ -316,7 +333,7 @@ function showAbout(where, among = null) {
 let here = 0;
 function inPdf(go, another) {
   clearTimeout(here);
-  here = setTimeout(() => { const was = go.textContent; go.textContent = 'Open the PDF in this tab first'; setTimeout(() => { go.textContent = was; }, 2500); }, 500);
+  here = setTimeout(() => { const was = go.textContent; go.textContent = `Open the ${about.kind === 'note' ? 'Markdown' : 'PDF'} in this tab first`; setTimeout(() => { go.textContent = was; }, 2500); }, 500);
   emit('passage-show', { ...about, card: CARD, another });
 }
 listen('passage-here', ({ payload }) => { if (payload.card === CARD) clearTimeout(here); });
@@ -526,7 +543,7 @@ function entryOf(e, titles) {
     fold('What it answered', e.refused);
   } else if (e.kind === 'task') {
     line(`Wrote a reply in “${named(e.thread)}”.${e.stopped ? ' It was stopped.' : ''}`);
-    for (const text of [...readings(e.did), ...revised(e.did), ...madeIn(e.did).map((d) => `Made ${d.ids.length} suggestion${d.ids.length === 1 ? '' : 's'} for “${d.title}”`), ...draftsIn(e.did).map(wroteDraft)]) line(`${text}.`, 'dim');
+    for (const text of [...readings(e.did), ...revised(e.did), ...madeIn(e.did).map((d) => `Made ${d.ids.length} suggestion${d.ids.length === 1 ? '' : 's'} for “${d.title}”`), ...draftsIn(e.did).map(wroteDraft), ...madeNotes(e.did).map(madeNote)]) line(`${text}.`, 'dim');
     if (e.problem) line(e.problem, 'bad');
     fold('What it was given', e.given);
     fold('What it was told of itself', e.about);
@@ -543,7 +560,7 @@ function shared(entries) {
   for (const ai of Object.keys(AIS)) {
     const its = entries.filter((e) => e.ai === ai);
     if (!its.length) continue;
-    box.append(el('p', '', `With ${AIS[ai].maker}: what’s written in its threads, the passages they’re about, and the names of the PDFs threads can read.`));
+    box.append(el('p', '', `With ${AIS[ai].maker}: what’s written in its threads, the passages they’re about, and the names of the documents threads can read.`));
     for (const text of readings(its.flatMap((e) => e.did ?? []))) box.append(el('p', 'dim', `${text}.`));
   }
   box.append(el('p', 'dim', 'What can’t be promised: what’s read is in its maker’s hands, and a document written to mislead can make an answer wrong. Check what matters against the page.'));

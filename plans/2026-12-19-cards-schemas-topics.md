@@ -24,6 +24,22 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
 | Diagram | Flows and sequences, written by the AI as data and drawn by the app, as SmartSpec's. (proposed) |
 | Contract | A schema's promises, their checks, where its code is and how it's run, and the test runner's results. |
 
+**Markdown** (built 2026-12-20)
+- Kept in the library as a document of kind "note", its text as docs/<id>.md, beside the others in
+  Documents. A .md file dropped opens as one.
+- It's read, not typed in: changing it is the AI's. A long press on it, or on words highlighted, begins a
+  thread about them, as on a PDF. (The user's choice, 2026-12-20, once typing had been tried. So there's
+  no making an empty one by hand, and its boxes aren't ticked by hand.)
+- Nothing in it is taken as HTML, and no picture is fetched: a picture is a link to it.
+- `#<heading>` in a link is the heading's words in small letters joined by dashes.
+- The AI reads those in its tab, unless they're kept out, as PDFs. It changes one by writing its next
+  draft, a preview only the user accepts or discards, and its suggestions are threads beside their
+  passages. Any web address the draft adds is said in the thread.
+- It makes new ones when asked: kept in Documents, with a button in the thread to open it.
+- The row along the bottom is a PDF's, without the page layouts. (The user's, 2026-12-20.) A preview is
+  compared in one page, what's gone and what's new marked in their places.
+- Only the one line of drafts: no variations yet.
+
 **Tables**
 - Columns have types; one type is a link to rows of another table.
 - Each row opens as a Markdown card, with a link of its own. (proposed)
@@ -95,11 +111,12 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 - A development copy needs a scheme of its own, or macOS could send it the released app's links.
   (proposed)
 - The AI writes them. Typing one works, but nothing's provided for making one: no picker, and no Copy
-  Link. (The user's, 2026-12-20: it's meant to be AI driven.) The same goes for Markdown: its text can be
-  changed by hand, with no tools for formatting it. (proposed from that)
+  Link. (The user's, 2026-12-20: it's meant to be AI driven.) Markdown isn't
+  changed by hand at all. (the user's, the same day)
 - Built 2026-12-20 for documents (`?variation=<id>`, and `#page-3` for a page) and threads: from
   threads' replies, documents, the address box, Home and other apps. The AI is told each document's, and
-  links the pages it names. Still to come: tabs, and parts of Markdown cards, tables and contracts.
+  links the pages it names. Headings of Markdown cards too.
+  Still to come: tabs, and parts of tables and contracts.
 
 ## To decide
 
@@ -108,7 +125,7 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 ## Order
 
 1. SmartDoc renamed, and the Smart app card gone. Done 2026-12-19.
-2. Links, and the Markdown card.
+2. Links, and the Markdown card. Done 2026-12-20.
 3. Tables, with the board view.
 4. Topic, and Convert to › Topic.
 5. Diagrams.

@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Markdown</title>
+<link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="ask.css">
+<link rel="stylesheet" href="buttons.css">
+<link rel="stylesheet" href="passages.css">
+<link rel="stylesheet" href="doc-bar.css">
+<style>
+  /* A Markdown card's page (note.js): the text drawn as a page of writing, to read and ask about, with
+   * a long press as on a PDF. It isn't typed in: changing it is the AI's (the user's choice, 2026-12-20). */
+  :root { color-scheme: light dark; --page-bg: light-dark(#fff, #1c1c1f); --bg: light-dark(#fff, #232326); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#0a66d8, #5aa2ff);
+    --border: light-dark(rgb(0 0 0 / 0.13), rgb(255 255 255 / 0.16)); --tile: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08)); --panel: light-dark(#fff, #2a2a2d); --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.09)); --zoom: 1; }
+  html { overflow: hidden; overscroll-behavior-y: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  #scroll { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior-y: contain; outline: none; }
+  .paper { box-sizing: border-box; display: flow-root; min-height: 100%; max-width: 52em; margin: 0 auto; padding: 22px 30px 40vh 30px; font-size: calc(15px * var(--zoom)); position: relative; overflow-wrap: anywhere; cursor: text; line-height: 1.6; -webkit-user-select: text; user-select: text; }
+  .paper > * { margin: 0 0 0.93em; }
+  #page > #marks { position: absolute; inset: 0; margin: 0; z-index: 2; pointer-events: none; }
+  /* (What's found is marked under the words, so they're as plain as the rest.) */
+  #page { isolation: isolate; }
+  #page > #under { position: absolute; inset: 0; margin: 0; z-index: -1; pointer-events: none; }
+  #marks > .to-thread { pointer-events: auto; }
+  .paper > :first-child { margin-top: 0; }
+  .paper :is(h1, h2, h3, h4, h5, h6) { margin: 26px 0 8px; font-weight: 650; line-height: 1.28; }
+  .paper h1 { font-size: 1.8em; } .paper h2 { font-size: 1.4em; } .paper h3 { font-size: 1.167em; } .paper h4 { font-size: 1.033em; } .paper :is(h5, h6) { font-size: 0.933em; color: var(--muted); }
+  .paper :is(ul, ol) { padding-left: 1.6em; }
+  .paper li > :is(ul, ol) { margin: 2px 0; }
+  .paper li { margin: 4px 0; }
+  .paper li p { margin: 0 0 8px; }
+  .paper .to-do { list-style: none; }
+  .paper .to-do > input { float: left; font-size: inherit; width: 0.93em; height: 0.93em; margin: 0.33em 0 0 -1.47em; accent-color: var(--accent); pointer-events: none; }
+  .paper code { padding: 1px 5px; border-radius: 4px; background: var(--tile); font: 0.875em ui-monospace, Menlo, monospace; }
+  .paper pre { padding: 11px 14px; border-radius: 8px; background: var(--tile); overflow-x: auto; font: 0.867em/1.55 ui-monospace, Menlo, monospace; }
+  .paper pre code { padding: 0; background: none; font: inherit; white-space: pre; overflow-wrap: normal; }
+  .paper pre.about { color: var(--muted); white-space: pre; overflow-wrap: normal; }
+  .paper blockquote { padding-left: 14px; border-left: 3px solid var(--border); color: var(--muted); }
+  .paper blockquote > :last-child { margin-bottom: 0; }
+  .paper .table { overflow-x: auto; }
+  .paper table { border-collapse: collapse; font-size: 0.933em; }
+  .paper :is(th, td) { padding: 6px 11px; border: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: normal; }
+  .paper th { background: var(--tile); font-weight: 600; }
+  .paper hr { height: 1px; padding: 9px 0; border: 0; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+  .paper a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .paper a:hover { text-decoration: underline; }
+  .paper pre { tab-size: 4; }
+  .paper .nowhere { color: inherit; cursor: text; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+  .paper .nowhere:hover { text-decoration: underline dotted var(--muted); }
+  .paper .empty { color: var(--muted); }
+  .paper .reached { border-radius: 4px; animation: reached 1.6s ease-out; }
+  @keyframes reached { from { background: light-dark(rgb(10 102 216 / 0.18), rgb(90 162 255 / 0.28)); } to { background: transparent; } }
+  /* A draft preview compared (note-compare.js): what's gone and what's new, in their places. */
+  .comparing #scroll { display: none; }
+  #compare { display: flex; flex-direction: column; height: 100%; overflow: hidden scroll; overscroll-behavior-y: contain; outline: none; }
+  #compare .paper { flex: none; width: 100%; min-height: 0; padding-bottom: 30px; }
+  .paper .change { border-radius: 3px; text-decoration: none; }
+  .paper .added { background: rgb(40 175 85 / 0.26); }
+  .paper .removed { background: rgb(226 60 60 / 0.22); text-decoration: line-through; text-decoration-color: rgb(226 60 60 / 0.8); }
+  .paper :is(ins, del) { padding: 1px 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .paper ol > li.removed { counter-increment: list-item 0; list-style: none; }
+  .paper input.change { outline: 3px solid rgb(40 175 85 / 0.6); }
+  /* (Gone through, only the others' colour fades: their words are still to be read.) */
+  .stepping .paper .change:not(.current) { opacity: 1; }
+  .stepping .paper .added:not(.current) { background: rgb(40 175 85 / 0.13); }
+  .stepping .paper .removed:not(.current) { background: rgb(226 60 60 / 0.12); }
+  .paper del + ins { margin-left: 3px; }
+  .paper .change.current { outline: 2px solid #0a6cff; }
+  @media (max-width: 420px) { .paper { padding: 16px 8px 40vh 18px; } }
+</style>
+</head>
+<body>
+<div id="scroll"><div id="page" class="paper"></div></div>
+<div id="compare-room"><div id="compare" tabindex="-1" role="region" aria-label="Comparison"></div><div id="changes" aria-hidden="true"></div></div>
+<script src="tooltips.js"></script>
+<script type="module" src="note.js"></script>
+</body>
+</html>

@@ -192,3 +192,6 @@ export function diffText(before, after) {
   }
   return changes;
 }
+
+// And two lists of anything that's the same as text: [{ aStart, aEnd, bStart, bEnd }].
+export const diffLists = (a, b) => slideForward(edits(a, b), a, b);

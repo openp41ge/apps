@@ -6,6 +6,7 @@
 // `el`: where it's shown, and `track` the marks over its scrollbar; `open(id)` gives a draft's
 // document; `words(p)` lays a page's text over it, and `bars(p, start, end)` and `boxOver` place a mark
 // on it, as pdf.js does for its own pages.
+import { createSteps } from './compare-steps.js';
 import { readingOrder } from './passages.js';
 import { diffPages } from './word-diff.js';
 const node = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
@@ -13,7 +14,8 @@ const GAP = 16, PAD = 24, MOST_PIXELS = 16e6;
 
 export function createCompare({ el, track, open, words, bars, boxOver }) {
   let ticket = 0; // closing or opening again stops what's under way
-  let pages = [], docs = [], changes = [], at = -1, seen = null; // changes: each one's marks
+  let pages = [], docs = [], seen = null;
+  const steps = createSteps({ el, track });
 
   function fit() {
     const room = (el.clientWidth - GAP - 2 * PAD) / 2;
@@ -25,25 +27,12 @@ export function createCompare({ el, track, open, words, bars, boxOver }) {
       p.el.style.height = `${Math.round(p.h * scale)}px`;
       p.el.style.setProperty('--total-scale-factor', String(scale));
     }
-    drawTrack();
+    steps.draw();
     clearTimeout(settling);
     settling = setTimeout(() => pages.filter((p) => p.near).forEach(draw), 200);
   }
   let settling = 0;
   new ResizeObserver(fit).observe(el);
-
-  // Where each change is along the scrollbar, what's gone on the left half of the strip and what's new
-  // on the right, as the pages are: all bright, until they're gone through, then only the one gone to.
-  function drawTrack() {
-    const top = el.getBoundingClientRect().top - el.scrollTop, height = el.scrollHeight || 1;
-    track.replaceChildren(...changes.flatMap((marks, i) => ['removed', 'added'].flatMap((kind) => {
-      const first = marks.find((m) => m.classList.contains(kind));
-      if (!first) return [];
-      const tick = node('i', `${kind}${at < 0 || at === i ? '' : ' dim'}`);
-      tick.style.top = `${((first.getBoundingClientRect().top - top) / height) * 100}%`;
-      return [tick];
-    })));
-  }
 
   async function draw(p) {
     const scale = Math.min(p.scale * (devicePixelRatio || 1), Math.sqrt(MOST_PIXELS / (p.w * p.h)));
@@ -58,48 +47,21 @@ export function createCompare({ el, track, open, words, bars, boxOver }) {
     p.canvas = canvas;
   }
 
-  function step(by, status) {
-    const total = changes.length;
-    at = at < 0 ? (by > 0 ? 0 : total - 1) : (at + by + total) % total;
-    el.classList.add('stepping'); // (the others fade)
-    for (const m of el.querySelectorAll('.change.current')) m.classList.remove('current');
-    changes[at].forEach((m) => m.classList.add('current'));
-    const to = (changes[at].find((m) => m.classList.contains('added')) ?? changes[at][0])?.getBoundingClientRect();
-    if (to) el.scrollTo({ top: el.scrollTop + to.top - el.getBoundingClientRect().top - el.clientHeight / 2, behavior: 'smooth' });
-    status.textContent = `Change ${at + 1} of ${total}`;
-    drawTrack();
-  }
-
   function close() {
     ticket++;
     seen?.disconnect();
     docs.forEach((d) => d.destroy());
     pages = [];
     docs = [];
-    changes = [];
-    at = -1;
-    el.classList.remove('stepping');
+    steps.clear();
     el.replaceChildren();
-    track.replaceChildren();
   }
 
   // `before` and `after`: { id, name }.
   async function show(before, after) {
     close();
     const mine = ++ticket;
-    const status = node('span', 'status', 'Comparing…'), nav = node('div', 'capsule'), head = node('div', 'compare-head'), rows = node('div', 'compare-pages');
-    const button = (name, path, by) => {
-      const b = node('button', 'icon');
-      b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
-      Object.assign(b, { title: name, disabled: true });
-      b.setAttribute('aria-label', name);
-      b.addEventListener('click', () => step(by, status));
-      return b;
-    };
-    const steps = [button('Previous change', 'M15 6l-6 6 6 6', -1), button('Next change', 'M9 6l6 6-6 6', 1)];
-    status.setAttribute('role', 'status');
-    nav.append(steps[0], status, steps[1]);
-    head.append(node('div', 'capsule side removed', before.name), nav, node('div', 'capsule side added', after.name));
+    const rows = node('div', 'compare-pages'), head = steps.begin(before.name, after.name);
     el.replaceChildren(rows, head);
     el.scrollTop = 0;
     try {
@@ -127,15 +89,12 @@ export function createCompare({ el, track, open, words, bars, boxOver }) {
       fit();
       for (const p of pages) { seen.observe(p.el); await words(p); if (mine !== ticket) return; }
       const found = diffPages(...sides.map((side) => side.map((p) => p.model.text)), sides.map((side) => side.map((p) => readingOrder(p.items, p.page.getViewport({ scale: 1 }).transform))));
-      changes = found.map((change) => ['removed', 'added'].flatMap((kind, i) => change[kind].flatMap(({ page, start, end }) => {
+      steps.found(found.map((change) => ['removed', 'added'].flatMap((kind, i) => change[kind].flatMap(({ page, start, end }) => {
         const p = sides[i][page - 1];
         return bars(p, start, end).map((r) => { const m = boxOver(p, r, `change ${kind}`); p.el.append(m); return m; });
-      })));
-      status.textContent = !found.length ? 'No text changes' : found.length === 1 ? '1 change' : `${found.length} changes`;
-      for (const b of steps) b.disabled = !found.length;
-      drawTrack();
+      }))), 'No text changes');
     } catch (error) {
-      if (mine === ticket) status.textContent = 'Couldn’t compare';
+      if (mine === ticket) steps.failed();
       console.log(`not compared: ${error?.message ?? error}`);
     }
   }

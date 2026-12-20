@@ -17,6 +17,7 @@ const PAGE = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8
 const ICONS = {
   folder: line(15, FOLDER),
   document: line(15, `${PAGE}<path d="M9 13h6M9 17h4"/>`),
+  note: line(15, '<path d="M3 18V6.5l5 6 5-6V18M19 7v10.5M15.8 14.4 19 17.6l3.2-3.2"/>'),
   newFolder: line(16, `${FOLDER}<path d="M12 11v5M9.5 13.5h5"/>`),
   newDocument: line(16, `${PAGE}<path d="M12 11.5v6M9 14.5h6"/>`),
   newVariation: line(16, '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3a2 2 0 0 1 1.7 1M14.5 11.5v6M11.5 14.5h6"/>'),
@@ -111,7 +112,7 @@ async function change(what) {
 function settle() {
   const doc = docOf(chosen.doc);
   if (doc) chosen.folder = doc.folder ?? null;
-  else chosen.doc = chosen.variation = null;
+  if (!doc || doc.kind === 'note') chosen.doc = chosen.variation = null;
   if (!folderOf(chosen.folder)) chosen.folder = null;
   if (!doc?.variations.some((v) => v.id === chosen.variation)) chosen.variation = null;
   remember();
@@ -218,6 +219,9 @@ function nameRow(list, glyph, value, label, save) {
   requestAnimationFrame(() => { input.focus(); input.select(); });
 }
 
+// Markdown has only the one line of drafts: the newest opens, in this card, with the rest in the row
+// along its bottom.
+const openNote = (doc) => { location.href = `note.html?${new URLSearchParams({ name: doc.name, doc: doc.variations[0].drafts.at(-1).id })}`; };
 // An empty document, chosen once it's made.
 async function newDocument(name, place) {
   const had = new Set(library.documents.map((d) => d.id));
@@ -245,8 +249,9 @@ function fillFolder(list, sorted, place, open) {
       row(list, { glyph: 'folder', title: folder.name, pill: waitsIn(folder.id), meta: count ? `${count} item${count === 1 ? '' : 's'}` : 'Empty', pressed: folder.id === open, act: () => choose({ folder: folder.id }), drag: `folder:${folder.id}`, drop: folder.id,
         menu: [['Rename', () => startNaming({ folder: folder.id })], null, ['Delete Folder', () => deleteFolder(folder), true]] });
     } else {
-      if (naming?.doc === doc.id) { nameRow(list, 'document', doc.name, 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
-      row(list, { glyph: 'document', title: doc.name, pill: waitsOn(doc.variations), meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => choose({ folder: place, doc: doc.id }), drag: `document:${doc.id}`,
+      const note = doc.kind === 'note';
+      if (naming?.doc === doc.id) { nameRow(list, note ? 'note' : 'document', doc.name, note ? 'Name' : 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
+      row(list, { glyph: note ? 'note' : 'document', title: doc.name, leads: !note, pill: waitsOn(doc.variations), meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => (note ? openNote(doc) : choose({ folder: place, doc: doc.id })), drag: `document:${doc.id}`,
         menu: [['Rename', () => startNaming({ doc: doc.id })], null, ['Delete…', () => deleteDocument(doc), true]] });
     }
   }
@@ -364,7 +369,7 @@ addEventListener('keydown', (e) => {
 }, true);
 
 const deleteFolder = (folder) => change({ do: 'folder-delete', id: folder.id }); // (what's in it moves up)
-const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
+const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, doc.kind === 'note' ? 'Every draft of it goes too, and any card showing it closes. This can’t be undone. A file you opened it from isn’t touched.' : 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
 
 function deleteVariation(doc, v) {
   const others = new Set(doc.variations.filter((o) => o !== v).flatMap((o) => o.drafts.map((d) => d.id))), own = v.drafts.filter((d) => !others.has(d.id)).length;

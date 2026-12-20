@@ -35,7 +35,8 @@
   /* The focus line: short, centred, a pill half over the card's top edge, as the window's other bars
    * are over theirs (the user's choice, 2026-12-20; it was thin and just above it). */
   html.focused:not(.editing)::before { content: ''; position: fixed; z-index: 1; bottom: 37px; left: 50%; width: min(40%, 160px); height: 4px; transform: translateX(-50%); border-radius: 2px; background: var(--accent); transition: opacity 0.12s; }
-  /* Hidden while a card's edge is lit to resize (the user's choice, 2026-12-14), as the tab's pill is. */
+  /* Hidden while a card's edge is lit to resize (the user's choice, 2026-12-14), as the tab's pill is,
+   * and while a drop is shown where it'd go (theirs too, 2026-12-20). */
   html.quiet::before { opacity: 0; }
   body { display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding-left: 6px; padding-right: 4px; border: 1px solid var(--divider); border-bottom: 0; }
   /* Every card's icon at the head's left edge (the user's choice, 2026-12-13: a web card's too, its

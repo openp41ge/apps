@@ -1,0 +1,81 @@
+/* What's round a document in its card, a PDF or Markdown (pdf.html, note.html): the row along the bottom
+ * (doc-bar.js), Find (find.js), and the way through a comparison's changes (compare-steps.js). */
+/* (Every mark is laid over, not multiplied in: that only darkens, so on a dark page none showed.) */
+.mark { position: absolute; border-radius: 2px; background: rgb(255 208 0 / 0.45); }
+.mark.current { background: rgb(255 122 0 / 0.6); }
+
+button { all: unset; box-sizing: border-box; cursor: default; }
+.icon { flex: none; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; }
+.icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+button:hover { background: var(--hover); }
+button:disabled { opacity: 0.35; pointer-events: none; }
+#find { position: fixed; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); border-radius: 9px; font-size: 12px; -webkit-user-select: none; user-select: none; }
+/* Find floats over the pages, moving nothing (the user's choice, 2026-12-18), dragged by any part
+   of it but its field and buttons. */
+#find { z-index: 11; display: flex; align-items: center; gap: 2px; padding: 3px 3px 3px 6px; touch-action: none; width: 300px; max-width: calc(100% - 24px); box-sizing: border-box; }
+#find-text { all: unset; flex: 1; min-width: 0; font-size: 13px; -webkit-user-select: text; user-select: text; cursor: text; }
+#find .grip { flex: none; width: 12px; height: 20px; margin-right: 4px; fill: var(--muted); opacity: 0.7; }
+#find-count { color: var(--muted); padding: 0 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The row along the bottom (doc-bar.js), as the Electron app's: its colours, sizes and capsules. */
+#bar { position: relative; flex: none; display: flex; align-items: center; background: light-dark(#dcdce1, #1f1f22); font-size: 13px; -webkit-user-select: none; user-select: none; }
+.capsule { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid light-dark(#e2e2e7, #3a3a3f); border-radius: 9px; background: color-mix(in srgb, var(--page-bg) 82%, transparent); box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); }
+#bar .capsule:has(> #draft[hidden]) { display: none; }
+#bar button { transition: background-color 0.12s ease, color 0.12s ease; }
+#draft { display: flex; align-items: center; gap: 6px; height: 26px; max-width: calc(100vw - 26px); padding: 0 8px 0 10px; border-radius: 7px; font-weight: 500; }
+#draft-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#draft svg { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#draft[aria-expanded="true"] { background: var(--hover); }
+#view-controls { position: absolute; left: 50%; transform: translateX(-50%); }
+#view-controls .icon { color: var(--muted); }
+#view-controls .icon:hover { color: var(--text); }
+#view-controls .icon[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#zoom-reset { min-width: 48px; height: 26px; padding: 0 4px; border-radius: 6px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+#layout-divider { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
+#bar button:focus-visible, .draft-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* What can be done about a draft: the way to its preview, and a preview's, at the right, all in the
+ * Electron app's places. Where they don't fit beside the draft's name, they go under it. */
+#bar { flex-wrap: wrap; height: auto; min-height: 44px; box-sizing: border-box; gap: 4px 12px; padding: 5px 10px; }
+#bar .words { height: 26px; padding: 0 10px; border-radius: 7px; line-height: 26px; white-space: nowrap; font-weight: 500; }
+#to-preview { color: var(--accent); }
+#preview-controls, #deciding { margin-left: auto; }
+#deciding:not([hidden]) + #preview-controls { margin-left: 0; }
+#to-decide { color: var(--accent); }
+#to-decide[aria-expanded="true"] { background: var(--hover); }
+#suggestions { position: fixed; z-index: 12; right: 8px; bottom: 42px; box-sizing: border-box; width: min(340px, 100vw - 16px); max-height: calc(100vh - 60px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px var(--border), 0 12px 32px rgb(0 0 0 / 0.26); font-size: 13px; -webkit-user-select: none; user-select: none; }
+#suggestions button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; }
+#suggestions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#suggestions svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); }
+#suggestions .accepted svg { color: light-dark(#1e8c4b, #4fc47f); }
+#suggestions .rejected { color: var(--muted); }
+#suggestions .rejected svg { color: inherit; }
+#suggestions span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#suggestions small { color: var(--muted); font-size: 11.5px; }
+#compare-with[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#accept { line-height: 26px; }
+.pill { display: inline; margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 11px; font-weight: 600; font-style: normal; }
+
+/* The drafts to choose from, opened upwards from the draft's name. */
+#drafts { position: fixed; z-index: 12; left: 8px; bottom: 42px; display: grid; gap: 6px; box-sizing: border-box; width: min(320px, 100vw - 16px); max-height: calc(100vh - 60px); overflow: auto; padding: 8px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px var(--border), 0 2px 4px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.26); font-size: 13px; line-height: 1.4; -webkit-user-select: none; user-select: none; }
+#drafts .heading { margin: 6px 4px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.draft-option { display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.draft-option span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; color: var(--muted); }
+.draft-option[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.draft-option[aria-checked="true"] strong { color: var(--accent); }
+
+/* A draft preview compared with the draft it was written from. */
+#compare-room { display: none; position: relative; flex: 1; min-height: 0; }
+.comparing #compare-room { display: block; }
+.compare-head { position: sticky; bottom: 10px; flex: none; margin: auto 0 10px; z-index: 5; display: flex; justify-content: center; align-items: center; gap: 10px; padding: 0 12px; font-size: 12px; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.compare-head > * { pointer-events: auto; background: var(--panel); min-width: 0; }
+.compare-head .side { display: block; padding: 6px 12px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.compare-head .side::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: #28af55; }
+.compare-head .side.removed::before { background: #e23c3c; }
+.compare-head .status { width: 112px; color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 460px) { .compare-head { gap: 6px; padding: 0 8px; } .compare-head .side { padding: 6px 8px; font-size: 11px; } .compare-head .status { width: 98px; } }
+.change { transition: opacity 0.15s ease; }
+.stepping .change:not(.current) { opacity: 0.25; }
+#changes { position: absolute; top: 0; bottom: 0; right: 0; width: 10px; pointer-events: none; }
+#changes i { position: absolute; width: 4px; height: 4px; margin-top: -2px; border-radius: 1px; }
+#changes .removed { left: 0; background: #e23c3c; }
+#changes .added { right: 0; background: #28af55; }
+#changes .dim { opacity: 0.35; }
