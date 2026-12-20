@@ -25,7 +25,6 @@
   html { height: 100%; overflow: hidden; background: transparent linear-gradient(transparent, transparent); }
   body { position: absolute; left: 0; right: 0; bottom: 0; height: 39px; margin: 0; overflow: hidden; background: var(--bar-bg); color: var(--muted);
     font: 13px -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; -webkit-user-select: none; cursor: default; }
-  /* The focus line: short, centred, just above the card. */
   /* The top of a resize edge pointed at, in the same band (under the card's page, the window
    * draws the rest): the whole top, or a top corner's piece. */
   html.focused:not(.editing)[data-lit]::after { content: ''; position: fixed; top: 0; height: 2px; background: var(--accent); z-index: 1;
@@ -33,7 +32,9 @@
   html[data-lit="n"]::after { left: 0; right: 0; }
   html[data-lit="nw"]::after { left: 0; width: 16px; }
   html[data-lit="ne"]::after { right: 0; width: 16px; }
-  html.focused:not(.editing)::before { content: ''; position: fixed; top: 0; left: 50%; width: min(40%, 160px); height: 2px; transform: translateX(-50%); border-radius: 1px; background: var(--accent); transition: opacity 0.12s; }
+  /* The focus line: short, centred, a pill half over the card's top edge, as the window's other bars
+   * are over theirs (the user's choice, 2026-12-20; it was thin and just above it). */
+  html.focused:not(.editing)::before { content: ''; position: fixed; z-index: 1; bottom: 37px; left: 50%; width: min(40%, 160px); height: 4px; transform: translateX(-50%); border-radius: 2px; background: var(--accent); transition: opacity 0.12s; }
   /* Hidden while a card's edge is lit to resize (the user's choice, 2026-12-14), as the tab's pill is. */
   html.quiet::before { opacity: 0; }
   body { display: flex; align-items: center; gap: 6px; box-sizing: border-box; padding-left: 6px; padding-right: 4px; border: 1px solid var(--divider); border-bottom: 0; }

@@ -153,7 +153,7 @@ const leastFor = (box) => { const { W, H } = board(); return clamp(Math.max(FACE
 // don't land alike (the user's choice: a uniform look doesn't look good): [its least scale, how
 // far in from the edge it settles, how far down the side it starts], each 0 to 1.
 const vary = (box) => (box.v ??= [Math.random(), Math.random(), Math.random()]);
-const SHIFT_FADE = 120, SIDE_ROOM = 0.3, SIDE_FIT = 0.75, SMALLEST_BY = 0.03, LEAST = 0.18, SNAP_TOP = 16, GAP = 8, GRIP = 8, GRIP_OUT = 8, CASCADE = 40, HALF_GAP = 8, OUTLINE = 2;
+const SHIFT_FADE = 120, SIDE_ROOM = 0.3, SIDE_FIT = 0.75, SMALLEST_BY = 0.03, LEAST = 0.18, SNAP_TOP = 16, GAP = 12, GRIP = 8, GRIP_OUT = 8, CASCADE = 40, HALF_GAP = 12, OUTLINE = 2; // (the gaps 12, the user's choice, 2026-12-20: the card bar and the focus line touched in 8)
 // The window's corner radius, asked of macOS at the start; a card in its bottom corners follows it.
 let windowRadius = 16;
 
@@ -1988,7 +1988,7 @@ function cornersOf(t, f) {
   if (t.full || !box) return [0, 0, 0, 0];
   if (!box.snap) return Array(4).fill(looseRound(f.s));
   if (sidesOpen(t)) return [0, 0, 0, 0];
-  const r = Math.max(windowRadius - GAP, 4), [i, n] = slotOf(box.snap);
+  const r = Math.max(windowRadius - GAP, 8), [i, n] = slotOf(box.snap);
   return [i === 0 ? r : 0, i === n - 1 ? r : 0, 0, 0];
 }
 
@@ -2252,7 +2252,7 @@ function showOverlay(rects) {
   const { W } = board();
   // Square, as a card in a column is, but for a bottom corner by the window's, which follows its
   // curve; or as the card it's over (`round`).
-  const round = Math.max(windowRadius - GAP, 4);
+  const round = Math.max(windowRadius - GAP, 8);
   overlayRects = rects.map((r) => ({ ...r, round: r.round ?? [r.x <= GAP + 0.5 ? round : 0, r.x + r.w >= W - GAP - 0.5 ? round : 0] }));
   syncOverlay();
 }
