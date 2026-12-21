@@ -6,6 +6,7 @@ mod manager;
 mod reading;
 mod render;
 mod suggest;
+mod table;
 mod threads;
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, sync::Mutex};
@@ -983,7 +984,7 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   // A document card's page too goes from one to the next (the documents, one of them),
   // and back.
   #[cfg(target_os = "macos")]
-  let goes = web_card || (label.starts_with("v-") && ["documents.html", "pdf.html", "note.html"].iter().any(|p| url.starts_with(p)));
+  let goes = web_card || (label.starts_with("v-") && ["documents.html", "pdf.html", "note.html", "table.html"].iter().any(|p| url.starts_with(p)));
   let target = if site { WebviewUrl::External(Url::parse(&url).map_err(|e| e.to_string())?) } else { WebviewUrl::App(url.into()) };
   let bar = app.clone();
   let mut builder = WebviewBuilder::new(&label, target)
@@ -2461,7 +2462,7 @@ fn update_restart(app: tauri::AppHandle) {
 }
 
 /// The kinds of new card, as the menus name them.
-const NEW_CARDS: [(&str, &str); 4] = [("web", "Web"), ("pdf", "PDF"), ("note", "Markdown"), ("thread", "Thread")];
+const NEW_CARDS: [(&str, &str); 5] = [("web", "Web"), ("pdf", "PDF"), ("note", "Markdown"), ("table", "Table"), ("thread", "Thread")];
 
 /// The app's menu: its own Close Card (⌘W), which the bar's page does (a card, then its tab, then
 /// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
@@ -2482,8 +2483,8 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   // (New Card… brings up the three, to drag one out; the others open one: the user's choice, 2026-12-19.)
   let new_card = MenuItem::with_id(app, "new-card", "New Card…", true, Some("CmdOrCtrl+N"))?;
   let kinds = NEW_CARDS.map(|(kind, name)| MenuItem::with_id(app, format!("new-card-{kind}"), format!("New {name} Card"), true, None::<&str>));
-  let [web, pdf, note, thread] = kinds;
-  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &new_card, &web?, &pdf?, &note?, &thread?, &sep()?, &close])?;
+  let [web, pdf, note, table, thread] = kinds;
+  let file = Submenu::with_items(app, "File", true, &[&new_tab, &sep()?, &new_card, &web?, &pdf?, &note?, &table?, &thread?, &sep()?, &close])?;
   let edit = Submenu::with_items(app, "Edit", true, &[
     &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
     &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
@@ -2509,7 +2510,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {

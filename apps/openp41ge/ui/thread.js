@@ -37,8 +37,8 @@ function say(where, ai, list) {
   const all = tab?.documents ?? [], read = all.filter((p) => !p.apart).length, { name, maker } = AIS[ai];
   // (A passage the user picked is sent even from a document kept out: said so.)
   const sent = `${about ? ', and the passage above, are' : ' is'} sent to ${maker}, and can be used in any of this tab’s threads.`;
-  if (!all.length) return where.replaceChildren(`${name} can read PDFs and Markdown in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
-  const what = all.every((d) => d.kind === 'pdf') ? 'PDF' : all.length === 1 ? 'Markdown' : 'document';
+  if (!all.length) return where.replaceChildren(`${name} can read PDFs, Markdown and tables in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
+  const what = all.every((d) => d.kind === 'pdf') ? 'PDF' : all.every((d) => d.kind === 'table') ? 'table' : all.length === 1 ? 'Markdown' : 'document';
   const open = el('button', 'link', all.length === 1 ? (read ? `the ${what}` : what) : read === all.length ? `the ${all.length} ${what}s` : read ? `${read} of the ${all.length} ${what}s` : `${all.length} ${what}s`);
   open.type = 'button';
   open.addEventListener('click', () => (list.querySelector('.choose') ? list.replaceChildren() : choose(list)));
@@ -64,7 +64,7 @@ function choose(list) {
 function readings(did) {
   const all = new Map();
   for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise'].includes(d.what))) {
-    const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note', read: new Set(), see: new Set(), find: new Set() };
+    const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table', read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
   }

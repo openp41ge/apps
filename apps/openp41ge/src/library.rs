@@ -6,8 +6,9 @@
 //!
 //! One whose kind is "note" is Markdown, each of its drafts kept as docs/<id>.md, and shown by a
 //! Markdown card (ui/note.js). PDFs and Markdown are listed apart, each in a card of its own, with
-//! folders of their own: a folder's `kind` is "note" or, if it has none, "pdf" (the user's choice,
-//! 2026-12-21, in place of one document card for both).
+//! folders of their own: a folder's `kind` is "note", "table" or, if it has none, "pdf" (the user's
+//! choice, 2026-12-21, in place of one document card for both). One whose kind is "table" is a table
+//! (table.rs), each draft kept as docs/<id>.table.
 //!
 //! A variation other than the original is the document for a purpose (a CV for one job): `purpose`, in
 //! the user's words, and a line of drafts of its own, beginning with those up to the one it was made
@@ -26,6 +27,10 @@ use tauri::Emitter;
 /// Held while the file is read, changed and written.
 static LOCK: Mutex<()> = Mutex::new(());
 
+/// The file a draft of a document of this kind is kept in: Markdown's text, a table's, or a PDF.
+pub fn ext_of(kind: &str) -> &'static str { match kind { "note" => "md", "table" => crate::table::EXT, _ => "pdf" } }
+/// The kind a document's in the lists as.
+fn kind_of(document: &Value) -> &'static str { match document["kind"].as_str() { Some("note") => "note", Some("table") => "table", _ => "pdf" } }
 fn empty() -> Value { json!({ "version": 1, "folders": [], "documents": [] }) }
 fn list<'a>(library: &'a Value, what: &str) -> &'a [Value] { library[what].as_array().map_or(&[], |l| l) }
 fn list_mut<'a>(library: &'a mut Value, what: &str) -> &'a mut Vec<Value> {
@@ -81,7 +86,7 @@ fn read(app: &tauri::AppHandle) -> Result<Value, String> {
   let mut found = vec![];
   for info in docs_dir(app).ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
     let Some(info) = fs::read_to_string(&info).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && ["pdf", "md"].iter().any(|ext| doc_file(app, id, ext).is_ok_and(|f| f.exists()))) else { continue };
+    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && ["pdf", "md", crate::table::EXT].iter().any(|ext| doc_file(app, id, ext).is_ok_and(|f| f.exists()))) else { continue };
     found.push(document(id, info["name"].as_str().unwrap_or("Document"), info["kind"].as_str().unwrap_or("pdf"), given_at(id)));
   }
   if !found.is_empty() {
@@ -147,10 +152,10 @@ fn place_of<'a>(library: &'a Value, draft: &str, read_in: Option<&str>) -> Optio
 
 /// What a change to the document in a card would be made to: the variation's newest, be that its
 /// preview or its last draft, with its source: a PDF's HTML, if the AI wrote it, or Markdown's own
-/// text (`note`). `old`: the card shows neither, but a
+/// text (`note`), or a table's (`kind`). `old`: the card shows neither, but a
 /// draft others were written from since. `called`: its name, and its variation's, for telling it from
 /// another; `link`: what opens it; `purpose`: what its variation's for. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
-pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub note: bool, pub source: Option<String> }
+pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub note: bool, pub kind: &'static str, pub doc: String, pub source: Option<String> }
 pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Result<Latest, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let library = read(app)?;
@@ -158,16 +163,17 @@ pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Res
   let drafts = list(variation, "drafts");
   let last = drafts.last().and_then(|d| d["id"].as_str()).unwrap_or("");
   let (preview, id) = match variation["preview"]["id"].as_str() { Some(id) => (true, id), None => (false, last) };
-  let note = document["kind"] == "note";
-  let source = fs::read_to_string(doc_file(app, id, if note { "md" } else { "html" })?).ok();
+  let kind = kind_of(document);
+  let note = kind == "note";
+  let source = fs::read_to_string(doc_file(app, id, if kind == "pdf" { "html" } else { ext_of(kind) })?).ok();
   let name = document["name"].as_str().unwrap_or("Document");
   let called = if variation["id"] == "original" { name.to_string() } else { format!("{name} ({})", variation["name"].as_str().unwrap_or("a variation")) };
   let link = format!("openp41ge://card/{}{}", document["id"].as_str().unwrap_or(""), if variation["id"] == "original" { String::new() } else { format!("?variation={}", variation["id"].as_str().unwrap_or("")) });
-  Ok(Latest { link, name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), note, source })
+  Ok(Latest { link, name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), note, kind, doc: document["id"].as_str().unwrap_or("").into(), source })
 }
 /// Keeps the next draft, as the AI wrote it, for the user to look at: the variation's preview, in
 /// place of one already waiting. `source`: its HTML, with the `pdf` made from it, or with none, its
-/// Markdown. `was`: the latest it was written from, which must still be that.
+/// Markdown or table. `was`: the latest it was written from, which must still be that.
 /// Gives its id, and which draft it would be.
 pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: &str, source: &str, pdf: Option<&[u8]>, summary: &str, thread: &str) -> Result<(String, usize), String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -175,13 +181,14 @@ pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: 
   let (document, its) = place_of(&library, draft, read_in).ok_or("that document is no longer kept")?;
   // (Its variation deleted meanwhile, it's never written to another.)
   if read_in.is_some_and(|v| its["id"] != v) { return Err("that variation is no longer kept".into()); }
-  if (document["kind"] == "note") != pdf.is_none() { return Err("that’s not the kind of document it is".into()); }
+  let kind = kind_of(document);
+  if (kind == "pdf") != pdf.is_some() { return Err("that’s not the kind of document it is".into()); }
   let (doc, name, its) = (document["id"].clone(), document["name"].as_str().unwrap_or("Document").to_string(), its["id"].clone());
   let variation = variation(at(&mut library, "documents", &doc)?, &its)?;
   let last = list(variation, "drafts").last().ok_or("that document has no drafts")?["id"].clone();
   let before = variation["preview"]["id"].as_str().map(String::from);
   if before.as_deref().or(last.as_str()) != Some(was) { return Err("the document has changed since you read it: read its source again and make your change to that".into()); }
-  let id = match pdf { Some(pdf) => write_doc(app, &name, "pdf", json!([]), "pdf", pdf), None => write_doc(app, &name, "note", json!([]), "md", source.as_bytes()) }?.0;
+  let id = match pdf { Some(pdf) => write_doc(app, &name, "pdf", json!([]), "pdf", pdf), None => write_doc(app, &name, kind, json!([]), ext_of(kind), source.as_bytes()) }?.0;
   let html = if pdf.is_some() { doc_file(app, &id, "html").and_then(|f| fs::write(f, source).map_err(|e| e.to_string())) } else { Ok(()) };
   let kept = html.and_then(|_| {
     variation["preview"] = json!({ "id": id, "at": now_ms(), "from": last, "summary": summary, "thread": thread });
@@ -203,9 +210,10 @@ fn carry_threads(app: &tauri::AppHandle, from: &str, to: &str) {
   if let (Some(from), Some(to)) = (print(app, from), print(app, to)) { crate::manager::carry_threads(app, &from, &to); }
 }
 /// What a draft's known by in the threads about it, whichever card shows it: a PDF, by what's in it;
-/// Markdown, by its id (as pdf.js and note.js say).
+/// Markdown or a table, by its id (as pdf.js, note.js and table.js say).
 pub fn print(app: &tauri::AppHandle, id: &str) -> Option<String> {
   if doc_file(app, id, "md").ok()?.exists() { return Some(format!("note:{id}")); }
+  if doc_file(app, id, crate::table::EXT).ok()?.exists() { return Some(format!("table:{id}")); }
   fs::read(doc_file(app, id, "pdf").ok()?).ok().map(|pdf| crate::manager::print_of(&pdf))
 }
 /// A Markdown document the AI's made, as the user asked: its id.
@@ -215,17 +223,32 @@ pub fn new_note(app: &tauri::AppHandle, name: &str, text: &str) -> Result<(Strin
   add(app, &id);
   Ok((id, name))
 }
+/// A table the AI's made, as the user asked: its id.
+pub fn new_table(app: &tauri::AppHandle, name: &str, text: &str) -> Result<(String, String), String> {
+  let name = clean(&name.into())?;
+  let id = write_doc(app, &name, "table", json!([]), crate::table::EXT, text.as_bytes())?.0;
+  add(app, &id);
+  Ok((id, name))
+}
+/// A table's newest draft the user's accepted, by the table's own id (as a link column has it).
+pub fn table_of(app: &tauri::AppHandle, doc: &str) -> Option<(String, Value)> {
+  let library = { let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner()); read(app).ok()? };
+  let document = list(&library, "documents").iter().find(|d| d["id"] == doc && d["kind"] == "table")?;
+  let last = list(&document["variations"][0], "drafts").last()?["id"].as_str()?.to_string();
+  let t = crate::table::parse(&fs::read_to_string(doc_file(app, &last, crate::table::EXT).ok()?).ok()?).ok()?;
+  Some((document["name"].as_str().unwrap_or("Table").into(), t))
+}
 /// A draft's files, deleted. (What's known of it first: that's what `read` finds one left behind by.)
 fn remove(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-  for ext in ["json", "pdf", "html", "md"] {
+  for ext in ["json", "pdf", "html", "md", crate::table::EXT] {
     let file = doc_file(app, id, ext)?;
     if file.exists() { fs::remove_file(file).map_err(|e| format!("It couldn’t be deleted: {e}."))?; }
   }
   Ok(())
 }
 
-/// Which list a folder's in: "note" (Markdown) or "pdf".
-fn folder_kind(folder: &Value) -> &'static str { if folder["kind"] == "note" { "note" } else { "pdf" } }
+/// Which list a folder's in: "note" (Markdown), "table" or "pdf".
+fn folder_kind(folder: &Value) -> &'static str { kind_of(folder) }
 /// One change the user made, and the files it leaves nothing for.
 fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<String>, String> {
   let id = &change["id"];
@@ -241,7 +264,7 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
   match change["do"].as_str().unwrap_or("") {
     "folder-new" => {
       let (name, parent) = (clean(&change["name"])?, place(library)?);
-      let kind = if change["kind"] == "note" { "note" } else { "pdf" };
+      let kind = kind_of(change);
       fits(library, &parent, kind)?;
       list_mut(library, "folders").push(json!({ "id": new_id, "name": name, "parent": parent, "kind": kind }));
     }
@@ -276,7 +299,7 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     "rename" => at(library, "documents", id)?["name"] = clean(&change["name"])?.into(),
     "move" => {
       let to = place(library)?;
-      let kind = if at(library, "documents", id)?["kind"] == "note" { "note" } else { "pdf" };
+      let kind = kind_of(at(library, "documents", id)?);
       fits(library, &to, kind)?;
       at(library, "documents", id)?["folder"] = to;
     }
@@ -338,6 +361,10 @@ pub fn note_text(bytes: &[u8]) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn note_read(app: tauri::AppHandle, id: String) -> Result<String, String> {
   fs::read_to_string(doc_file(&app, &id, "md")?).map_err(|_| "it’s no longer kept on this Mac".into())
+}
+#[tauri::command(async)]
+pub fn table_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
+  crate::table::parse(&fs::read_to_string(doc_file(&app, &id, crate::table::EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)
 }
 #[tauri::command(async)]
 pub fn library(app: tauri::AppHandle) -> Result<Value, String> {

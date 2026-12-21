@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Table</title>
+<link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="ask.css">
+<link rel="stylesheet" href="buttons.css">
+<link rel="stylesheet" href="passages.css">
+<link rel="stylesheet" href="doc-bar.css">
+<style>
+  /* A table card's page (table.js): a table of the library's, as Notion's databases are (the user's
+   * choice, 2026-12-21), its columns typed. It's read, not typed in: changing it is the AI's, as
+   * Markdown's is (the user's choice, 2026-12-20). */
+  :root { color-scheme: light dark; --page-bg: light-dark(#fff, #1c1c1f); --bg: light-dark(#fff, #232326); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#0a66d8, #5aa2ff);
+    --border: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.11)); --tile: light-dark(rgb(0 0 0 / 0.035), rgb(255 255 255 / 0.05)); --panel: light-dark(#fff, #2a2a2d); --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.09)); --zoom: 1; }
+  html { overflow: hidden; overscroll-behavior: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  #scroll { flex: 1; min-height: 0; overflow: scroll; overscroll-behavior: contain; outline: none; }
+  .grid-page { box-sizing: border-box; width: max-content; min-width: 100%; padding: 18px 24px 40vh; font-size: calc(13.5px * var(--zoom)); position: relative; cursor: default; -webkit-user-select: text; user-select: text; }
+  .grid-page .empty { color: var(--muted); font-size: 14px; }
+  .grid-page table { border-collapse: separate; border-spacing: 0; line-height: 1.45; }
+  .grid-page th, .grid-page td { box-sizing: border-box; min-width: 8em; max-width: 24em; padding: 0.5em 0.85em; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .grid-page tr > :last-child { border-right: 0; }
+  .grid-page th { position: sticky; top: 0; z-index: 1; background: var(--page-bg); color: var(--muted); font-weight: 500; white-space: nowrap; border-bottom-color: light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.17)); }
+  .grid-page th svg { width: 1.05em; height: 1.05em; margin: 0 0.4em -0.17em 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .grid-page th .name { color: var(--text); }
+  .grid-page td:first-child { font-weight: 550; }
+  .grid-page td.number { text-align: right; font-variant-numeric: tabular-nums; }
+  .grid-page td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .grid-page .text { white-space: pre-wrap; }
+  .grid-page .pill { display: inline-block; max-width: 100%; padding: 0 0.55em; border-radius: 0.35em; line-height: 1.5; background: hsl(var(--hue) 70% 50% / 0.17); color: light-dark(hsl(var(--hue) 55% 30%), hsl(var(--hue) 70% 78%)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+  .grid-page .pill.plain { --hue: 230; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.1)); color: var(--text); }
+  .grid-page .chips { display: flex; flex-wrap: wrap; gap: 0.3em; }
+  .grid-page button.pill { all: unset; display: inline-block; max-width: 100%; padding: 0 0.55em; border-radius: 0.35em; line-height: 1.5; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.1)); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline 1px light-dark(rgb(0 0 0 / 0.25), rgb(255 255 255 / 0.3)); text-underline-offset: 0.2em; }
+  .grid-page button.pill:hover { background: var(--hover); }
+  .grid-page .box { display: inline-block; width: 1.05em; height: 1.05em; margin-top: 0.2em; border: 1.5px solid light-dark(rgb(0 0 0 / 0.3), rgb(255 255 255 / 0.35)); border-radius: 0.25em; box-sizing: border-box; vertical-align: top; }
+  .grid-page .box.on { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.6L12 5.6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; }
+  .grid-page .gone-to { color: var(--muted); font-style: italic; }
+  .grid-page .found { background: light-dark(rgb(255 200 0 / 0.28), rgb(255 200 0 / 0.2)); }
+  .grid-page .found.current { background: light-dark(rgb(255 160 0 / 0.55), rgb(255 170 0 / 0.45)); }
+  /* A draft preview compared (table-compare.js): rows and columns gone or new, and cells changed. */
+  .comparing #scroll { display: none; }
+  #compare { display: flex; flex-direction: column; height: 100%; overflow: scroll; overscroll-behavior: contain; outline: none; }
+  #compare .grid-page { flex: none; min-height: 0; padding-bottom: 30px; }
+  .grid-page .change { text-decoration: none; }
+  .grid-page .added { background: rgb(40 175 85 / 0.2); }
+  .grid-page .removed { background: rgb(226 60 60 / 0.16); }
+  .grid-page .removed:is(td, th) { color: var(--muted); }
+  .grid-page .removed:is(td, th) > * { opacity: 0.75; }
+  .grid-page del.removed { background: rgb(226 60 60 / 0.22); text-decoration: line-through; text-decoration-color: rgb(226 60 60 / 0.8); border-radius: 3px; }
+  .grid-page ins.added { background: rgb(40 175 85 / 0.26); border-radius: 3px; }
+  .grid-page :is(del, ins) { display: inline-block; padding: 0 2px; }
+  .grid-page del + ins { margin-left: 4px; }
+  .stepping .grid-page .added:not(.current) { background: rgb(40 175 85 / 0.1); }
+  .stepping .grid-page .removed:not(.current) { background: rgb(226 60 60 / 0.08); }
+  .grid-page .change.current { outline: 2px solid #0a6cff; outline-offset: -2px; }
+</style>
+</head>
+<body>
+<div id="scroll"><div id="page" class="grid-page"></div></div>
+<div id="compare-room"><div id="compare" tabindex="-1" role="region" aria-label="Comparison"></div><div id="changes" aria-hidden="true"></div></div>
+<script src="tooltips.js"></script>
+<script type="module" src="table.js"></script>
+</body>
+</html>
