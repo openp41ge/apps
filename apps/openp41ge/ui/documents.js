@@ -17,7 +17,7 @@ const FOLDER = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 
 const PAGE = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>';
 const ICONS = {
   folder: line(15, FOLDER),
-  document: line(15, `${PAGE}<path d="M9 13h6M9 17h4"/>`),
+  document: line(15, '<path d="M2.5 17V7h2.8a2.6 2.6 0 0 1 0 5.2H2.5"/><path d="M10 7v10h1.4a4.2 5 0 0 0 0-10Z"/><path d="M18 17V7h4M18 12h3.2"/>'), // (a PDF's letters, as its card's icon)
   note: line(15, '<path d="M3 18V6.5l5 6 5-6V18M19 7v10.5M15.8 14.4 19 17.6l3.2-3.2"/>'),
   newFolder: line(16, `${FOLDER}<path d="M12 11v5M9.5 13.5h5"/>`),
   newDocument: line(16, `${PAGE}<path d="M12 11.5v6M9 14.5h6"/>`),
