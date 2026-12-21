@@ -17,7 +17,7 @@ const FOLDER = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 
 const PAGE = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>';
 const ICONS = {
   folder: line(15, FOLDER),
-  document: line(15, '<path d="M2.5 17V7h2.8a2.6 2.6 0 0 1 0 5.2H2.5"/><path d="M10 7v10h1.4a4.2 5 0 0 0 0-10Z"/><path d="M18 17V7h4M18 12h3.2"/>'), // (a PDF's letters, as its card's icon)
+  document: line(15, '<path d="M7 10.5V4a2 2 0 0 1 2-2h7l5 5v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2"/><path d="M16 2v5h5"/><path d="M2.5 18.5v-6h1.9a1.6 1.6 0 0 1 0 3.2H2.5"/><path d="M8 12.5v6h.9a2.6 3 0 0 0 0-6Z"/><path d="M13.5 18.5v-6h3M13.5 15.5h2.4"/>'), // (as its card's icon)
   note: line(15, '<path d="M3 18V6.5l5 6 5-6V18M19 7v10.5M15.8 14.4 19 17.6l3.2-3.2"/>'),
   newFolder: line(16, `${FOLDER}<path d="M12 11v5M9.5 13.5h5"/>`),
   newDocument: line(16, `${PAGE}<path d="M12 11.5v6M9 14.5h6"/>`),
@@ -33,8 +33,9 @@ const icon = (name) => {
 };
 
 const OF = new URLSearchParams(location.search).get('of') === 'note' ? 'note' : 'pdf', NOTES = OF === 'note';
-const LIST = NOTES ? 'Markdown' : 'PDFs';
-document.title = LIST;
+// (The card says which it is, in its head: the first column is all of them, by that name.)
+document.title = NOTES ? 'Markdown' : 'PDFs';
+const LIST = 'All';
 const ours = (d) => (d.kind === 'note') === NOTES, ourFolder = (f) => (f.kind === 'note') === NOTES;
 // (Only this kind's, as if there were no others.)
 const only = (all) => all && { ...all, documents: all.documents.filter(ours), folders: all.folders.filter(ourFolder) };
@@ -245,7 +246,7 @@ function fillFolder(list, sorted, place, open) {
   list.dataset.drop = place ?? TOP;
   list.oncontextmenu = (e) => { e.preventDefault(); openMenu(e, [...(NOTES ? [] : [['New Document', () => startNaming({ parent: place, document: true })]]), ['New Folder', () => startNaming({ parent: place })]]); };
   if (naming && 'parent' in naming && naming.parent === place) {
-    if (naming.document) nameRow(list, 'document', '', 'Document name', (name) => newDocument(name, place));
+    if (naming.document) nameRow(list, null, '', 'Document name', (name) => newDocument(name, place));
     else nameRow(list, 'folder', '', 'Folder name', (name) => change({ do: 'folder-new', name, to: place, kind: OF }));
   }
   else if (!inside.length) list.append(el('li', 'empty', place ? `Nothing in here yet. To move ${NOTES ? 'one' : 'a document'} in, hold it and drag it onto the folder.` : NOTES ? 'No Markdown yet. Drop a .md file on openp41ge, or ask your AI to write one, and it’s kept here.' : 'No PDFs yet. Drop a PDF, or a Word, Excel or PowerPoint file, on openp41ge and it opens, and is kept here.'));
@@ -257,8 +258,8 @@ function fillFolder(list, sorted, place, open) {
         menu: [['Rename', () => startNaming({ folder: folder.id })], null, ['Delete Folder', () => deleteFolder(folder), true]] });
     } else {
       const note = doc.kind === 'note';
-      if (naming?.doc === doc.id) { nameRow(list, note ? 'note' : 'document', doc.name, note ? 'Name' : 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
-      row(list, { glyph: note ? 'note' : 'document', title: doc.name, leads: !note, pill: waitsOn(doc.variations), meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => (note ? openNote(doc) : choose({ folder: place, doc: doc.id })), drag: `document:${doc.id}`,
+      if (naming?.doc === doc.id) { nameRow(list, null, doc.name, note ? 'Name' : 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
+      row(list, { title: doc.name, leads: !note, pill: waitsOn(doc.variations), meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => (note ? openNote(doc) : choose({ folder: place, doc: doc.id })), drag: `document:${doc.id}`,
         menu: [['Rename', () => startNaming({ doc: doc.id })], null, ['Delete…', () => deleteDocument(doc), true]] });
     }
   }
