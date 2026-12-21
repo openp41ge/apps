@@ -5,7 +5,9 @@
 //! its PDF's in docs/, and a document's is its original's.
 //!
 //! One whose kind is "note" is Markdown, each of its drafts kept as docs/<id>.md, and shown by a
-//! Markdown card (ui/note.js).
+//! Markdown card (ui/note.js). PDFs and Markdown are listed apart, each in a card of its own, with
+//! folders of their own: a folder's `kind` is "note" or, if it has none, "pdf" (the user's choice,
+//! 2026-12-21, in place of one document card for both).
 //!
 //! A variation other than the original is the document for a purpose (a CV for one job): `purpose`, in
 //! the user's words, and a line of drafts of its own, beginning with those up to the one it was made
@@ -222,6 +224,8 @@ fn remove(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
   Ok(())
 }
 
+/// Which list a folder's in: "note" (Markdown) or "pdf".
+fn folder_kind(folder: &Value) -> &'static str { if folder["kind"] == "note" { "note" } else { "pdf" } }
 /// One change the user made, and the files it leaves nothing for.
 fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<String>, String> {
   let id = &change["id"];
@@ -230,10 +234,16 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     let to = change["to"].clone();
     if to.is_null() || list(library, "folders").iter().any(|f| f["id"] == to) { Ok(to) } else { Err("That folder is no longer there.".into()) }
   };
+  // (And only among its own kind's.)
+  let fits = |library: &Value, to: &Value, kind: &str| -> Result<(), String> {
+    if to.is_null() || list(library, "folders").iter().any(|f| f["id"] == *to && folder_kind(f) == kind) { Ok(()) } else { Err("That folder holds another kind.".into()) }
+  };
   match change["do"].as_str().unwrap_or("") {
     "folder-new" => {
       let (name, parent) = (clean(&change["name"])?, place(library)?);
-      list_mut(library, "folders").push(json!({ "id": new_id, "name": name, "parent": parent }));
+      let kind = if change["kind"] == "note" { "note" } else { "pdf" };
+      fits(library, &parent, kind)?;
+      list_mut(library, "folders").push(json!({ "id": new_id, "name": name, "parent": parent, "kind": kind }));
     }
     "folder-rename" => at(library, "folders", id)?["name"] = clean(&change["name"])?.into(),
     // What's in a folder moves up a level: deleting one never deletes a document.
@@ -245,6 +255,8 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     }
     "folder-move" => {
       let to = place(library)?;
+      let kind = folder_kind(at(library, "folders", id)?);
+      fits(library, &to, kind)?;
       let mut above = to.clone();
       // (No more steps than there are folders, should a damaged file go round in a ring.)
       for _ in 0..=list(library, "folders").len() {
@@ -256,12 +268,18 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     // (An empty document, its file written already under this id.)
     "new" => {
       let (name, to) = (clean(&change["name"])?, place(library)?);
+      fits(library, &to, "pdf")?;
       let mut made = document(new_id, &name, "pdf", given_at(new_id));
       made["folder"] = to;
       list_mut(library, "documents").push(made);
     }
     "rename" => at(library, "documents", id)?["name"] = clean(&change["name"])?.into(),
-    "move" => { let to = place(library)?; at(library, "documents", id)?["folder"] = to; }
+    "move" => {
+      let to = place(library)?;
+      let kind = if at(library, "documents", id)?["kind"] == "note" { "note" } else { "pdf" };
+      fits(library, &to, kind)?;
+      at(library, "documents", id)?["folder"] = to;
+    }
     // A variation, for a purpose, from one of another's drafts (`variation`, `draft`).
     "variation-new" => {
       let purpose: String = change["purpose"].as_str().unwrap_or("").trim().chars().take(50_000).collect();
@@ -373,6 +391,17 @@ mod tests {
     assert_eq!(l["documents"][0]["folder"], "f1");
     change(&mut l, &json!({ "do": "folder-delete", "id": "f1" }), "").unwrap();
     assert!(l["documents"][0]["folder"].is_null() && list(&l, "folders").is_empty());
+  }
+  #[test]
+  fn pdfs_and_markdown_keep_to_their_own_folders() {
+    let mut l = filled();
+    list_mut(&mut l, "documents").push(document("d2", "Plan", "note", 6));
+    change(&mut l, &json!({ "do": "folder-new", "name": "Notes", "to": null, "kind": "note" }), "f3").unwrap();
+    assert!(change(&mut l, &json!({ "do": "move", "id": "d2", "to": "f1" }), "").is_err());
+    assert!(change(&mut l, &json!({ "do": "move", "id": "d1797560596677945-0", "to": "f3" }), "").is_err());
+    change(&mut l, &json!({ "do": "move", "id": "d2", "to": "f3" }), "").unwrap();
+    assert!(change(&mut l, &json!({ "do": "folder-move", "id": "f3", "to": "f1" }), "").is_err());
+    assert!(change(&mut l, &json!({ "do": "folder-new", "name": "In", "to": "f1", "kind": "note" }), "f4").is_err());
   }
   #[test]
   fn a_folder_never_goes_inside_itself() {

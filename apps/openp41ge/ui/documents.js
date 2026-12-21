@@ -1,4 +1,5 @@
-// The documents kept: see documents.html. Nothing is chosen but by the user: each column waits
+// The PDFs kept, or the Markdown (`?of=note`): see documents.html. Each has a card of its own, and
+// folders of their own (the user's choice, 2026-12-21, in place of one document card for both). Nothing is chosen but by the user: each column waits
 // for a click to show the next. What's kept, and every change to it, is library.rs's.
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
@@ -31,6 +32,12 @@ const icon = (name) => {
   return holder.firstChild;
 };
 
+const OF = new URLSearchParams(location.search).get('of') === 'note' ? 'note' : 'pdf', NOTES = OF === 'note';
+const LIST = NOTES ? 'Markdown' : 'PDFs';
+document.title = LIST;
+const ours = (d) => (d.kind === 'note') === NOTES, ourFolder = (f) => (f.kind === 'note') === NOTES;
+// (Only this kind's, as if there were no others.)
+const only = (all) => all && { ...all, documents: all.documents.filter(ours), folders: all.folders.filter(ourFolder) };
 let library = null;
 let chosen = { folder: null, doc: null, variation: null };
 let naming = null; // { folder } or { doc } being renamed, or { parent, document? } a new folder or document goes in
@@ -96,7 +103,7 @@ function lookUndecided() {
 
 // Where it was, for coming back to it from a document: kept in the page's address.
 function remember() {
-  const at = new URLSearchParams(Object.entries(chosen).filter(([, v]) => v));
+  const at = new URLSearchParams([['of', OF], ...Object.entries(chosen).filter(([, v]) => v)]);
   history.replaceState(null, '', `?${at}`);
 }
 function choose(next) {
@@ -106,7 +113,7 @@ function choose(next) {
   draw();
 }
 async function change(what) {
-  try { library = await invoke('library_change', { what }); settle(); draw(); } catch (error) { ask(`${error}`); }
+  try { library = only(await invoke('library_change', { what })); settle(); draw(); } catch (error) { ask(`${error}`); }
 }
 // What's chosen that's no longer there, let go; and a document moved, followed to its folder.
 function settle() {
@@ -225,7 +232,7 @@ const openNote = (doc) => { location.href = `note.html?${new URLSearchParams({ n
 // An empty document, chosen once it's made.
 async function newDocument(name, place) {
   const had = new Set(library.documents.map((d) => d.id));
-  try { library = await invoke('library_change', { what: { do: 'new', name, to: place } }); } catch (error) { draw(); ask(`${error}`); return; }
+  try { library = only(await invoke('library_change', { what: { do: 'new', name, to: place } })); } catch (error) { draw(); ask(`${error}`); return; }
   const made = library.documents.find((d) => !had.has(d.id));
   choose({ folder: place, doc: made?.id ?? null });
 }
@@ -236,12 +243,12 @@ function fillFolder(list, sorted, place, open) {
     ...library.documents.filter((d) => (d.folder ?? null) === place).map((doc) => ({ doc, name: doc.name, opened: openedAt(doc), added: doc.added })),
   ]);
   list.dataset.drop = place ?? TOP;
-  list.oncontextmenu = (e) => { e.preventDefault(); openMenu(e, [['New Document', () => startNaming({ parent: place, document: true })], ['New Folder', () => startNaming({ parent: place })]]); };
+  list.oncontextmenu = (e) => { e.preventDefault(); openMenu(e, [...(NOTES ? [] : [['New Document', () => startNaming({ parent: place, document: true })]]), ['New Folder', () => startNaming({ parent: place })]]); };
   if (naming && 'parent' in naming && naming.parent === place) {
     if (naming.document) nameRow(list, 'document', '', 'Document name', (name) => newDocument(name, place));
-    else nameRow(list, 'folder', '', 'Folder name', (name) => change({ do: 'folder-new', name, to: place }));
+    else nameRow(list, 'folder', '', 'Folder name', (name) => change({ do: 'folder-new', name, to: place, kind: OF }));
   }
-  else if (!inside.length) list.append(el('li', 'empty', place ? 'Nothing in here yet. To move a document in, hold it and drag it onto the folder.' : 'No documents yet. Drop a file on openp41ge and it opens, and is kept here.'));
+  else if (!inside.length) list.append(el('li', 'empty', place ? `Nothing in here yet. To move ${NOTES ? 'one' : 'a document'} in, hold it and drag it onto the folder.` : NOTES ? 'No Markdown yet. Drop a .md file on openp41ge, or ask your AI to write one, and it’s kept here.' : 'No PDFs yet. Drop a PDF, or a Word, Excel or PowerPoint file, on openp41ge and it opens, and is kept here.'));
   for (const { folder, doc } of inside) {
     if (folder) {
       if (naming?.folder === folder.id) { nameRow(list, 'folder', folder.name, 'Folder name', (name) => change({ do: 'folder-rename', id: folder.id, name })); continue; }
@@ -279,7 +286,7 @@ function newVariation(doc, from, n = from.drafts.length - 1) {
   const draft = from.drafts[n], which = `${n ? `Draft ${n}` : 'the original'}${from.id === 'original' ? '' : ` in “${from.name}”`}`;
   ask('New variation', `Your AI writes it from ${which} of “${doc.name}”, in a thread beside it, for you to accept or discard. Everything else stays as it is.`, ['Start', async (purpose) => {
     const had = new Set(doc.variations.map((v) => v.id));
-    try { library = await invoke('library_change', { what: { do: 'variation-new', id: doc.id, variation: from.id, draft: draft.id, purpose } }); } catch (error) { ask('It couldn’t be made', `${error}`); return; }
+    try { library = only(await invoke('library_change', { what: { do: 'variation-new', id: doc.id, variation: from.id, draft: draft.id, purpose } })); } catch (error) { ask('It couldn’t be made', `${error}`); return; }
     const made = docOf(doc.id)?.variations.find((v) => !had.has(v.id));
     if (!made) return;
     choose({ ...chosen, doc: doc.id, variation: made.id }); // (where Back comes to)
@@ -299,8 +306,8 @@ function draw() {
   const narrow = innerWidth < 600;
   const shown = path.map((folder, i) => {
     const place = folder?.id ?? null;
-    return { ...column(`folder:${place ?? TOP}`, folder?.name ?? 'Documents', 'documents', (list, sorted) => fillFolder(list, sorted, place, path[i + 1]?.id), {
-      tools: [tool('newFolder', 'New folder', () => startNaming({ parent: place })), tool('newDocument', 'New document', () => startNaming({ parent: place, document: true }))],
+    return { ...column(`folder:${place ?? TOP}`, folder?.name ?? LIST, 'documents', (list, sorted) => fillFolder(list, sorted, place, path[i + 1]?.id), {
+      tools: [tool('newFolder', 'New folder', () => startNaming({ parent: place })), ...(NOTES ? [] : [tool('newDocument', 'New document', () => startNaming({ parent: place, document: true }))])],
     }), stack: i > 0 };
   });
   const doc = docOf(chosen.doc);
@@ -380,7 +387,7 @@ function deleteVariation(doc, v) {
 // --- Starting --------------------------------------------------------------------------------------
 
 listen('library-changed', ({ payload }) => {
-  library = payload.library;
+  library = only(payload.library);
   settle();
   if (!naming) draw();
   lookUndecided();
@@ -388,7 +395,7 @@ listen('library-changed', ({ payload }) => {
 listen('thread', ({ payload }) => { if (payload.suggestion && library) lookUndecided(); });
 listen('thread-gone', () => { if (library && undecided.size) lookUndecided(); });
 try {
-  library = await invoke('library');
+  library = only(await invoke('library'));
   const at = new URLSearchParams(location.search);
   for (const key of Object.keys(chosen)) chosen[key] = at.get(key);
   // (Back from a draft reopened after a restart: the document it's one of, its drafts showing.)

@@ -7,10 +7,13 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
 
 ## Names
 
-- "SmartDoc" is retired: it's a **document card**. (Built 2026-12-19.)
+- "SmartDoc" is retired: it was a **document card** (built 2026-12-19), then split into a **PDF card** and
+  a **Markdown card** (the user's choice, 2026-12-21, built that day): each lists its own kind, with
+  folders of its own, as tables will. One library holds them all, so drafts, variations, threads and
+  links work alike for each.
 - SmartSpec and SmartPrep aren't brought over as apps: a tab's middle and sides are their board
   already, so only their cards were missing.
-- The **Smart app card is gone** from the bar under the cards, the document card in its place, which
+- The **Smart app card is gone** from the bar under the cards, the PDF and Markdown cards in its place, which
   shows all the documents. (Built 2026-12-19.) "Smart apps" stays free for cards users register
   themselves.
 
@@ -18,7 +21,7 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
 
 | Card | What it is |
 |---|---|
-| Document | As now. Word, Excel and PowerPoint files become one. |
+| PDF | As the document card was. Word, Excel, PowerPoint files and pictures become one. |
 | Markdown | Writing, with links to other cards. A Markdown file dropped opens as one, not as a document. |
 | Table | As Notion's databases: simple data, or tables related to each other. |
 | Diagram | Flows and sequences, written by the AI as data and drawn by the app, as SmartSpec's. (proposed) |
@@ -26,7 +29,7 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
 
 **Markdown** (built 2026-12-20)
 - Kept in the library as a document of kind "note", its text as docs/<id>.md, beside the others in
-  Documents. A .md file dropped opens as one.
+  the Markdown card's list. A .md file dropped opens as one.
 - It's read, not typed in: changing it is the AI's. A long press on it, or on words highlighted, begins a
   thread about them, as on a PDF. (The user's choice, 2026-12-20, once typing had been tried. So there's
   no making an empty one by hand, and its boxes aren't ticked by hand.)
@@ -35,18 +38,36 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
 - The AI reads those in its tab, unless they're kept out, as PDFs. It changes one by writing its next
   draft, a preview only the user accepts or discards, and its suggestions are threads beside their
   passages. Any web address the draft adds is said in the thread.
-- It makes new ones when asked: kept in Documents, with a button in the thread to open it.
+- It makes new ones when asked: kept in the Markdown card's list, with a button in the thread to open it.
 - The row along the bottom is a PDF's, without the page layouts. (The user's, 2026-12-20.) A preview is
   compared in one page, what's gone and what's new marked in their places.
 - Only the one line of drafts: no variations yet.
 
 **Tables**
+- A card of their own, listing the tables, with folders of their own, as PDFs and Markdown have. (The
+  user's choice, 2026-12-21.)
 - Columns have types; one type is a link to rows of another table.
 - Each row opens as a Markdown card, with a link of its own. (proposed)
 - A board is a way of viewing a table, grouped by a column such as Status, so SmartPlan needs no
-  card of its own. (proposed)
+  card of its own. (proposed) Its cards can be dragged to another column by hand, as that's
+  convenient, though moving them is mostly the AI's. (The user's choice, 2026-12-21.)
 - An Excel file is a document, with Open as Table in its card's menu.
 - Totals and formulas across tables come later. (proposed)
+- A thread about cells, as SmartSpec's had (the user's choice, 2026-12-21: bring it over; SmartSpec's
+  `cellsCard` in schemas.js, and `targetAt`, `cellsIn` and `markCells` in packages/ui's comments.js,
+  in tw050x/smartdesktop):
+  - A long press on a cell begins a thread about that cell.
+  - The thread's card shows the table, the cells chosen strong and the rest faded, with one line round
+    the shape they make together, opened at them.
+  - Until its first message is sent, clicking or dragging over cells adds them or takes them out, in
+    any shape, not only rectangles (the user's choice then: corners made only rectangles). Dragging does
+    to each cell what the first did, and at least one stays chosen. The table's own card marks them as
+    they change. Once it's sent, it's fixed.
+  - The table's card marks cells that have threads, as passages are marked, and pressing them opens the
+    thread.
+  - The AI is given the cells by row and column, with their words.
+  - The same could do for a Markdown card's tables, whose long press now picks a cell's words.
+    (proposed)
 
 Later, or not at all: a picture card, and audio and video with SmartStudio's timeline, later
 (proposed). Adverts are left out for now. SmartSpec's overview, a map of everything in it with its
