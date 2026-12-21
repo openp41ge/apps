@@ -17,7 +17,7 @@ const FOLDER = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 
 const PAGE = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>';
 const ICONS = {
   folder: line(15, FOLDER),
-  document: line(15, '<path d="M7 10.5V4a2 2 0 0 1 2-2h7l5 5v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2"/><path d="M16 2v5h5"/><path d="M2.5 18.5v-6h1.9a1.6 1.6 0 0 1 0 3.2H2.5"/><path d="M8 12.5v6h.9a2.6 3 0 0 0 0-6Z"/><path d="M13.5 18.5v-6h3M13.5 15.5h2.4"/>'), // (as its card's icon)
+  document: line(15, '<path d="M5 12.5V4.5a2 2 0 0 1 2-2h7l5 5v5"/><path d="M14 2.5v5h5"/><path d="M4 21.5v-6h1.9a1.6 1.6 0 0 1 0 3.2H4"/><path d="M10.25 15.5v6h.9a2.6 3 0 0 0 0-6Z"/><path d="M16.5 21.5v-6h3.5M16.5 18.5h2.8"/>'), // (as its card's icon)
   note: line(15, '<path d="M3 18V6.5l5 6 5-6V18M19 7v10.5M15.8 14.4 19 17.6l3.2-3.2"/>'),
   newFolder: line(16, `${FOLDER}<path d="M12 11v5M9.5 13.5h5"/>`),
   newDocument: line(16, `${PAGE}<path d="M12 11.5v6M9 14.5h6"/>`),
