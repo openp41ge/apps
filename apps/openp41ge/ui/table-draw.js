@@ -161,3 +161,51 @@ export function drawCompared(before, after, names) {
   table.append(top, body);
   return { table, changes: [...byColumn.filter((m) => m.length), ...changes] };
 }
+
+// --- Cells a thread's on ---------------------------------------------------------------------------------
+
+// What's in a cell, as words: as it's drawn, a check's Yes or No, a link's rows by name.
+export function wordsOf(column, value, names) {
+  if (value == null || value === '') return '';
+  if (column.type === 'check') return value ? 'Yes' : 'No';
+  if (column.type === 'link') return (Array.isArray(value) ? value : [value]).map((id) => names?.get(id) || id).join(', ');
+  return cellOf(column, value, names).textContent;
+}
+// Some of a table's rows (`from` to `to`, by place) as words, for a thread's card to show them round
+// the cells it's on: { columns: [{ id, name }], rows: [{ id, cells: { [column]: words } }] }.
+export function asWords(t, names, from = 0, to = Infinity) {
+  const columns = list(t, 'columns');
+  return {
+    columns: columns.map(({ id, name }) => ({ id, name })),
+    rows: list(t, 'rows').slice(Math.max(0, from), to).map((row) => ({ id: row.id, cells: Object.fromEntries(columns.map((c) => [c.id, wordsOf(c, row.cells?.[c.id], names?.get(c.table))])) })),
+  };
+}
+// A cell as the thread keeps it: its row's name, its column's, and what's in it (src/manager.rs puts
+// the row's id before it, for the AI).
+export function cellWords(words, row, column) {
+  const r = words.rows.find((o) => o.id === row), c = words.columns.find((o) => o.id === column);
+  if (!r || !c) return '';
+  const name = r.cells[words.columns[0].id] ?? '';
+  return `“${name || 'Untitled'}”, ${c.name}: ${r.cells[column] || '(empty)'}`;
+}
+// Cells in the order they're read, a row at a time.
+export function inOrder(cells, words) {
+  const row = new Map(words.rows.map((r, i) => [r.id, i])), column = new Map(words.columns.map((c, i) => [c.id, i]));
+  return [...cells].sort((a, b) => (row.get(a.row) ?? 1e9) - (row.get(b.row) ?? 1e9) || (column.get(a.column) ?? 1e9) - (column.get(b.column) ?? 1e9));
+}
+// The line round cells chosen together (`on(td)`), in any shape, as SmartSpec drew it: each side of a
+// chosen cell whose neighbour isn't chosen, on the line between them, so the sides meet at every
+// corner, in or out. Its places are from `origin`'s top left (a DOMRect).
+export function outlineOf(table, on, origin) {
+  const rows = [...(table.tBodies[0]?.rows ?? [])], is = (r, c) => { const td = rows[r]?.cells[c]; return !!td && on(td); };
+  const sides = [], x = (v) => (v - origin.left).toFixed(1), y = (v) => (v - origin.top).toFixed(1);
+  rows.forEach((tr, r) => [...tr.cells].forEach((td, c) => {
+    if (!on(td)) return;
+    const at = td.getBoundingClientRect();
+    if (!is(r - 1, c)) sides.push(`M${x(at.left)} ${y(at.top)}H${x(at.right)}`);
+    if (!is(r + 1, c)) sides.push(`M${x(at.left)} ${y(at.bottom)}H${x(at.right)}`);
+    if (!is(r, c - 1)) sides.push(`M${x(at.left)} ${y(at.top)}V${y(at.bottom)}`);
+    if (!is(r, c + 1)) sides.push(`M${x(at.right)} ${y(at.top)}V${y(at.bottom)}`);
+  }));
+  return sides.join('');
+}

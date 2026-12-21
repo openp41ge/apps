@@ -43,7 +43,7 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
   compared in one page, what's gone and what's new marked in their places.
 - Only the one line of drafts: no variations yet.
 
-**Tables** (the card, its drafts and the AI's tools built 2026-12-21; cells' threads and the board next)
+**Tables** (the card, its drafts, the AI's tools and threads on cells built 2026-12-21; the board next)
 - A card of their own, listing the tables, with folders of their own, as PDFs and Markdown have. (The
   user's choice, 2026-12-21.) Kept as a document of kind "table", each draft as docs/<id>.table
   (JSON: src/table.rs), drawn by ui/table.js.
@@ -59,7 +59,8 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
   convenient, though moving them is mostly the AI's. (The user's choice, 2026-12-21.)
 - An Excel file is a document, with Open as Table in its card's menu.
 - Totals and formulas across tables come later. (proposed)
-- A thread about cells, as SmartSpec's had (the user's choice, 2026-12-21: bring it over; SmartSpec's
+- A thread about cells, as SmartSpec's had (built 2026-12-21: ui/cells.js, and table.js's marks; the
+  user's choice, 2026-12-21: bring it over; SmartSpec's
   `cellsCard` in schemas.js, and `targetAt`, `cellsIn` and `markCells` in packages/ui's comments.js,
   in tw050x/smartdesktop):
   - A long press on a cell begins a thread about that cell.
@@ -71,7 +72,10 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
     they change. Once it's sent, it's fixed.
   - The table's card marks cells that have threads, as passages are marked, and pressing them opens the
     thread.
-  - The AI is given the cells by row and column, with their words.
+  - The AI is given the cells by row and column, with their words, and told they're only some of the
+    table, to read the rest before saying what isn't in them (it said a date was missing when it was
+    only in a cell not picked).
+  - A thread's cells are of the draft it was asked in, as a PDF's passages are.
   - The same could do for a Markdown card's tables, whose long press now picks a cell's words.
     (proposed)
 

@@ -1,7 +1,9 @@
 // A thread card: a new thread and those before it, then the thread itself. It isn't a chat with an
 // AI: it shows a history the app keeps and the tab's manager, an AI, curates (src/manager.rs).
+import { cellsCard } from './cells.js';
 import { quoteCard } from './quote.js';
 import { SUGGESTION } from './suggest-icons.js';
+import { cellWords } from './table-draw.js';
 import { diffText } from './word-diff.js';
 import { written } from './written.js';
 const { invoke } = window.__TAURI__.core;
@@ -301,14 +303,24 @@ async function showSuggestion() {
   b.addEventListener('click', () => openSuggestion(to, b));
   row.append(b);
 }
+const KIND_NAMES = { note: 'Markdown', table: 'table', pdf: 'PDF' };
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 // The passage it's about: among its page's words (`among`), to change, until something's asked.
 function showAbout(where, among = null) {
   if (!about) return where.replaceChildren();
   const pages = about.parts.map((p) => p.page), head = el('header');
-  const go = Object.assign(el('button', 'where', about.kind === 'note' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button', title: `Show it in the ${about.kind === 'note' ? 'Markdown' : 'PDF'}` });
+  const go = Object.assign(el('button', 'where', about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button', title: `Show it in the ${KIND_NAMES[about.kind] ?? 'PDF'}` });
   go.addEventListener('click', () => inPdf(go, false));
   head.append(el('b', '', 'About'), go);
+  // Cells of a table, among the rows round them (cells.js).
+  if (among?.cells) {
+    head.append(el('span', 'hint', 'Click or drag over cells to change it'));
+    return where.replaceChildren(head, cellsCard(among.cells, about.parts, (cells) => {
+      about.parts = cells.map(({ row, column }) => ({ row, column, text: cellWords(among.cells, row, column) }));
+      ask.placeholder = cells.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…';
+      emit('passage-moved', { view: from, parts: about.parts });
+    }));
+  }
   if (among) {
     head.append(el('span', 'hint', 'Drag the pins to change it'));
     const [part] = about.parts;
@@ -333,7 +345,7 @@ function showAbout(where, among = null) {
 let here = 0;
 function inPdf(go, another) {
   clearTimeout(here);
-  here = setTimeout(() => { const was = go.textContent; go.textContent = `Open the ${about.kind === 'note' ? 'Markdown' : 'PDF'} in this tab first`; setTimeout(() => { go.textContent = was; }, 2500); }, 500);
+  here = setTimeout(() => { const was = go.textContent; go.textContent = `Open the ${KIND_NAMES[about.kind] ?? 'PDF'} in this tab first`; setTimeout(() => { go.textContent = was; }, 2500); }, 500);
   emit('passage-show', { ...about, card: CARD, another });
 }
 listen('passage-here', ({ payload }) => { if (payload.card === CARD) clearTimeout(here); });
@@ -348,7 +360,7 @@ function takeLeft() {
   ({ about, from } = left);
   document.body.classList.add('asking');
   showAbout($('about'), left.among);
-  ask.placeholder = 'Ask about this passage…';
+  ask.placeholder = about.kind === 'table' ? (about.parts.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…') : 'Ask about this passage…';
   showAi();
   ask.focus({ preventScroll: true });
   return true;

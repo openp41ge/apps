@@ -41,6 +41,16 @@
   .grid-page .gone-to { color: var(--muted); font-style: italic; }
   .grid-page .found { background: light-dark(rgb(255 200 0 / 0.28), rgb(255 200 0 / 0.2)); }
   .grid-page .found.current { background: light-dark(rgb(255 160 0 / 0.55), rgb(255 170 0 / 0.45)); }
+  /* Cells with threads (table.js): tinted, a button at the first; the cells picked, or a thread's whose
+   * card is open, with one line round them. Under the sticky head. */
+  .grid-page th { z-index: 3; }
+  .grid-page td.threaded:not(.found) { background: rgb(40 130 255 / 0.08); }
+  .grid-page :is(td.picked, td.shown):not(.found) { background: rgb(40 130 255 / 0.2); }
+  .grid-page .marks { position: absolute; inset: 0; pointer-events: none; }
+  .grid-page .marks .to-thread { z-index: 2; pointer-events: auto; padding: 0; border: 0; cursor: pointer; }
+  .grid-page .marks .outline { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; }
+  .grid-page .marks .outline path { fill: none; stroke: #0a6cff; stroke-width: 2; stroke-linecap: square; }
+  .grid-page .marks .outline.picked { animation: picked 160ms ease-out; }
   /* A draft preview compared (table-compare.js): rows and columns gone or new, and cells changed. */
   .comparing #scroll { display: none; }
   #compare { display: flex; flex-direction: column; height: 100%; overflow: scroll; overscroll-behavior: contain; outline: none; }
