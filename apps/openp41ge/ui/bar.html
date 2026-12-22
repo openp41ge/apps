@@ -2086,8 +2086,11 @@ listen('app-active', ({ payload }) => {
   cancelLight();
   if (edgeLit && !resizing) { edgeLit = null; soon(); }
 });
-// With every column holding a card, the gap between two is dragged to move width from one to the
-// other, neither card going under its least width; double-clicked, they're alike again.
+// With every column holding a card, the gap between two is dragged to move width across it: the
+// column it's dragged away from grows, and every column on the side it's dragged into gives at
+// once, each in proportion to what it has above its least width, so they all reach their least
+// together and only then does the gap stop (the user's choice, 2026-12-22: not only the next one).
+// Double-clicked, they're alike again.
 let dividing = null; // the gap being dragged: its left column's index
 function dividers(t) {
   const cols = columnsOf(t);
@@ -2110,18 +2113,26 @@ function dividers(t) {
     node.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || event.detail > 1) return;
       const start = colShares(t, n).slice(), sx = event.clientX;
-      const least = (k) => leastOf(cardOf(cols[k].id)).w / room;
-      const pair = start[b] + start[b + 1];
+      const least = cols.map((c) => leastOf(cardOf(c.id)).w / room);
+      const spare = start.map((w, k) => Math.max(0, w - least[k]));
+      const spareOf = (ks) => ks.reduce((sum, k) => sum + spare[k], 0);
+      const leftOf = [...Array(b + 1).keys()], rightOf = Array.from({ length: n - b - 1 }, (_, i) => b + 1 + i);
       dividing = b;
       dividerLit = b;
       node.classList.add('lit');
       cancelLight();
       edgeLit = null;
       hold(event, (e) => {
-        const left = clamp(start[b] + (e.clientX - sx) / room, least(b), pair - least(b + 1));
+        const d = (e.clientX - sx) / room;
+        // (Dragged right, the columns to the right give and the one left of the gap grows; left,
+        // the other way about.)
+        const [gives, grows] = d > 0 ? [rightOf, b] : [leftOf, b + 1];
+        const can = spareOf(gives), by = Math.min(Math.abs(d), can);
         const w = start.slice();
-        w[b] = left;
-        w[b + 1] = pair - left;
+        if (by > 0) {
+          for (const k of gives) w[k] = start[k] - by * spare[k] / can;
+          w[grows] = start[grows] + by;
+        }
         t.colW = { n, w };
         soon();
       }, () => { dividing = null; render(); });
