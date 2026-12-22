@@ -5,6 +5,9 @@
 //! the PDFs, Markdown and tables opened in it or its AI made in it, are the library's documents
 //! marked with its id (`topic`), listed nowhere but in it (the user's choice, 2026-12-22).
 //!
+//! Put away, it's listed on Home among the tabs used recently, by when it was last open (`used`), not
+//! apart (the user's choice, 2026-12-22: Home only lists recent tabs, with no folders).
+//!
 //! A topic's tab is known by its key, the topic's id (`topic-…`), so a thread's tab says whether
 //! it's in one.
 use crate::{plain_key, space_dir};
@@ -99,5 +102,7 @@ pub fn topic_keep(app: AppHandle, id: String, layout: Value) -> Result<(), Strin
   let _held = KEEPING.lock().unwrap();
   let mut topic: Value = serde_json::from_str(&fs::read_to_string(file(&app, &id)?).map_err(|_| "that topic is no longer kept")?).map_err(|e| e.to_string())?;
   topic["layout"] = layout;
+  // (When it was last open: where it comes among the tabs used recently, on Home.)
+  topic["used"] = crate::threads::now().into();
   write(&app, &topic)
 }

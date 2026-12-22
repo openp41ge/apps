@@ -223,7 +223,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString
 function newTab({ home = false, page = home ? HOME_VIEW : null, key = newKey() } = {}) {
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
-  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key };
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key, used: Date.now() };
   if (page === SETTINGS_VIEW) tabs.splice(tabs.findIndex((o) => o.home) + 1, 0, t); else tabs.push(t);
   return t;
 }
@@ -1073,7 +1073,9 @@ function recordOf(t) {
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
     return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, variation: c.variation ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
-  return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, size: boxesFor, cards } : null;
+  // (The one in use, as of the minute: kept as it goes on being used, without being written each time.)
+  const used = t.id === activeTab ? Math.max(t.used ?? 0, Math.floor(Date.now() / 60000) * 60000) : t.used;
+  return cards.length ? { key: t.key, mode: t.mode, zone: t.zone, size: boxesFor, used, cards } : null;
 }
 let sessionSent = '', sessionTimer = null;
 function saveSession() {
@@ -1123,6 +1125,7 @@ async function reopenSaved(key) {
 async function reopen(r, topic = null) {
   const t = newTab({ key: r.key });
   if (topic) t.topic = topic;
+  t.used = Date.now();
   t.mode = r.mode === 'canvas' ? 'canvas' : 'focus';
   if (typeof r.zone === 'number') t.zone = r.zone;
   activeTab = t.id;
@@ -1160,8 +1163,12 @@ function sendOverview() {
     const { W, H } = board();
     saveSession();
     // (The window's shape and its top bar's share of its height: Home draws each tab as the window.)
-    const away = topicsKept.filter((o) => !tabs.some((t) => t.key === o.id)).map((o) => ({ ...savedOverview(Array.isArray(o.layout?.cards) ? o.layout : { key: o.id, cards: [] }), key: o.id, name: o.name }));
-    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.page).length, tabs: tabs.filter((t) => !t.page).map(tabOverview), saved: saved.map(savedOverview), topics: away });
+    // Topics put away among the tabs kept from before, all by when each was last used, the latest
+    // first (the user's choice, 2026-12-22). (Tabs kept before that was known, last, as they were.)
+    // (An empty one isn't among them, as an empty tab isn't kept: the user's choice, 2026-12-22.)
+    const away = topicsKept.filter((o) => !tabs.some((t) => t.key === o.id) && o.layout?.cards?.length).map((o) => ({ ...savedOverview(Array.isArray(o.layout?.cards) ? o.layout : { key: o.id, cards: [] }), key: o.id, name: o.name, topic: true, used: o.used ?? o.made ?? 0 }));
+    const recent = [...away, ...saved.map((r) => ({ ...savedOverview(r), used: r.used ?? 0 }))].sort((a, b) => b.used - a.used);
+    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.page).length, tabs: tabs.filter((t) => !t.page).map(tabOverview), saved: recent });
     if (data === overviewSent) return;
     overviewSent = data;
     window.__TAURI__.event.emitTo(HOME_VIEW, 'tabs-overview', JSON.parse(data));
@@ -1186,7 +1193,7 @@ listen('home-new-tab', openNewTab);
 // card (the user's choice, 2026-12-22: named for them, renamed by asking the AI). Its PDFs, Markdown
 // and tables become its own, listed only in it, and can't be closed, only moved between the middle and
 // the sides (the user's choice, 2026-12-22). Closing its tab puts it away on Home, as it was laid
-// out, under Topics. Its key is the topic's id; `topic` its name.
+// out, among the tabs used recently. Its key is the topic's id; `topic` its name.
 let topicsKept = []; // every topic in the space, as kept
 const isTopic = (t) => !!t?.topic;
 async function readTopics() {
@@ -1205,7 +1212,7 @@ function keepTopic(t) {
   if (topicSent.get(t.key) === text) return;
   topicSent.set(t.key, text);
   const o = topicsKept.find((k) => k.id === t.key);
-  if (o) o.layout = layout;
+  if (o) Object.assign(o, { layout, used: Date.now() });
   invoke('topic_keep', { id: t.key, layout }).catch((e) => say(`topic not kept: ${e}`));
 }
 // A PDF, Markdown or table opened in it, however (dragged from the card bar, picked from a list,
@@ -1382,6 +1389,9 @@ function showTab(t) {
   if (t.home && !tab()?.page) lastTab = activeTab;
   // The tab left: its pages pictured as they were, for Home.
   if (tab() && tab() !== t) snapTab(tab());
+  // (When each was last used: the one left, and the one shown, now. Home lists them by it.)
+  if (tab()) tab().used = Date.now();
+  t.used = Date.now();
   activeTab = t.id;
   focusedCard = t.history.filter((id) => t.cards.some((c) => c.id === id)).at(-1) ?? null;
   render();

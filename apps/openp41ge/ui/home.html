@@ -129,6 +129,8 @@
   .tile .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
   .tile .label { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 2px; }
   .tile .label .name { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .label .kind { flex: none; display: grid; color: light-dark(#0f8a7a, #4fd1bd); }
+  .tile .label .kind svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
   .tile .label .count { flex: none; font-size: 11px; color: var(--muted); }
   .tile .close { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center;
     background: var(--bg); border: 1px solid var(--border); color: var(--muted); opacity: 0; z-index: 2; }
@@ -171,7 +173,6 @@
   <div class="strip" id="strip"><div class="track"></div></div>
   <section id="overview" hidden><div class="titles"><h2>Tabs</h2><button class="new" id="new-tab"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>New Tab</button></div><p class="no-tabs" id="no-tabs" hidden>No tabs open</p><div class="tabs" id="tiles"></div></section>
   <section id="last" hidden><div class="titles"><h2>Recently</h2></div><div class="tabs" id="last-tiles"></div><button class="more-last" id="more-last" hidden></button></section>
-  <section id="topics" hidden><div class="titles"><h2>Topics</h2></div><div class="tabs" id="topic-tiles"></div></section>
 </main>
 <script src="tooltips.js"></script>
 <script src="sites.js"></script>
@@ -527,6 +528,7 @@ if (HOME) {
     for (let i = 0; i < count; i++) chrome.append(el('span', `tab${i === at ? ' this' : ''}`));
     return chrome;
   }
+  const BOOK = '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg>';
   function tileOf(t, { onOpen, onClose, closeTitle }) {
     const tile = el('div', `tile${t.last ? ' last' : ''}`);
     const board = el('div', 'board');
@@ -540,6 +542,8 @@ if (HOME) {
       requestAnimationFrame(() => node.classList.toggle('small', node.offsetHeight < 44 || node.offsetWidth < 60));
     }
     const label = el('div', 'label');
+    // (A topic's says so, as its tab does: its open book.)
+    if (t.topic) { const kind = el('span', 'kind'); kind.innerHTML = BOOK; label.append(kind); tile.classList.add('topic'); }
     label.append(el('span', 'name', nameOf(t)));
     if (t.cards.length > 1) label.append(el('span', 'count', `${t.cards.length} cards`));
     const close = el('div', 'close');
@@ -569,9 +573,6 @@ if (HOME) {
   }
   moreLast.addEventListener('click', () => { showAll = !showAll; limitLast(); });
   new ResizeObserver(limitLast).observe(lastTiles);
-  // Topics put away (topic.rs), each opened again as it was laid out. (Put away, never closed:
-  // deleting one is apart, and not yet.)
-  const topicTiles = document.getElementById('topic-tiles');
   // Deleting a topic asks first, over its tile, saying what goes with it: its documents, named, and
   // its threads. Nothing brings it back (the user's choice, 2026-12-22).
   function sureDelete(tile, t) {
@@ -587,20 +588,16 @@ if (HOME) {
     del.addEventListener('click', () => { del.disabled = keep.disabled = true; emitTo('main', 'home-topic-delete', { id: t.key }); });
     tile.append(box);
   }
-  function draw({ aspect, top, count, tabs, saved = [], topics = [] }) {
+  function draw({ aspect, top, count, tabs, saved = [] }) {
     windowShape = { count: Math.max(1, count ?? 1) };
-    document.getElementById('topics').hidden = !topics.length;
-    topicTiles.replaceChildren(...topics.map((t) => {
+    for (const list of [tiles, lastTiles]) { list.style.setProperty('--aspect', aspect); list.style.setProperty('--top', top ?? 0.06); }
+    document.getElementById('last').hidden = !saved.length;
+    // (Topics put away among them, by when each was last open: deleted, not let go, asked first.)
+    lastTiles.replaceChildren(...saved.map((t) => {
+      if (!t.topic) return tileOf(t, { onOpen: () => emitTo('main', 'home-reopen', { key: t.key }), onClose: () => emitTo('main', 'home-forget', { key: t.key }), closeTitle: 'Don’t keep this tab' });
       const tile = tileOf(t, { onOpen: () => emitTo('main', 'home-topic-open', { id: t.key }), onClose: () => sureDelete(tile, t), closeTitle: `Delete ${nameOf(t)}…` });
       return tile;
     }));
-    for (const list of [tiles, lastTiles, topicTiles]) { list.style.setProperty('--aspect', aspect); list.style.setProperty('--top', top ?? 0.06); }
-    document.getElementById('last').hidden = !saved.length;
-    lastTiles.replaceChildren(...saved.map((t) => tileOf(t, {
-      onOpen: () => emitTo('main', 'home-reopen', { key: t.key }),
-      onClose: () => emitTo('main', 'home-forget', { key: t.key }),
-      closeTitle: 'Don’t keep this tab',
-    })));
     limitLast();
     tiles.replaceChildren(...tabs.map((t) => tileOf(t, {
       onOpen: () => emitTo('main', 'home-show-tab', { id: t.id }),

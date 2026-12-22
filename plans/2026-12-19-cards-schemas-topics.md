@@ -149,8 +149,9 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
   away from its home changes nothing there.
 - It moves from one home to another only by Move to This Schema or Move to This Topic in its ⋯ menu.
   Dragging it onto a tab only opens it there.
-- Schemas and topics have sections of their own on Home, with folders. New ones are made there, or
-  from a right click on the tab bar's +. ⌘T is still a Playground.
+- Home has no sections or folders for them: it only lists tabs used recently, and a schema or topic
+  put away is among them, by when it was last open, its tile marked with its kind (the user's
+  choice, 2026-12-22, in place of sections of their own with folders). ⌘T is still a Playground.
 
 ## Convert to
 
@@ -260,7 +261,7 @@ its words.
    keeps it), or made when asked; a card made from a thread about a passage opened by a button
    beside the passage's thread button (the user's choices, 2026-12-22). Renamed by its AI when asked;
    deleted from its tile on Home, asked first there, with its own documents, its threads and its AI's
-   record. Still to do: folders on Home.
+   record. Put away, among Home's recent tabs (no folders). Done 2026-12-22.
 6. Diagrams.
 7. Contracts and the test runner, Schema, and Convert to › Schema.
 
