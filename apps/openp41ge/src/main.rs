@@ -9,6 +9,7 @@ mod space;
 mod suggest;
 mod table;
 mod threads;
+mod topic;
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, sync::Mutex};
 use tauri::{
@@ -2185,6 +2186,20 @@ fn snapshots_drop(app: tauri::AppHandle, keys: Option<Vec<String>>, keep: Option
 }
 
 /// Asks before quitting (⌘Q, or ⌘W with nothing left to close), and quits if the user says so.
+/// A Playground's right-click menu, on its tab: Convert to, a submenu, so kinds added later don't
+/// lengthen it (the user's choice, 2026-12-19). Schema isn't there yet. `x`, `y`: where, in the
+/// window's points.
+#[tauri::command]
+fn tab_menu(app: tauri::AppHandle, tab: String, x: f64, y: f64) -> Result<(), String> {
+  use tauri::menu::{Menu, MenuItem, Submenu};
+  if !plain_key(&tab) { return Err("bad tab".into()); }
+  let topic = MenuItem::with_id(&app, format!("convert-topic:{tab}"), "Topic", true, None::<&str>).map_err(|e| e.to_string())?;
+  let schema = MenuItem::with_id(&app, "convert-schema", "Schema (not yet)", false, None::<&str>).map_err(|e| e.to_string())?;
+  let to = Submenu::with_items(&app, "Convert to", true, &[&topic, &schema]).map_err(|e| e.to_string())?;
+  let menu = Menu::with_items(&app, &[&to]).map_err(|e| e.to_string())?;
+  let window = app.get_window("main").ok_or("no window")?;
+  window.popup_menu_at(&menu, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+}
 #[tauri::command]
 fn ask_quit(app: tauri::AppHandle) {
   let handle = app.clone();
@@ -2504,6 +2519,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
     "quit" => ask_quit(app.clone()),
     "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
     "check-updates" => check_for_updates(app),
+    id if id.starts_with("convert-topic:") => { let _ = app.emit_to("main", "tab-convert", json!({ "tab": &id["convert-topic:".len()..], "to": "topic" })); }
     _ => {}
   });
   Ok(())
@@ -2512,7 +2528,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::table_by_hand, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {

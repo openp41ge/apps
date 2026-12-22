@@ -50,6 +50,8 @@ pub struct Place { pub print: String, pub page: u64, pub start: u64, pub end: u6
 /// suggestion the user hasn't decided on.
 pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(String, Card)>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>> }
 impl Desk {
+  /// The topic its tab is, if it's one: what it makes is its own.
+  fn topic(&self) -> Option<&str> { Some(self.tab.as_str()).filter(|t| crate::topic::is_topic(t)) }
   /// Looks at the tab's cards, and says what's there, for its brief.
   pub fn new(app: &AppHandle, tab: &str, who: Who, earlier: Option<String>) -> (Desk, String) {
     let all = crate::manager::documents(tab);
@@ -141,7 +143,7 @@ impl Desk {
     if self.deciding && matches!(name, "suggest_changes" | "draft_to_change" | "write_draft" | "change_markdown" | "rewrite_markdown" | "new_markdown" | "change_table" | "new_table") { return Err("this conversation is about one suggestion, which the user decides on".into()); }
     if name == "new_markdown" {
       let said = markdown(asked)?;
-      let (doc, called) = crate::library::new_note(app, asked["name"].as_str().unwrap_or(""), &said)?;
+      let (doc, called) = crate::library::new_note(app, asked["name"].as_str().unwrap_or(""), &said, self.topic())?;
       let mut links = Vec::new();
       for l in links_in_markdown(&said) { if !links.contains(&l) { links.push(l); } }
       return Ok((vec![Part::Text(format!("It’s kept with the user’s documents as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}.", json!(called)))], Some(json!({ "what": "make", "title": called, "doc": doc, "links": links }))));
@@ -151,7 +153,7 @@ impl Desk {
       changes.extend(asked["rows"].as_array().into_iter().flatten().map(|cells| json!({ "do": "add_row", "cells": cells })));
       if asked["columns"].as_array().is_none_or(Vec::is_empty) { return Err("a table needs a column at least".into()); }
       let (t, _, told) = crate::table::apply(&crate::table::empty(), &changes, &|doc| self.rows_of(app, doc), &|to| self.table_id(app, to))?;
-      let (doc, called) = crate::library::new_table(app, asked["name"].as_str().unwrap_or(""), &crate::table::to_text(&t)?)?;
+      let (doc, called) = crate::library::new_table(app, asked["name"].as_str().unwrap_or(""), &crate::table::to_text(&t)?, self.topic())?;
       let links = links_in_markdown(&crate::table::words(&t));
       return Ok((vec![Part::Text(format!("It’s kept with the user’s tables as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}, and its id, for a link column in another table, is {doc}. Its rows, by id: {}.{}", json!(called), crate::table::row_names(&t).iter().take(300).map(|(id, n)| format!("{id} {}", json!(n))).collect::<Vec<_>>().join(", "), told.iter().map(|t| format!(" {t}")).collect::<String>()))], Some(json!({ "what": "make", "kind": "table", "title": called, "doc": doc, "links": links }))));
     }

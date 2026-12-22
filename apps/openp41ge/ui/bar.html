@@ -54,6 +54,13 @@
   .tab .signal.idle i { background: none; border: 1.5px solid var(--muted); }
   @keyframes breathe { 50% { opacity: 0.25; } }
   /* Home: first, a house alone, as wide as it's tall, never shrinking. */
+  /* A topic's tab: its book, and a tint of its own (the user's choice, 2026-12-22: the kind is shown
+     on the tab, nowhere in the cards' room). */
+  .tab.topic { --kind: light-dark(#0f8a7a, #4fd1bd); background: color-mix(in srgb, var(--kind) 12%, transparent); }
+  .tab.topic:hover { background: color-mix(in srgb, var(--kind) 20%, var(--button-active)); }
+  .tab.topic.active { background: color-mix(in srgb, var(--kind) 14%, var(--window-bg)); }
+  .tab .kind { flex: none; display: grid; place-items: center; width: 16px; margin-left: -3px; }
+  .tab .kind svg { width: 14px; height: 14px; fill: none; stroke: var(--kind); stroke-width: 1.8; stroke-linejoin: round; }
   .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
   .tab.home svg, .tab.settings svg { width: 16px; height: 16px; }
   /* Settings: a gear and its name (the user's choice, 2026-12-19), as wide as they need. */
@@ -126,7 +133,8 @@
   .template-icon { width: 28px; height: 28px; display: grid; place-items: center; color: var(--muted); }
   .template-icon img { width: 24px; height: 24px; }
   .template-icon svg { width: 22px; height: 22px; }
-  .template-title { font-size: 11px; font-weight: 500; text-align: center; line-height: 1.3; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+  /* (One line, cut short, never wrapped; left out when the face is too small for it: the user's choice, 2026-12-22.) */
+  .template-title { font-size: 11px; font-weight: 500; text-align: center; line-height: 1.3; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .placeholder { position: absolute; border: 2px dashed var(--accent); box-sizing: border-box; background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .empty { position: absolute; display: grid; place-items: center; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.6; }
   .side-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--divider); }
@@ -170,6 +178,8 @@ const SHIFT_FADE = 120, SIDE_ROOM = 0.3, SIDE_FIT = 0.75, SMALLEST_BY = 0.03, LE
 let windowRadius = 16;
 
 const ICONS = {
+  // (A topic: an open book.)
+  topic: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg>',
   card: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
   web: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
   // (A PDF: the top of a page, PDF under it, both centred; the user's choice, 2026-12-21, in place
@@ -491,6 +501,18 @@ function shown(t, box) {
     const w = box.w * W * least, h = box.h * H * least;
     return { x: box.off === 'left' ? -w - GAP : W + GAP, y: box.cy * H - h / 2, w, h, s: least, e: -1 };
   }
+  // Dragged out of a side, having rested there (`lift`, its size then; the user's choice,
+  // 2026-12-22): it keeps that size and its face while it's still wholly in the side, and only
+  // starts to grow as its inner edge crosses the side's line, its page showing as it does, to
+  // full size by the time all of it is over the line. Back wholly in the side, it's as it was.
+  if (box.lift && box === t.boxes?.[dragging] && sidesOpen(t)) {
+    const F = fullFrom(t) * W, lw = box.w * W, lh = box.h * H, k = box.lift, sd = Math.min(box.cx, 1 - box.cx) * W;
+    const sd0 = F - (lw * k) / 2, sd1 = F + lw / 2;
+    const s = sd >= sd1 ? 1 : k + (1 - k) * clamp((sd - sd0) / (sd1 - sd0), 0, 1);
+    const w = lw * s, h = lh * s, crossed = sd + w / 2 - F;
+    const e = s >= 0.999 ? 1 : crossed <= 0 ? SMALLEST_BY : SMALLEST_BY + crossed / W;
+    return { x: box.cx * W - w / 2, y: box.cy * H - h / 2, w, h, s, e };
+  }
   const side = Math.min(box.cx, 1 - box.cx);
   let s = 1;
   // Being resized, it keeps the scale it had as the resize began (`held`), as SmartSpec's do.
@@ -533,8 +555,89 @@ function shown(t, box) {
     s = (lo + hi) / 2;
   }
   if (!open || box.held) e = side - (box.w * s) / 2;
+  // On a side and let be (not being dragged or resized): the side's, not its place's (the user's
+  // choice, 2026-12-22, after one coming in with a side opening showed large, out over the focus
+  // area, and shrank again as the side widened). It shows as its card face, at its least or smaller
+  // to fit the side's width and height, its outer edge where it was, never past the side's edge;
+  // with the side too narrow for even its icon, not at all. Only being dragged out into the focus
+  // area grows it.
+  // Let be with the sides open, a card wholly in a side rests there (`rest`), its face, which
+  // can't be used; one part in a side, part out, stays as it was let go, its size and its place
+  // (`part`), and can be (the user's choice, 2026-12-22; `settle` says which).
+  if (open && !box.held && box !== t.boxes?.[dragging]) {
+    if (box.rest) return atRest(t, box, s, least);
+    if (box.part) {
+      const p = partAt(t, box);
+      if (!p.rest) return p;
+      return atRest(t, { ...box, rest: p.rest }, s, least);
+    }
+  }
   const w = box.w * W * s, h = box.h * H * s;
   return { x: box.cx * W - w / 2, y: box.cy * H - h / 2, w, h, s, e };
+}
+const SIDE_LEAST_ROOM = 28; // (px: a side narrower holds no card)
+// How it went wholly into the side (`rest`): its size then (`s`; its face doesn't change it), the
+// side's width then (`F`, a share of the window's) and how far across the side its outer edge was
+// (`out`, a share of the side). (Kept before 2026-12-22 as only `true` or its size.)
+function restOf(t, box, least) {
+  if (box.rest && typeof box.rest === 'object') return box.rest;
+  return { s: typeof box.rest === 'number' ? box.rest : least, F: fullFrom(t), out: null };
+}
+const restNow = (t, s, outer) => ({ s, F: fullFrom(t), out: clamp(outer / Math.max(fullFrom(t) * board().W, 1), 0, 1) });
+// It scales with the side (the user's choice, 2026-12-22): narrowed, the side takes its size and
+// its place across down with it, in proportion; widened again, they come back, never past what
+// they were as it went in. Never bigger than the side has room for, nor taller than the board.
+function atRest(t, box, s, least) {
+  const { W, H } = board(), F = fullFrom(t) * W, room = F - 2 * GAP, lw = box.w * W, lh = box.h * H;
+  const R = restOf(t, box, least), by = Math.min(1, fullFrom(t) / Math.max(R.F, 1e-6));
+  const left = box.cx < 0.5, s2 = Math.min(R.s * by, room / lw, (H - 2 * GAP) / lh), w = lw * s2, h = lh * s2;
+  if (room < SIDE_LEAST_ROOM) return { x: left ? -w - GAP : W + GAP, y: box.cy * H - h / 2, w, h, s: s2, e: -1, rest: true };
+  const w0 = lw * R.s, out0 = R.out != null ? R.out * F : left ? box.cx * W - w0 / 2 : W - box.cx * W - w0 / 2;
+  const out = clamp(out0, GAP, Math.max(GAP, F - GAP - w));
+  return { x: left ? out : W - out - w, y: box.cy * H - h / 2, w, h, s: s2, e: SMALLEST_BY, rest: true };
+}
+// Where a card part in a side shows (`part`: how it was let go, its size, the side's width and its
+// outer edge's distance from the window's edge, shares of the window's width): moved with the
+// side's line, reaching as far each side of it. Its outer edge at the window's (GAP in), it shrinks
+// as the side narrows on, steadily, from where its edge got there (`Ft`) to where it's small enough
+// to be wholly in the side (`Fe`, half as wide), and then rests there at that size (`rest`, what
+// it would rest as); widened again, it grows back (the user's choice, 2026-12-22: not a jump).
+function partAt(t, box) {
+  const { W, H } = board(), F = fullFrom(t) * W, lw = box.w * W, lh = box.h * H, left = box.cx < 0.5;
+  const P = typeof box.part === 'object' ? box.part
+    : { s: box.part, F: fullFrom(t), out: (left ? box.cx * W - (lw * box.part) / 2 : W - box.cx * W - (lw * box.part) / 2) / W };
+  const F0 = P.F * W, outer0 = P.out * W, outer = outer0 + F - F0;
+  let s = P.s, o = outer;
+  if (outer < GAP) {
+    const Ft = F0 - outer0 + GAP, Fe = Math.max(Ft / 2, 2 * GAP + SIDE_LEAST_ROOM), se = Math.min(P.s, (Fe - 2 * GAP) / lw);
+    if (Ft <= Fe) return { rest: { s: P.s, F: fullFrom(t), out: clamp(Math.max(outer, 0) / Math.max(F, 1), 0, 1) } };
+    if (F <= Fe) return { rest: { s: se, F: Fe / W, out: GAP / Fe } };
+    s = se + (P.s - se) * ((F - Fe) / (Ft - Fe));
+    o = GAP;
+  }
+  const w = lw * s, h = lh * s;
+  return { x: left ? o : W - o - w, y: box.cy * H - h / 2, w, h, s, e: 1, part: true };
+}
+// A card picked up from a side (to drag or resize): its box put where it shows, at rest, so its
+// place's scale takes over from there without a jump.
+function fromRest(t, box) {
+  const r = shown(t, box);
+  if (r.rest || r.part) box.cx = (r.x + r.w / 2) / board().W;
+  delete box.rest;
+  delete box.part;
+  return r;
+}
+// A card let go with the sides open: wholly in a side, it rests there; part in one, part out, it
+// stays as it is, needing the side (`part`); else it's the focus area's.
+function settle(t, box, r = shown(t, box)) {
+  delete box.rest;
+  delete box.part;
+  if (box.snap || box.off || !sidesOpen(t)) return;
+  const { W } = board(), F = fullFrom(t) * W, left = box.cx < 0.5;
+  if (r.s >= 0.999) return;
+  const outer = left ? r.x : W - r.x - r.w;
+  if (outer + r.w <= F + 0.5) box.rest = restNow(t, r.s, outer);
+  else if (outer < F) box.part = { s: r.s, F: fullFrom(t), out: outer / W };
 }
 // Nothing goes off the board, even partly.
 function keepInside(t, box, { across = true } = {}) {
@@ -542,6 +645,9 @@ function keepInside(t, box, { across = true } = {}) {
   // (Again and again, as a card past a hidden side's edge grows as it comes in.)
   for (let i = 0; i < 12; i++) {
     const r = shown(t, box);
+    // At rest on a side, it's where the side puts it: one waiting just off the window for the side
+    // to have room for it was pushed on, out into the focus area, and showed at full size.
+    if (r.rest) return;
     if (across && r.x < 0) box.cx -= r.x / W;
     if (across && r.x + r.w > W) box.cx -= (r.x + r.w - W) / W;
     if (r.y < 0) box.cy -= r.y / H;
@@ -974,7 +1080,8 @@ function saveSession() {
   if (sessionTimer || !sessionLoaded) return;
   sessionTimer = setTimeout(() => {
     sessionTimer = null;
-    const text = JSON.stringify({ version: 1, tabs: [...tabs.filter((t) => !t.page).map(recordOf).filter(Boolean), ...saved] });
+    for (const t of tabs.filter(isTopic)) keepTopic(t);
+    const text = JSON.stringify({ version: 1, tabs: [...tabs.filter((t) => !t.page && !isTopic(t)).map(recordOf).filter(Boolean), ...saved] });
     if (text === sessionSent) return;
     sessionSent = text;
     invoke('session_save', { text }).catch((e) => say(`tabs not kept: ${e}`));
@@ -990,9 +1097,11 @@ async function loadSession() {
     for (const c of saved.flatMap((r) => r.cards)) if (c.kind === 'app' || c.kind === 'documents') Object.assign(c, { kind: 'pdfs', title: EMPTY.pdf.title, app: undefined });
   } catch { saved = []; }
   try { keepLibrary(await invoke('library')); } catch (error) { say(`documents not read: ${error}`); }
-  for (const r of saved) for (const c of r.cards) snapped.set(c.key, 0);
+  await readTopics();
+  const laid = [...saved, ...topicsKept.map((o) => o.layout).filter((r) => Array.isArray(r?.cards))];
+  for (const r of laid) for (const c of r.cards) snapped.set(c.key, 0);
   // Snapshots of nothing kept (cards closed while it wasn't told, say) go.
-  invoke('snapshots_drop', { keep: saved.flatMap((r) => r.cards.map((c) => c.key)) });
+  invoke('snapshots_drop', { keep: laid.flatMap((r) => r.cards.map((c) => c.key)) });
   sessionLoaded = true;
   sendOverview();
 }
@@ -1008,7 +1117,12 @@ async function reopenSaved(key) {
   const r = saved.find((o) => o.key === key);
   if (!r) return;
   saved = saved.filter((o) => o !== r);
+  await reopen(r);
+}
+// A tab kept (`r`, as recordOf made it) opened again: a topic's (`topic`, its name) or a Playground's.
+async function reopen(r, topic = null) {
   const t = newTab({ key: r.key });
+  if (topic) t.topic = topic;
   t.mode = r.mode === 'canvas' ? 'canvas' : 'focus';
   if (typeof r.zone === 'number') t.zone = r.zone;
   activeTab = t.id;
@@ -1027,6 +1141,7 @@ async function reopenSaved(key) {
     if (c.zoom && c.zoom !== 1 && !isDoc(c)) { card.zoom = c.zoom; invoke('view_zoom', { label: card.view, zoom: c.zoom }); }
     focusedCard = card.id;
   }
+  if (topic) await ownShown(t);
   render();
   if (focusedCard) invoke('view_focus', { label: cardOf(focusedCard).view });
 }
@@ -1045,7 +1160,8 @@ function sendOverview() {
     const { W, H } = board();
     saveSession();
     // (The window's shape and its top bar's share of its height: Home draws each tab as the window.)
-    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.page).length, tabs: tabs.filter((t) => !t.page).map(tabOverview), saved: saved.map(savedOverview) });
+    const away = topicsKept.filter((o) => !tabs.some((t) => t.key === o.id)).map((o) => ({ ...savedOverview(Array.isArray(o.layout?.cards) ? o.layout : { key: o.id, cards: [] }), key: o.id, name: o.name }));
+    const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.page).length, tabs: tabs.filter((t) => !t.page).map(tabOverview), saved: saved.map(savedOverview), topics: away });
     if (data === overviewSent) return;
     overviewSent = data;
     window.__TAURI__.event.emitTo(HOME_VIEW, 'tabs-overview', JSON.parse(data));
@@ -1064,6 +1180,77 @@ function openNewTab() {
   invoke('view_focus', { label: 'main' });
 }
 listen('home-new-tab', openNewTab);
+
+// --- Topics (topic.rs): tabs for learning or preparing for something, as SmartPrep was. A
+// Playground becomes one by Convert to › Topic, on its tab's right-click menu, named after its front
+// card (the user's choice, 2026-12-22: named for them, renamed by asking the AI). Its PDFs, Markdown
+// and tables become its own, listed only in it, and can't be closed, only moved between the middle and
+// the sides (the user's choice, 2026-12-22). Closing its tab puts it away on Home, as it was laid
+// out, under Topics. Its key is the topic's id; `topic` its name.
+let topicsKept = []; // every topic in the space, as kept
+const isTopic = (t) => !!t?.topic;
+async function readTopics() {
+  try { topicsKept = await invoke('topics'); } catch (error) { say(`topics not read: ${error}`); }
+  for (const t of tabs.filter(isTopic)) { const o = topicsKept.find((k) => k.id === t.key); if (o) t.topic = { name: o.name }; }
+}
+listen('topics-changed', async () => { await readTopics(); render(); });
+// The library's document a draft is of.
+const documentOf = (draft) => draft && library?.documents.find((d) => d.variations.some((v) => draftsOf(v).some((x) => x.id === draft)));
+// One of a topic's own cards.
+const isOwn = (t, card) => isTopic(t) && isDoc(card) && documentOf(card.doc)?.topic === t.key;
+// Its layout kept, when it's changed.
+const topicSent = new Map();
+function keepTopic(t) {
+  const layout = recordOf(t), text = JSON.stringify(layout);
+  if (topicSent.get(t.key) === text) return;
+  topicSent.set(t.key, text);
+  const o = topicsKept.find((k) => k.id === t.key);
+  if (o) o.layout = layout;
+  invoke('topic_keep', { id: t.key, layout }).catch((e) => say(`topic not kept: ${e}`));
+}
+// A PDF, Markdown or table opened in it, however (dragged from the card bar, picked from a list,
+// a link followed), made its own (the user's choice, 2026-12-22); web pages and threads aren't. One
+// another topic's stays that one's.
+const taking = new Set();
+function takeOwn() {
+  for (const t of tabs.filter(isTopic)) {
+    const ids = [...new Set(t.cards.filter((c) => isDoc(c) && c.doc).map((c) => documentOf(c.doc)).filter((d) => d && !d.topic && !taking.has(d.id)).map((d) => d.id))];
+    if (!ids.length) continue;
+    for (const id of ids) taking.add(id);
+    invoke('topic_take', { id: t.key, own: ids }).catch((e) => say(`not the topic's: ${e}`)).finally(() => { for (const id of ids) taking.delete(id); });
+  }
+}
+// Each of its own in it: any not, opened there (made by its AI, say, or left out of its layout).
+async function ownShown(t) {
+  if (!isTopic(t)) return;
+  for (const d of library?.documents.filter((o) => o.topic === t.key) ?? []) {
+    if (t.cards.some((c) => isDoc(c) && documentOf(c.doc)?.id === d.id)) continue;
+    const v = d.variations[0], last = v?.drafts.at(-1);
+    if (last) await addCard(t, cardOfKind(d.kind)(last.id, d.name, { variation: v.id }));
+  }
+}
+async function convertTab(t) {
+  if (!t || t.page || t.home || isTopic(t)) return;
+  const own = [...new Set(t.cards.filter((c) => isDoc(c) && c.doc).map((c) => documentOf(c.doc)?.id).filter(Boolean))];
+  const front = cardOf(t.order.at(-1));
+  let made;
+  try { made = await invoke('topic_make', { from: t.key, name: front?.title || 'Topic', own }); } catch (error) { return say(`not made a topic: ${error}`); }
+  t.key = made.id;
+  t.topic = { name: made.name };
+  topicsKept = [...topicsKept.filter((o) => o.id !== made.id), made];
+  keepTopic(t);
+  render();
+  tellThreadCards();
+}
+listen('tab-convert', ({ payload }) => { if (payload.to === 'topic') convertTab(tabs.find((o) => o.id === payload.tab)); });
+async function openTopic(id) {
+  const open = tabs.find((t) => t.key === id);
+  if (open) return showTab(open);
+  const o = topicsKept.find((k) => k.id === id);
+  if (!o) return;
+  await reopen({ ...(Array.isArray(o.layout?.cards) ? o.layout : { cards: [] }), key: o.id }, { name: o.name });
+}
+listen('home-topic-open', ({ payload }) => openTopic(payload.id));
 listen('new-tab', openNewTab);
 
 function drawTabs() {
@@ -1094,9 +1281,17 @@ function drawTabs() {
     }
     const first = cardOf(t.order.at(-1));
     const title = el('span', 'title');
-    title.textContent = first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
+    title.textContent = isTopic(t) ? t.topic.name : first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
+    // A topic's, with its icon and tint, saying what it is (the tab, not the cards' room: the
+    // user's choice, 2026-12-22).
+    if (isTopic(t)) { node.classList.add('topic'); node.title = `Topic: ${t.topic.name}`; node.append(el('span', 'kind', ICONS.topic)); }
     node.append(...signal(t), title, close);
     node.addEventListener('click', () => showTab(t));
+    // (A Playground's right-click: Convert to.)
+    node.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (!isTopic(t)) invoke('tab_menu', { tab: t.id, x: e.clientX, y: e.clientY }).catch((error) => say(`menu failed ${error}`));
+    });
     row.append(node);
   }
   const fill = el('div', 'fill');
@@ -1139,6 +1334,8 @@ function closeActive() {
   if (!t.cards.length) return tabs.length > 1 ? closeTab(t) : invoke('ask_quit');
   const alive = (id) => t.cards.some((c) => c.id === id);
   const id = (alive(focusedCard) && focusedCard) || [...t.history].reverse().find(alive) || t.order.at(-1);
+  // (A topic's own aren't closed.)
+  if (isOwn(t, cardOf(id))) return;
   removeCard(t, cardOf(id));
   t.history = t.history.filter(alive);
   const next = t.history.at(-1) ?? t.order.at(-1) ?? null;
@@ -1156,8 +1353,9 @@ listen('update-ready', ({ payload }) => { updateReady = payload.version; render(
 function closeTab(t) {
   if (t.home) return;
   // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots gone with it. (Its
-  // documents are the library's: kept until deleted there, the user's choice, 2026-12-19.)
-  invoke('snapshots_drop', { keys: t.cards.map((c) => c.key) });
+  // documents are the library's: kept until deleted there, the user's choice, 2026-12-19.) A
+  // topic's is put away, as it's laid out, snapshots and all.
+  if (isTopic(t)) { snapTab(t); keepTopic(t); } else invoke('snapshots_drop', { keys: t.cards.map((c) => c.key) });
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
@@ -1263,6 +1461,7 @@ function calledIn(c) {
   return v ? `${c.title} (${v.name})` : c.title ?? '';
 }
 function tellThreadCards() {
+  takeOwn();
   const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
@@ -1940,6 +2139,7 @@ function fillEdge(t, f, dir) {
 }
 
 // A card at the side, too small to read: its favicon and title, for now.
+const TEMPLATE_TITLE = { w: 56, h: 64 }; // (px: a face smaller shows only its icon)
 function template(t, f) {
   const node = el('div', 'template');
   node.dataset.of = f.card.id;
@@ -1949,7 +2149,8 @@ function template(t, f) {
   else icon.innerHTML = f.card.kind === 'start' ? ICONS.card : glyphOf(f.card);
   const title = el('div', 'template-title');
   title.textContent = f.card.title;
-  node.append(icon, title);
+  node.append(icon);
+  if (f.w >= TEMPLATE_TITLE.w && f.h >= TEMPLATE_TITLE.h) node.append(title);
   node.addEventListener('pointerdown', (e) => pressCard(e, t, f));
   node.addEventListener('dblclick', () => fillOrRestore(t, f.card.id));
   return node;
@@ -2054,17 +2255,34 @@ function setZone(t, zone, from = structuredClone(t.boxes), was = t.zone) {
         // Off the screen, its place in the side kept for when the sides open again: its height,
         // and its outer edge's share of the way across the side.
         const { W } = board(), b = before[id], edge = (side === 'left' ? b.x : W - b.x - b.w) / W;
-        Object.assign(box, { off: side, aside: { cy: start.cy, across: clamp(edge / Math.max(fullFrom({ ...t, zone: was }), 1e-6), 0, 1), s: b.s } });
+        Object.assign(box, { off: side, aside: { cy: start.cy, across: clamp(edge / Math.max(fullFrom({ ...t, zone: was }), 1e-6), 0, 1), s: start.rest?.s ?? b.s, F: start.rest?.F } });
         continue;
       }
-      // A card on a side keeps its size and its place in the side, moving with the handle: its
-      // outer edge as far across the side, in proportion, as it was (where the scale comes from),
-      // so it never grows into the focus area as the side narrows, nor jumps as it widens.
-      const { W } = board(), from = fullFrom(t), b = before[id];
-      const least = leastFor(start), share = (1 - b.s) / (1 - least);
-      const w = start.w * b.s;
-      const e = b.s <= least + 1e-3 ? (side === 'left' ? b.x : W - b.x - b.w) / W : from - share * (from - SMALLEST_BY);
-      box.cx = side === 'left' ? e + w / 2 : 1 - e - w / 2;
+      // One part in the side moves with the side's line, as it is, and shrinks once its outer edge
+      // is at the window's (`partAt`), from how it was let go, however many times the side's moved
+      // since (the user's choice, 2026-12-22). Small enough to be wholly in the side, it goes in,
+      // to rest there, and never comes back out by itself.
+      if (!start.rest) {
+        const { W } = board(), F0 = fullFrom({ ...t, zone: was }) * W, b = before[id];
+        const outer0 = side === 'left' ? b.x : W - b.x - b.w;
+        // (One never in the side, only shown a little smaller by its edge, is the focus area's.)
+        if (!start.part && outer0 >= F0) continue;
+        if (typeof start.part !== 'object') box.part = { s: b.s, F: F0 / W, out: outer0 / W };
+        const p = partAt(t, box);
+        if (p.rest) {
+          delete box.part;
+          box.rest = p.rest;
+          const r = atRest(t, box, p.rest.s, leastFor(box));
+          box.cx = (r.x + r.w / 2) / W;
+        } else box.cx = (p.x + p.w / 2) / W;
+        continue;
+      }
+      // One resting in the side scales with it, as it is (`atRest`). (One kept before that knew
+      // how, its rest taken from how it showed.)
+      if (typeof start.rest !== 'object') {
+        const old = { ...t, zone: was }, b = before[id], { W } = board();
+        box.rest = restNow(old, b.s, side === 'left' ? b.x : W - b.x - b.w);
+      }
       continue;
     }
     // A card of its own keeps its size (the user's choice, 2026-12-19: only those in columns change
@@ -2081,6 +2299,9 @@ function backToSide(t, id) {
   const box = t.boxes[id], a = box.aside, side = box.off;
   const e = a.across * fullFrom(t), w = box.w * a.s;
   Object.assign(box, { off: null, cy: a.cy, cx: side === 'left' ? e + w / 2 : 1 - e - w / 2 });
+  // (Back wholly in the side, whatever it was: one part in it needed it, and it closed.)
+  delete box.part;
+  box.rest = { s: a.s, F: a.F ?? fullFrom(t), out: a.across };
 }
 function downSide(t, id, side, skip = []) {
   const { W, H } = board();
@@ -2090,6 +2311,7 @@ function downSide(t, id, side, skip = []) {
   // In from the edge by its own amount (further in, it shows a little larger), and starting its
   // own way down the side.
   const w = box.w * least, h = box.h * least, e = SMALLEST_BY / 2 + inward * 0.03;
+  box.rest = { s: least, F: fullFrom(t), out: clamp(e / Math.max(fullFrom(t), 1e-6), 0, 1) };
   box.cx = side === 'left' ? e + w / 2 : 1 - e - w / 2;
   const there = t.order.filter((o) => o !== id && !skip.includes(o) && !t.boxes[o].off).map((o) => shown(t, t.boxes[o])).filter((r) => r.s < 0.999 && (side === 'left' ? r.x < W / 2 : r.x > W / 2)).sort((a, b) => a.y - b.y);
   let y = GAP + down * 0.22 * H;
@@ -2210,7 +2432,7 @@ function tellHead(t, f) {
   // right edge, which takes in the corners at its ends.)
   const LIT_TOP = { n: 'n', nw: 'nw', w: 'nw', ne: 'ne', e: 'ne' };
   const lit = null; // (the lit edge is the overlay's now, over the head too)
-  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit || overlayRects.length > 0, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120,
+  const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit || overlayRects.length > 0, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120, own: isOwn(t, card),
     // (Its top corners, in its own points: it's drawn at the head's scale.)
     round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading };
   const key = JSON.stringify(state);
@@ -2329,7 +2551,7 @@ listen('head', ({ payload }) => {
       return setTimeout(() => invoke('view_focus', { label: card.head }), 60);
     case 'full': t.full = t.full === card.id ? null : card.id; return render();
     case 'others': return glide(t, () => othersBack(t, card.id));
-    case 'close': return removeCard(t, card);
+    case 'close': return isOwn(t, card) ? null : removeCard(t, card);
     case 'menu': return toggleMenu(t, card, f, payload);
     case 'crumb': return invoke('view_go', { label: card.view, url: new URL(payload.to, location.href).href }).catch((error) => say(`go failed ${error}`));
     case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
@@ -2583,9 +2805,13 @@ function beginDrag(t, card, sx, sy) {
         // scale it has now, so nothing jumps as it's picked up (`shift`, let go of once it's at
         // full size or its least, where it makes no difference).
         else if (!box.off) {
-          const before = shown(t, box);
+          dragging = null;
+          const before = fromRest(t, box);
+          dragging = card.id;
           box.grab = clamp(fx, 0, 1);
           keepScale(t, box, before.s);
+          // Picked up resting in a side, it keeps its size and its face until it crosses the line.
+          if (before.rest) { delete box.shift; box.lift = before.s; }
         }
       }
       // What it was put at to keep its scale fades as it's moved, so it's soon where its place
@@ -2616,7 +2842,7 @@ function beginDrag(t, card, sx, sy) {
         if (r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H) delete box.loose;
       }
       if (!box.loose) keepInside(t, box, { across: sidesOpen(t) });
-      tabDrop = tabDropAt(t, x, y);
+      tabDrop = isOwn(t, card) ? null : tabDropAt(t, x, y);
       if ((tabDrop?.to ?? null) !== springTo) {
         clearTimeout(springTimer);
         springTo = tabDrop?.to ?? null;
@@ -2629,6 +2855,9 @@ function beginDrag(t, card, sx, sy) {
     end() {
       clearTimeout(springTimer);
       if (handover) return handover.end();
+      // (Where it shows as it's let go, before its place alone says: `lift`, below.)
+      const dropped = shown(t, box);
+      delete box.lift;
       dragging = null;
       showOverlay(null);
       // Let go on another tab, or on a new tab's place: the card goes there.
@@ -2651,6 +2880,7 @@ function beginDrag(t, card, sx, sy) {
         if (r.s < SEND_HIDDEN && Math.min(lastX ?? W / 2, W - (lastX ?? W / 2)) <= HIDE_BY) return glide(t, () => Object.assign(box, { off: box.cx < 0.5 ? 'left' : 'right' }));
         return glide(t, () => { keepInside(t, box); insetBox(t, box); });
       }
+      settle(t, box, dropped);
       if (outsideInset(t, box)) return glide(t, () => insetBox(t, box));
       render();
     },
@@ -2812,7 +3042,7 @@ function grips(t, f) {
       // From where it's drawn: a card on a side may be drawn moved, kept apart from others there.
       const drawn = lastFrames.find((o) => o.card.id === f.card.id), was = shown(t, box);
       if (drawn) box.cy += (drawn.y + drawn.h / 2 - (was.y + was.h / 2)) / board().H;
-      const r0 = shown(t, box);
+      const r0 = fromRest(t, box);
       // A card scaled down at a side is resized at the scale it shows at: its page's own size
       // grows or shrinks by what the pointer moves over that scale.
       let s0 = r0.s;
@@ -2942,7 +3172,7 @@ function grips(t, f) {
         lightBars();
         // Let go, it keeps the scale it shows at, which its place goes on from (the sides
         // closed, its scale is its place's again: it glides there).
-        if (box.held && fullFrom(t) > SMALLEST_BY + 0.005) { keepScale(t, box, box.held); return render(); }
+        if (box.held && fullFrom(t) > SMALLEST_BY + 0.005) { keepScale(t, box, box.held); settle(t, box); return render(); }
         if (box.held) return glide(t, () => { delete box.held; insetBox(t, box, { shrink: true }); });
         if (outsideInset(t, box)) return glide(t, () => insetBox(t, box, { shrink: true }));
         render();
@@ -3642,7 +3872,12 @@ function zoneDrag(payload) {
   closingSides = zone < 1 && ((1 - zone) / 2) * W < SIDE_LEAST;
   // From the cards as they were when the drag began, so nothing drifts as it goes back and forth.
   const wasOff = new Set(t.order.filter((id) => t.boxes[id].off));
-  for (const id of t.order) if (boxesAtStart[id]) Object.assign(t.boxes[id], structuredClone(boxesAtStart[id]));
+  // (Wholly as they were: what a step gave a card, such as resting in a side, goes again.)
+  for (const id of t.order) if (boxesAtStart[id]) {
+    const box = t.boxes[id];
+    for (const k of Object.keys(box)) if (!(k in boxesAtStart[id])) delete box[k];
+    Object.assign(box, structuredClone(boxesAtStart[id]));
+  }
   setZone(t, zone, boxesAtStart, zoneAtStart);
   // What went off the screen or came back on glides there by itself, not jumping with the bar.
   fly(t.order.filter((id) => !!t.boxes[id].off !== wasOff.has(id)));
@@ -3721,6 +3956,9 @@ function crumbsOf(card) {
 // from Home's tabs from last time too.
 listen('library-changed', ({ payload }) => {
   keepLibrary(payload.library);
+  // (A topic's own made by its AI: in it, as they can't be closed. After the button under its
+  // reply may have opened it.)
+  if (payload.added) setTimeout(() => { for (const t of tabs.filter(isTopic)) ownShown(t); }, 400);
   const names = new Map(payload.library.documents.flatMap((d) => d.variations.flatMap((v) => draftsOf(v).map((x) => [x.id, d.name]))));
   // (A preview's card goes on to what took its place, by itself: pdf.js. Here, and in tabs from last
   // time, it's known by that from now on.)

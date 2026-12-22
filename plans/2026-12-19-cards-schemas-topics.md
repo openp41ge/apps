@@ -121,7 +121,7 @@ then the Schema and a Topic with different rules.") A Playground is the ordinary
 |---|---|---|---|
 | For | Browsing and everyday work, anything goes | Designing a system | Learning or preparing for something |
 | Cards of its own | None | One contract, and Markdown, tables and diagrams | Markdown, tables and diagrams |
-| The AI's changes | As now | A draft of the whole schema, accepted together, as SmartSpec's | Written straight in, marked New or Updated until read, as SmartPrep's |
+| The AI's changes | As now | A draft of the whole schema, accepted together, as SmartSpec's | Previews, as everywhere (the user's choice, 2026-12-22, in place of SmartPrep's written straight in) |
 | A long press | A thread | A thread | A thread, whose answer can become a new card, the words asked about linked to it |
 | Closing it | The tab goes, as now | Put away on Home | Put away on Home |
 
@@ -134,7 +134,8 @@ then the Schema and a Topic with different rules.") A Playground is the ordinary
 The details below are proposed, put to the user 2026-12-19 and not objected to.
 
 **Cards that can't be deleted by accident**
-- A schema's or topic's own cards can't be closed, only moved between the middle and the sides.
+- A schema's or topic's own cards can't be closed, only moved between the middle and the sides. (The
+  user's choice, 2026-12-22, over closing one putting it aside.)
 - Deleting one is separate, in its ⋯ menu. It asks first, naming the cards that link to it.
 - The contract goes only with its schema.
 - Anything else opened there (web pages, threads, documents) closes as usual, and is there again when
@@ -142,7 +143,8 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 
 **Where things live** (in each space: the user's choice, 2026-12-22)
 - Every card has one home: a schema, a topic, or its space's library (Markdown and tables made in a
-  Playground, beside the documents).
+  Playground, beside the documents). A topic's own are listed only in it, not in the Markdown and
+  table cards' lists. (The user's choice, 2026-12-22.)
 - It can be opened in any tab of its space: the same card, so a change shows everywhere. Closing it
   away from its home changes nothing there.
 - It moves from one home to another only by Move to This Schema or Move to This Topic in its ⋯ menu.
@@ -158,10 +160,10 @@ The user's choice, 2026-12-19, confirmed 2026-12-22.
   added later don't lengthen the menu.
 - Only a Playground has it. A schema or topic never becomes a Playground again, and neither becomes
   the other.
-- It asks for a name and a folder, and changes the tab where it is, its layout and threads as they
-  were. (proposed)
-- The tab's Markdown, tables and diagrams are listed, ticked: those left ticked move from the library
-  into it; the others stay in the library, and open in the tab. (proposed)
+- It's named after the tab's front card, asking nothing (the user's choice, 2026-12-22: renamed by
+  asking the AI), and changes the tab where it is, its layout and threads as they were.
+- The tab's PDFs, Markdown and tables all become its own, and so does any opened in it later (the
+  user's choice, 2026-12-22). (In place of a ticked list, proposed before.)
 - Web pages, documents and threads stay open, not part of it. (proposed)
 - A schema gets an empty contract, which the AI can offer to draft. (proposed)
 - As there's no way back, it says so before it's done. (proposed)
@@ -250,7 +252,12 @@ its words.
 3. Tables, with the board view. Done 2026-12-22.
 4. Spaces, made ready: today's data the Local space's, new ids random, each document's details a file
    of its own. Nothing to see. Done 2026-12-22 (`src/space.rs`).
-5. Topic, and Convert to › Topic.
+5. Topic, and Convert to › Topic. Begun 2026-12-22 (`src/topic.rs`): topics/<id>.json in the space,
+   its tab's key its id; Convert to › Topic on a Playground's right-click (Schema there, not yet);
+   its tab's book and tint; its own cards unclosable, and those its AI makes its own; closing its tab
+   putting it away on Home, under Topics, as it was laid out. Still to do: renaming (by the AI) and
+   deleting a topic, folders on Home, a thread's answer becoming a new card, and the AI told it's in
+   a topic.
 6. Diagrams.
 7. Contracts and the test runner, Schema, and Convert to › Schema.
 

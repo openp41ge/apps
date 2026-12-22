@@ -328,19 +328,33 @@ pub fn print(app: &tauri::AppHandle, id: &str) -> Option<String> {
   if doc_file(app, id, crate::table::EXT).ok()?.exists() { return Some(format!("table:{id}")); }
   fs::read(doc_file(app, id, "pdf").ok()?).ok().map(|pdf| crate::manager::print_of(&pdf))
 }
-/// A Markdown document the AI's made, as the user asked: its id.
-pub fn new_note(app: &tauri::AppHandle, name: &str, text: &str) -> Result<(String, String), String> {
+/// A Markdown document the AI's made, as the user asked: its id. Made in a topic's tab, it's the
+/// topic's (topic.rs).
+pub fn new_note(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>) -> Result<(String, String), String> {
   let name = clean(&name.into())?;
   let id = write_doc(app, &name, "note", json!([]), "md", text.as_bytes())?.0;
-  add(app, &id);
+  made(app, &id, topic);
   Ok((id, name))
 }
 /// A table the AI's made, as the user asked: its id.
-pub fn new_table(app: &tauri::AppHandle, name: &str, text: &str) -> Result<(String, String), String> {
+pub fn new_table(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>) -> Result<(String, String), String> {
   let name = clean(&name.into())?;
   let id = write_doc(app, &name, "table", json!([]), crate::table::EXT, text.as_bytes())?.0;
-  add(app, &id);
+  made(app, &id, topic);
   Ok((id, name))
+}
+fn made(app: &tauri::AppHandle, id: &str, topic: Option<&str>) {
+  match topic { Some(topic) => { let _ = make_own(app, &[id.to_string()], topic); } None => add(app, id) }
+}
+/// Documents (by their ids) made a topic's own: listed only in it (topic.rs). One that's another
+/// topic's already stays that one's.
+pub fn make_own(app: &tauri::AppHandle, ids: &[String], topic: &str) -> Result<(), String> {
+  let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut library = read(app)?;
+  for d in list_mut(&mut library, "documents").iter_mut().filter(|d| d["topic"].is_null() && ids.iter().any(|id| d["id"] == id.as_str())) { d["topic"] = topic.into(); d["folder"] = Value::Null; }
+  write(app, &library)?;
+  let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "added": ids.first() }));
+  Ok(())
 }
 /// A table's newest draft the user's accepted, by the table's own id (as a link column has it).
 pub fn table_of(app: &tauri::AppHandle, doc: &str) -> Option<(String, Value)> {

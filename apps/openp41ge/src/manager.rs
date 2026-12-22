@@ -83,6 +83,15 @@ fn kept(app: &AppHandle, tab: &str, kind: &str) -> Result<PathBuf, String> {
   if !plain_key(tab) { return Err("bad tab".into()); }
   Ok(dir(app)?.join(format!("{tab}.{kind}")))
 }
+/// What a tab kept (its AI, and the record), kept under another key: a Playground made a topic's.
+pub fn rekey(app: &AppHandle, from: &str, to: &str) {
+  let Ok(dir) = dir(app) else { return };
+  if !plain_key(from) || !plain_key(to) { return; }
+  for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
+    let name = f.file_name().to_string_lossy().into_owned();
+    if let Some(kind) = name.strip_prefix(&format!("{from}.")) { let _ = fs::rename(f.path(), dir.join(format!("{to}.{kind}"))); }
+  }
+}
 /// The tab's AI, for its manager and its sub agents: one, so that one company sees what's in it
 /// (the user's choice). Kept apart all the same, as the manager may one day be a model on this Mac.
 fn ai_of(app: &AppHandle, tab: &str) -> Option<String> {

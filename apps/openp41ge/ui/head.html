@@ -297,7 +297,9 @@ function draw() {
       back.append(`${state.others}`);
       document.body.append(back);
     }
-    document.body.append(more, act('close', 'Close the card', 'close'));
+    // (A topic's own cards aren't closed: the user's choice, 2026-12-22.)
+    document.body.append(more);
+    if (!state.own) document.body.append(act('close', 'Close the card', 'close'));
   }
 }
 // Clicking anywhere else, in another card or the window, ends the typing.

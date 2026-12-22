@@ -165,6 +165,7 @@
   <div class="strip" id="strip"><div class="track"></div></div>
   <section id="overview" hidden><div class="titles"><h2>Tabs</h2><button class="new" id="new-tab"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>New Tab</button></div><p class="no-tabs" id="no-tabs" hidden>No tabs open</p><div class="tabs" id="tiles"></div></section>
   <section id="last" hidden><div class="titles"><h2>Recently</h2></div><div class="tabs" id="last-tiles"></div><button class="more-last" id="more-last" hidden></button></section>
+  <section id="topics" hidden><div class="titles"><h2>Topics</h2></div><div class="tabs" id="topic-tiles"></div></section>
 </main>
 <script src="tooltips.js"></script>
 <script src="sites.js"></script>
@@ -467,6 +468,7 @@ if (HOME) {
   const tiles = document.getElementById('tiles');
   const hostName = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } };
   const nameOf = (t) => {
+    if (t.name) return t.name;
     const cards = t.cards;
     if (!cards.length) return 'Empty tab';
     return cards.length > 1 ? `${cards[0].title}, ${cards[1].title}${cards.length > 2 ? '…' : ''}` : cards[0].title;
@@ -538,7 +540,8 @@ if (HOME) {
     close.innerHTML = '<svg viewBox="0 0 16 16" width="10" height="10"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     close.title = closeTitle;
     close.addEventListener('click', (event) => { event.stopPropagation(); onClose(); });
-    tile.append(board, label, close);
+    tile.append(board, label);
+    if (onClose) tile.append(close);
     tile.title = t.cards.map((c) => c.title).join('\n');
     tile.addEventListener('click', onOpen);
     return tile;
@@ -560,9 +563,14 @@ if (HOME) {
   }
   moreLast.addEventListener('click', () => { showAll = !showAll; limitLast(); });
   new ResizeObserver(limitLast).observe(lastTiles);
-  function draw({ aspect, top, count, tabs, saved = [] }) {
+  // Topics put away (topic.rs), each opened again as it was laid out. (Put away, never closed:
+  // deleting one is apart, and not yet.)
+  const topicTiles = document.getElementById('topic-tiles');
+  function draw({ aspect, top, count, tabs, saved = [], topics = [] }) {
     windowShape = { count: Math.max(1, count ?? 1) };
-    for (const list of [tiles, lastTiles]) { list.style.setProperty('--aspect', aspect); list.style.setProperty('--top', top ?? 0.06); }
+    document.getElementById('topics').hidden = !topics.length;
+    topicTiles.replaceChildren(...topics.map((t) => tileOf(t, { onOpen: () => emitTo('main', 'home-topic-open', { id: t.key }) })));
+    for (const list of [tiles, lastTiles, topicTiles]) { list.style.setProperty('--aspect', aspect); list.style.setProperty('--top', top ?? 0.06); }
     document.getElementById('last').hidden = !saved.length;
     lastTiles.replaceChildren(...saved.map((t) => tileOf(t, {
       onOpen: () => emitTo('main', 'home-reopen', { key: t.key }),
