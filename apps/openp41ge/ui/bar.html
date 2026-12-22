@@ -1064,6 +1064,7 @@ listen('view-loading', ({ payload }) => {
 // for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
 // closing, quitting, or anything else ending the app keeps them all.
 let saved = []; // the tabs from last time, not reopened yet
+const KEPT_DAYS = 30, KEPT_MOST = 50; // (how long, and how many, they're kept: loadSession)
 const keepable = (card) => !(isDoc(card) && !card.doc) && !(card.kind === 'web' && !card.url?.startsWith('http'));
 function recordOf(t) {
   for (const c of t.cards) keyOf(c);
@@ -1097,6 +1098,17 @@ async function loadSession() {
     // (Kept before smart app cards were document cards.)
     // (And before there were PDF and Markdown cards in place of one for both.)
     for (const c of saved.flatMap((r) => r.cards)) if (c.kind === 'app' || c.kind === 'documents') Object.assign(c, { kind: 'pdfs', title: EMPTY.pdf.title, app: undefined });
+    // Not kept for ever (the user's choice, 2026-12-22): a tab not used for 30 days goes, and only the
+    // 50 used last are kept, their pictures going with the rest. (One kept before it was known when
+    // it was last used counts from now.) Topics stay until they're deleted.
+    const now = Date.now();
+    for (const r of saved) r.used ??= now;
+    saved.sort((a, b) => b.used - a.used);
+    const gone = saved.filter((r, i) => now - r.used > KEPT_DAYS * 86400000 || i >= KEPT_MOST);
+    if (gone.length) {
+      saved = saved.filter((r) => !gone.includes(r));
+      invoke('snapshots_drop', { keys: gone.flatMap((r) => r.cards.map((c) => c.key)) });
+    }
   } catch { saved = []; }
   try { keepLibrary(await invoke('library')); } catch (error) { say(`documents not read: ${error}`); }
   await readTopics();
