@@ -28,13 +28,16 @@
   body { display: flex; flex-direction: column; }
   [hidden] { display: none !important; }
   #room { position: relative; flex: 1; min-height: 0; }
-  #scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; outline: none; }
-  #page { box-sizing: border-box; width: max-content; min-width: 100%; padding: 24px 24px var(--below, 40px); cursor: default; }
-  #page > .diagram { margin: 0 auto; zoom: var(--zoom); }
-  #page > .empty { color: var(--muted); padding: 0 6px; }
+  /* A canvas, not a page that scrolls (the user's choice, 2026-12-22): the drawing is moved in any
+   * direction, dragged or scrolled, and zoomed about the pointer, never far past its edges (diagram.js). */
+  #scroll { position: absolute; inset: 0; overflow: hidden; overscroll-behavior: none; outline: none; cursor: grab; touch-action: none; }
+  #scroll.moving { cursor: grabbing; }
+  #page { position: absolute; left: 0; top: 0; width: max-content; transform-origin: 0 0; }
+  #page > .empty { color: var(--muted); margin: 0; max-width: 60vw; cursor: default; }
+  #scroll .seg button, #scroll .fold { cursor: default; }
 
   /* The drawing: boxes over one picture of its lines, the places a draft changed under both. */
-  .diagram { position: relative; -webkit-user-select: text; user-select: text; }
+  .diagram { position: relative; -webkit-user-select: none; user-select: none; }
   .diagram .lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
   .diagram .slots, .diagram .things { position: absolute; inset: 0; }
   .diagram .things > * { position: absolute; box-sizing: border-box; }
@@ -152,11 +155,20 @@
   .leaf.del .label, .point.del .label { text-decoration: line-through; color: var(--muted); }
 
   /* The key: a small box in the bottom corner, one item under another, growing upwards with what it
-   * holds, then scrolling (the user's choice, 2026-12-22). */
-  #key { position: absolute; left: 14px; bottom: 14px; z-index: 3; width: 210px; max-height: min(320px, calc(100% - 28px)); overflow-y: auto; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+   * holds, then scrolling (the user's choice, 2026-12-22). Minimised by the button in its top
+   * corner, it's only its title and the button to open it again (the user's choice, the same day). */
+  #key { position: absolute; left: 14px; bottom: 14px; z-index: 3; width: 210px; max-height: min(320px, calc(100% - 28px)); box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
     background: var(--panel); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); font-size: 12px; line-height: 16px; color: var(--muted); -webkit-user-select: none; user-select: none; }
-  #key.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+  #key .top { display: flex; align-items: center; justify-content: space-between; margin: -2px -4px 0 0; }
   #key h2 { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  #key .size { flex: none; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; background: none; color: var(--muted); }
+  #key .size:hover { background: var(--hover); color: var(--text); }
+  #key .size svg { width: 12px; height: 12px; }
+  #key .list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
+  #key .list.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+  #key.small { width: auto; padding: 5px 6px 5px 12px; }
+  #key.small .top { margin: 0; gap: 10px; }
+  #key.small .list { display: none; }
   #key .item { display: flex; align-items: center; gap: 8px; min-height: 20px; }
   #key .sw { flex: none; width: 24px; display: flex; justify-content: center; }
   #key .sw > i { display: block; width: 18px; height: 12px; box-sizing: border-box; }
