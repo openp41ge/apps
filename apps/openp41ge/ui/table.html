@@ -86,7 +86,7 @@
   .grid-page td.threaded:not(.found) { background: rgb(40 130 255 / 0.08); }
   .grid-page :is(td.picked, td.shown):not(.found) { background: rgb(40 130 255 / 0.2); }
   .grid-page .marks { position: absolute; inset: 0; pointer-events: none; }
-  .grid-page .marks .to-thread { z-index: 2; pointer-events: auto; padding: 0; border: 0; cursor: pointer; }
+  .grid-page .marks .to-thread, .grid-page .marks .to-card { z-index: 2; pointer-events: auto; padding: 0; border: 0; cursor: pointer; }
   .grid-page .marks .outline { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; }
   .grid-page .marks .outline path { fill: none; stroke: #0a6cff; stroke-width: 2; stroke-linecap: square; }
   .grid-page .marks .outline.picked:not(.still) { animation: picked 160ms ease-out; }

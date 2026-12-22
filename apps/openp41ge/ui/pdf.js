@@ -4,7 +4,7 @@ import { createCompare } from './compare.js';
 import { createDocBar } from './doc-bar.js';
 import { createFind, patternFor } from './find.js';
 import { blocksOf, breaksOf, passageAt } from './passages.js';
-import { barsFrom, BUBBLE, longPress } from './press.js';
+import { barsFrom, BUBBLE, CARD, longPress } from './press.js';
 import { SUGGESTION } from './suggest-icons.js';
 import { getDocument, renderTextLayer } from './reader/read/viewer.js';
 import { pinches, ZOOMS, zoomIn, zoomOut } from './zoom.js';
@@ -553,14 +553,14 @@ async function findThreads() {
       const words = textOf(await contentOf(p)), at = words.slice(start, end) === text ? start : words.indexOf(text);
       if (at >= 0) parts.push({ p, start: at, end: at + text.length });
     }
-    if (parts.length) found.push({ id: t.id, title: t.title, parts, suggestion: t.suggestion ?? null });
+    if (parts.length) found.push({ id: t.id, title: t.title, parts, suggestion: t.suggestion ?? null, cards: t.cards ?? [] });
   }
   threads = found;
   pages.forEach(markThreads);
   bar.suggest(threads.filter((t) => t.suggestion).sort((a, b) => a.parts[0].p.n - b.parts[0].p.n || a.parts[0].start - b.parts[0].start).map((t) => ({ id: t.id, title: t.title, page: t.parts[0].p.n, state: t.suggestion.state })));
 }
 function markThreads(p) {
-  for (const old of p.el.querySelectorAll('.threaded, .to-thread')) old.remove();
+  for (const old of p.el.querySelectorAll('.threaded, .to-thread, .to-card')) old.remove();
   if (!p.model) return;
   const taken = [];
   // (The one used last nearest its passage.)
@@ -589,6 +589,18 @@ function markThreads(p) {
     for (const k of ['left', 'top', 'width', 'height']) open.style[k] = button.style[k];
     open.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
     p.el.append(open);
+    // The cards made from it, beside it, each opening its own.
+    let next = spot.left;
+    for (const c of t.cards) {
+      next += size + 4;
+      const at = { left: Math.min(next, box.right - size - 4), top: spot.top };
+      taken.push(at);
+      const place = boxOver(p, { ...at, right: at.left + size, bottom: at.top + size }, 'to-card'), card = el('button', 'to-card');
+      Object.assign(card, { type: 'button', innerHTML: CARD, title: `Open the card: ${c.title}` });
+      for (const k of ['left', 'top', 'width', 'height']) card.style[k] = place.style[k];
+      card.addEventListener('click', () => emitTo('main', 'draft-open', { doc: c.doc }));
+      p.el.append(card);
+    }
   }
 }
 const blocksIn = (p) => (p.blocks ??= blocksOf(p.items, p.page.getViewport({ scale: 1 }).transform));

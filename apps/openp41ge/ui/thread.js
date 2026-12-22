@@ -65,7 +65,7 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise'].includes(d.what))) {
+  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer'].includes(d.what))) {
     const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table', read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
@@ -110,6 +110,19 @@ function noteLine(d) {
     box.append(show);
   }
   if (d.links?.length && has) box.append(el('p', 'links', `It has ${d.links.length === 1 ? 'a link' : `${d.links.length} links`}: ${d.links.join(', ')}`));
+  return box;
+}
+// A card it offered to make, in a topic (the user's choice, 2026-12-22): under its reply, with the
+// button that keeps it, which it then says it made.
+function offerLine(m, d) {
+  const box = el('div', 'did drafted offer'), keep = el('button', 'small go', 'Keep as a Card');
+  keep.type = 'button';
+  keep.title = `Keep “${d.title}” as a card in this topic`;
+  box.append(el('span', '', `“${d.title}”, as a card`), keep);
+  keep.addEventListener('click', async () => {
+    keep.disabled = true;
+    try { await invoke('thread_offer_take', { id: thread.id, run: m.run, offer: m.did.indexOf(d) }); } catch (error) { keep.disabled = false; box.append(el('span', '', `It couldn’t be kept: ${error}`)); }
+  });
   return box;
 }
 // Suggestions it made, each a thread of its own beside its passage (suggest.rs): a list, with how each
@@ -475,7 +488,7 @@ function show(t) {
     const reply = written(m.text, goTo);
     reply.classList.add('reply');
     if (m.stopped) reply.append(el('p', 'cut', m.text ? 'Stopped there.' : 'Stopped before it wrote anything.'));
-    box.append(...readLines(m.did), reply);
+    box.append(...readLines(m.did), reply, ...(m.did ?? []).filter((d) => d.what === 'offer').map((d) => offerLine(m, d)));
     if (m.run) box.append(how(m));
     all.push(box);
   });

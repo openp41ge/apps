@@ -199,7 +199,9 @@ fn place_of<'a>(library: &'a Value, draft: &str, read_in: Option<&str>) -> Optio
 /// text (`note`), or a table's (`kind`). `old`: the card shows neither, but a
 /// draft others were written from since. `called`: its name, and its variation's, for telling it from
 /// another; `link`: what opens it; `purpose`: what its variation's for. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
-pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub note: bool, pub kind: &'static str, pub doc: String, pub source: Option<String> }
+pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub note: bool, pub kind: &'static str, pub doc: String, pub source: Option<String>,
+  /// The topic it's its own of, if any (topic.rs).
+  pub topic: Option<String> }
 pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Result<Latest, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let library = read(app)?;
@@ -213,7 +215,7 @@ pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Res
   let name = document["name"].as_str().unwrap_or("Document");
   let called = if variation["id"] == "original" { name.to_string() } else { format!("{name} ({})", variation["name"].as_str().unwrap_or("a variation")) };
   let link = format!("openp41ge://card/{}{}", document["id"].as_str().unwrap_or(""), if variation["id"] == "original" { String::new() } else { format!("?variation={}", variation["id"].as_str().unwrap_or("")) });
-  Ok(Latest { link, name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), note, kind, doc: document["id"].as_str().unwrap_or("").into(), source })
+  Ok(Latest { link, name: name.into(), called, purpose: variation["purpose"].as_str().unwrap_or("").into(), id: id.into(), number: if preview { drafts.len() } else { drafts.len() - 1 }, preview, showing: id == draft, old: id != draft && last != draft, accepted: last.into(), summary: variation["preview"]["summary"].as_str().unwrap_or("").into(), note, kind, doc: document["id"].as_str().unwrap_or("").into(), source, topic: document["topic"].as_str().map(String::from) })
 }
 /// Keeps the next draft, as the AI wrote it, for the user to look at: the variation's preview, in
 /// place of one already waiting. `source`: its HTML, with the `pdf` made from it, or with none, its

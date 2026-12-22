@@ -7,7 +7,7 @@ import { createDocBar } from './doc-bar.js';
 import { createFind, patternFor } from './find.js';
 import { createNoteCompare } from './note-compare.js';
 import { sentencesOf } from './passages.js';
-import { barsFrom, BUBBLE, longPress } from './press.js';
+import { barsFrom, BUBBLE, CARD, longPress } from './press.js';
 import { SUGGESTION } from './suggest-icons.js';
 import { drawn, plain } from './written.js';
 import { pinches, ZOOMS, zoomIn, zoomOut } from './zoom.js';
@@ -117,6 +117,18 @@ function mark() {
     Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, title: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
     open.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
     all.push(open);
+    // The cards made from it, beside it, each opening its own.
+    let next = spot.left;
+    for (const c of t.cards) {
+      next += size + 4;
+      const at = { left: Math.min(next, box.right - size - 2), top: spot.top };
+      taken.push(at);
+      const card = el('button', 'to-card');
+      card.style.cssText = over({ ...at, right: at.left + size, bottom: at.top + size }, '').style.cssText;
+      Object.assign(card, { type: 'button', innerHTML: CARD, title: `Open the card: ${c.title}` });
+      card.addEventListener('click', () => emitTo('main', 'draft-open', { doc: c.doc }));
+      all.push(card);
+    }
   }
   // What's found (near the one gone to, if there are very many).
   under.replaceChildren(...found.slice(Math.max(0, current - MOST_FOUND), Math.max(0, current) + MOST_FOUND).flatMap((m) => barsOf(m.start, m.end).map((r) => over(r, `mark${m === found[current] ? ' current' : ''}`))));
@@ -133,7 +145,7 @@ async function findThreads() {
   threads = all.map((t) => ({ id: t.id, title: t.title, parts: t.parts.map(({ start, end, text: words }) => {
     const place = text.slice(start, end) === words ? start : text.indexOf(words);
     return place >= 0 && { start: place, end: place + words.length };
-  }).filter(Boolean), suggestion: t.suggestion ?? null })).filter((t) => t.parts.length);
+  }).filter(Boolean), suggestion: t.suggestion ?? null, cards: t.cards ?? [] })).filter((t) => t.parts.length);
   bar.suggest(threads.filter((t) => t.suggestion).sort((a, b) => a.parts[0].start - b.parts[0].start).map((t) => ({ id: t.id, title: t.title, state: t.suggestion.state })));
   mark();
 }

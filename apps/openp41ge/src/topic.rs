@@ -29,6 +29,12 @@ fn write(app: &AppHandle, topic: &Value) -> Result<(), String> {
   fs::write(&part, topic.to_string()).and_then(|_| fs::rename(&part, &file)).map_err(|e| e.to_string())
 }
 
+/// A topic's name, if it's still kept.
+pub fn name(app: &AppHandle, id: &str) -> Option<String> {
+  let topic: Value = serde_json::from_str(&fs::read_to_string(file(app, id).ok()?).ok()?).ok()?;
+  topic["name"].as_str().map(String::from)
+}
+
 /// Every topic in the space.
 #[tauri::command(async)]
 pub fn topics(app: AppHandle) -> Result<Vec<Value>, String> {

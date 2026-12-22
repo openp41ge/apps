@@ -255,9 +255,11 @@ its words.
 5. Topic, and Convert to › Topic. Begun 2026-12-22 (`src/topic.rs`): topics/<id>.json in the space,
    its tab's key its id; Convert to › Topic on a Playground's right-click (Schema there, not yet);
    its tab's book and tint; its own cards unclosable, and those its AI makes its own; closing its tab
-   putting it away on Home, under Topics, as it was laid out. Still to do: renaming (by the AI) and
-   deleting a topic, folders on Home, a thread's answer becoming a new card, and the AI told it's in
-   a topic.
+   putting it away on Home, under Topics, as it was laid out. Its AI told it's in a topic, and what
+   it makes there kept there; a thread's answer offered as a card (a button under the reply, which
+   keeps it), or made when asked; a card made from a thread about a passage opened by a button
+   beside the passage's thread button (the user's choices, 2026-12-22). Still to do: renaming (by
+   the AI) and deleting a topic, and folders on Home.
 6. Diagrams.
 7. Contracts and the test runner, Schema, and Convert to › Schema.
 

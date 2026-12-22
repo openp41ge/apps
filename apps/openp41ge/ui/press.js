@@ -69,4 +69,6 @@ export function barsFrom(places) {
   }
   return lines.map((l) => ({ left: l.left - 2, right: l.right + 2, top: l.top - 1, bottom: l.bottom + 1 }));
 }
+// A card made from a passage's thread, in a topic: a button beside the thread's that opens it.
+export const CARD = '<svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>';
 export const BUBBLE = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>';

@@ -52,6 +52,10 @@ pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(Str
 impl Desk {
   /// The topic its tab is, if it's one: what it makes is its own.
   fn topic(&self) -> Option<&str> { Some(self.tab.as_str()).filter(|t| crate::topic::is_topic(t)) }
+  /// A card made in a thread about a passage, in a topic: the passage's mark opens it too.
+  fn link_passage(&self, app: &AppHandle, doc: &str, title: &str) { if self.topic().is_some() { link_passage(app, &self.who.thread, doc, title); } }
+  /// Where what it makes is kept, for telling it: in the topic, or with the user's others.
+  fn kept_in(&self, others: &str) -> String { if self.topic().is_some() { "in this topic".into() } else { format!("with the user’s {others}") } }
   /// Looks at the tab's cards, and says what's there, for its brief.
   pub fn new(app: &AppHandle, tab: &str, who: Who, earlier: Option<String>) -> (Desk, String) {
     let all = crate::manager::documents(tab);
@@ -61,10 +65,18 @@ impl Desk {
     let mut told: Vec<String> = documents.iter().map(|(id, c)| {
       let waits = match latest(app, c) { Ok(l) if l.preview && l.showing => "; it’s a draft preview, waiting for the user to accept or discard it", Ok(l) if l.preview => "; a draft preview of its next version is waiting for the user", _ => "" };
       let what = if is_note(c) { text_of(app, c).map(|t| format!("Markdown, {} lines", t.lines().count())) } else if is_table(c) { table_of(app, c).map(|t| format!("a table, {} columns and {} rows", t["columns"].as_array().map_or(0, Vec::len), t["rows"].as_array().map_or(0, Vec::len))) } else { ask_card(app, &c.view, json!({ "what": "about" })).map(|a| format!("a PDF, {} pages; the user has page {} in view", a["pages"], a["at"])) };
-      format!("- {id}: {}, {}", json!(c.title), match what { Ok(what) => what + waits + &link_of(app, c) + &purpose_of(app, c), Err(e) => format!("which can’t be read ({e})") })
+      let own = if crate::topic::is_topic(tab) && latest(app, c).is_ok_and(|l| l.topic.as_deref() == Some(tab)) { "; it’s the topic’s own" } else { "" };
+      format!("- {id}: {}, {}", json!(c.title), match what { Ok(what) => what + waits + own + &link_of(app, c) + &purpose_of(app, c), Err(e) => format!("which can’t be read ({e})") })
     }).collect();
     if kept > 0 { told.push(format!("- {kept} more that the user keeps out of threads: if it matters, say you can’t read it")); }
-    let words = if told.is_empty() { String::new() } else { format!("Documents open in the user’s tab:\n{}", told.join("\n")) };
+    let mut words = if told.is_empty() { String::new() } else { format!("Documents open in the user’s tab:\n{}", told.join("\n")) };
+    // In a topic's tab, what a topic is, and that what's made there is its own (the user's choice,
+    // 2026-12-22: the AI told it's in one).
+    if crate::topic::is_topic(tab) {
+      let name = crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into());
+      let about = format!("This tab is one of the user’s topics, called {}: a tab they keep for learning about or preparing for one thing, put away on their Home when it’s closed and opened again as it was. Its own documents are kept in it and listed nowhere else, and so is anything you make here with new_markdown or new_table: say it’s kept in this topic, not with their other documents. Questions here are most likely about what the topic is for. When an answer of yours is worth keeping in the topic, such as an explanation of what was asked about, offer it as a card with offer_card.", json!(name));
+      words = if words.is_empty() { about } else { format!("{about}\n\n{words}") };
+    }
     (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
   }
   pub fn tools(&self) -> Vec<Value> {
@@ -124,11 +136,14 @@ impl Desk {
           "summary": summary } } }));
       }
     }
-    if !self.deciding { all.push(json!({ "name": "new_table", "description": "Makes a new table, kept with the user's others. Only when they asked for a table to keep, or one fits what they asked to keep better than Markdown does: rows of things alike, such as tasks, people or places.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name", "columns", "rows"], "properties": {
+    if !self.deciding { all.push(json!({ "name": "new_table", "description": format!("Makes a new table, kept {}. Only when they asked for a table to keep, or one fits what they asked to keep better than Markdown does: rows of things alike, such as tasks, people or places.", self.kept_in("others")), "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name", "columns", "rows"], "properties": {
       "name": { "type": "string", "description": "What it's called, in a few words" },
       "columns": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name", "type"], "properties": { "name": { "type": "string" }, "type": { "type": "string", "enum": crate::table::TYPES }, "options": { "type": "array", "items": { "type": "string" }, "description": "A choice column's options, in order" }, "table": { "type": "string", "description": "The table a link column links to: its id in the tab, such as T2" } } }, "description": "In order. The first is each row's name" },
       "rows": { "type": "array", "items": cells, "description": "In order" } } } })); }
-    if !self.deciding { all.push(tool("new_markdown", "Makes a new Markdown document, kept with the user's others. Only when they asked for something to keep as a document of its own.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
+    // In a topic, an answer worth keeping is offered as a card of its own, for the user to keep with
+    // a click (the user's choice, 2026-12-22).
+    if !self.deciding && self.topic().is_some() { all.push(tool("offer_card", "Offers the user a button under your reply that keeps something as a Markdown card of this topic's own, when they click it. Use it, once, when your answer is worth keeping in the topic, such as an explanation of what they asked about; not when they've asked you to make one (then use new_markdown), nor for small talk.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it, standing on its own as a card: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
+    if !self.deciding { all.push(tool("new_markdown", &format!("Makes a new Markdown document, kept {}. Only when they asked for something to keep as a document of its own.", self.kept_in("others")), json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
     if self.earlier.is_some() { all.push(tool("earlier_messages", "The earlier messages of this conversation that were left out of what you were told.", json!({}))); }
     all
   }
@@ -141,12 +156,20 @@ impl Desk {
       return Ok((vec![Part::Text("It’s changed, and the user sees it under this conversation.".into())], Some(json!({ "what": "revise" }))));
     }
     if self.deciding && matches!(name, "suggest_changes" | "draft_to_change" | "write_draft" | "change_markdown" | "rewrite_markdown" | "new_markdown" | "change_table" | "new_table") { return Err("this conversation is about one suggestion, which the user decides on".into()); }
+    if name == "offer_card" {
+      if self.topic().is_none() { return Err("only a topic's threads offer cards".into()); }
+      let said = markdown(asked)?;
+      let called: String = asked["name"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+      let called = if called.is_empty() { "Note".to_string() } else { called };
+      return Ok((vec![Part::Text(format!("The user sees a button under your reply that keeps {} as a card in this topic. Don’t make it yourself, and don’t say in your reply what’s in it.", json!(called)))], Some(json!({ "what": "offer", "title": called, "markdown": said }))));
+    }
     if name == "new_markdown" {
       let said = markdown(asked)?;
       let (doc, called) = crate::library::new_note(app, asked["name"].as_str().unwrap_or(""), &said, self.topic())?;
+      self.link_passage(app, &doc, &called);
       let mut links = Vec::new();
       for l in links_in_markdown(&said) { if !links.contains(&l) { links.push(l); } }
-      return Ok((vec![Part::Text(format!("It’s kept with the user’s documents as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}.", json!(called)))], Some(json!({ "what": "make", "title": called, "doc": doc, "links": links }))));
+      return Ok((vec![Part::Text(format!("It’s kept {} as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}.", self.kept_in("documents"), json!(called)))], Some(json!({ "what": "make", "title": called, "doc": doc, "links": links }))));
     }
     if name == "new_table" {
       let mut changes: Vec<Value> = asked["columns"].as_array().into_iter().flatten().map(|c| { let mut c = c.clone(); c["do"] = "add_column".into(); c }).collect();
@@ -154,8 +177,9 @@ impl Desk {
       if asked["columns"].as_array().is_none_or(Vec::is_empty) { return Err("a table needs a column at least".into()); }
       let (t, _, told) = crate::table::apply(&crate::table::empty(), &changes, &|doc| self.rows_of(app, doc), &|to| self.table_id(app, to))?;
       let (doc, called) = crate::library::new_table(app, asked["name"].as_str().unwrap_or(""), &crate::table::to_text(&t)?, self.topic())?;
+      self.link_passage(app, &doc, &called);
       let links = links_in_markdown(&crate::table::words(&t));
-      return Ok((vec![Part::Text(format!("It’s kept with the user’s tables as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}, and its id, for a link column in another table, is {doc}. Its rows, by id: {}.{}", json!(called), crate::table::row_names(&t).iter().take(300).map(|(id, n)| format!("{id} {}", json!(n))).collect::<Vec<_>>().join(", "), told.iter().map(|t| format!(" {t}")).collect::<String>()))], Some(json!({ "what": "make", "kind": "table", "title": called, "doc": doc, "links": links }))));
+      return Ok((vec![Part::Text(format!("It’s kept {} as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}, and its id, for a link column in another table, is {doc}. Its rows, by id: {}.{}", self.kept_in("tables"), json!(called), crate::table::row_names(&t).iter().take(300).map(|(id, n)| format!("{id} {}", json!(n))).collect::<Vec<_>>().join(", "), told.iter().map(|t| format!(" {t}")).collect::<String>()))], Some(json!({ "what": "make", "kind": "table", "title": called, "doc": doc, "links": links }))));
     }
     let id = asked["card"].as_str().unwrap_or("").trim();
     let was = &self.documents.iter().find(|p| p.0 == id).ok_or_else(|| format!("there’s no document {id}"))?.1;
@@ -348,6 +372,15 @@ fn part_of(text: &str, from: usize) -> (String, Option<usize>) {
   (if out.trim().is_empty() { if from == 1 { "(There’s nothing in it yet.)".into() } else { "(Nothing after that line.)".into() } } else { out }, None)
 }
 /// The Markdown a tool's given, as it's kept.
+/// A card made from a thread about a passage, in a topic (the user's choice, 2026-12-22): kept with the
+/// thread (`cards`), so the passage's mark opens it as well as the thread.
+pub fn link_passage(app: &AppHandle, thread: &str, doc: &str, title: &str) {
+  let _ = crate::threads::change(app, thread, |t| {
+    if !t["about"].is_object() { return; }
+    if !t["cards"].is_array() { t["cards"] = json!([]); }
+    if let Some(all) = t["cards"].as_array_mut() { if !all.iter().any(|c| c["doc"] == doc) { all.push(json!({ "doc": doc, "title": title })); } }
+  });
+}
 fn markdown(asked: &Value) -> Result<String, String> {
   let said = asked["markdown"].as_str().filter(|m| !m.trim().is_empty()).ok_or("“markdown” should be the whole document")?;
   if said.len() > crate::library::MOST_NOTE { return Err("that’s too long to keep".into()); }

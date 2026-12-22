@@ -5,7 +5,7 @@ import { ask } from './ask.js';
 import { createDocBar } from './doc-bar.js';
 import { createFind, patternFor } from './find.js';
 import { createSteps } from './compare-steps.js';
-import { BUBBLE, longPress } from './press.js';
+import { BUBBLE, CARD, longPress } from './press.js';
 import { asWords, boardMove, cellWords, drawBoard, drawCompared, inOrder, outlineOf, sortedRows } from './table-draw.js';
 import { editCell } from './table-edit.js';
 import { gridOf } from './table-grid.js';
@@ -228,6 +228,16 @@ function mark() {
     Object.assign(button.style, { left: `${spot.left}px`, top: `${spot.top}px`, width: `${size}px`, height: `${size}px` });
     button.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
     all.push(button);
+    // The cards made from it, under it, each opening its own.
+    for (const c of t.cards) {
+      spot.top += size + 3;
+      taken.push({ ...spot });
+      const card = el('button', 'to-card');
+      Object.assign(card, { type: 'button', innerHTML: CARD, title: `Open the card: ${c.title}` });
+      Object.assign(card.style, { left: `${spot.left}px`, top: `${spot.top}px`, width: `${size}px`, height: `${size}px` });
+      card.addEventListener('click', () => emitTo('main', 'draft-open', { doc: c.doc }));
+      all.push(card);
+    }
   }
   // (Faded in when they change, not each time they're drawn again, as it scrolls.)
   for (const these of [picked, selected.length && selected]) {
@@ -520,7 +530,7 @@ listen('head-touched', ({ payload }) => { if (payload.view !== VIEW) return; clo
 
 async function findThreads() {
   const all = await invoke('threads_about', { doc: ABOUT }).catch(() => []);
-  threads = all.map((t) => ({ id: t.id, title: t.title, parts: (t.parts ?? []).filter((p) => p.row && p.column).map(({ row, column }) => ({ row, column })) })).filter((t) => t.parts.length);
+  threads = all.map((t) => ({ id: t.id, title: t.title, parts: (t.parts ?? []).filter((p) => p.row && p.column).map(({ row, column }) => ({ row, column })), cards: t.cards ?? [] })).filter((t) => t.parts.length);
   mark();
 }
 let finding = 0;

@@ -382,14 +382,37 @@ fn about_key(about: &Value) -> &'static str { match about["kind"].as_str() { Som
 /// The threads about passages of a PDF, or of Markdown, for its card to mark them, the latest used first.
 #[tauri::command(async)]
 pub fn threads_about(app: AppHandle, doc: String) -> Vec<Value> {
+  let library = crate::library::library(app.clone()).unwrap_or_default();
   let Some(list) = threads::dir(&app).ok().and_then(|d| fs::read_dir(d).ok()) else { return Vec::new() };
   let mut all: Vec<Value> = list.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
     .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok()).filter(|t| t["about"]["doc"] == *doc)
-    .map(|t| json!({ "id": t["id"], "title": t["title"], "used": t["used"], "parts": t["about"]["parts"], "suggestion": t["suggestion"] })).collect();
+    .map(|t| json!({ "id": t["id"], "title": t["title"], "used": t["used"], "parts": t["about"]["parts"], "suggestion": t["suggestion"], "cards": kept_cards(&library, &t["cards"]) })).collect();
   all.sort_by_key(|t| std::cmp::Reverse(t["used"].as_u64().unwrap_or(0)));
   all
 }
 
+/// The cards made from a thread that are still kept.
+fn kept_cards(library: &Value, cards: &Value) -> Vec<Value> {
+  let kept = |doc: &Value| library["documents"].as_array().is_some_and(|all| all.iter().any(|d| d["id"] == *doc));
+  cards.as_array().into_iter().flatten().filter(|c| kept(&c["doc"])).cloned().collect()
+}
+/// A card the AI offered, kept as the user clicked (the user's choice, 2026-12-22): made a Markdown
+/// card of the topic's own the thread's in, linked to its passage, and said in its reply as made.
+#[tauri::command(async)]
+pub fn thread_offer_take(app: AppHandle, webview: Webview, id: String, run: String, offer: usize) -> Result<String, String> {
+  let tab = tab_with(webview.label())?;
+  let thread = threads::read(&app, &id)?;
+  let m = messages(&thread).iter().find(|m| m["run"] == *run && m["by"] != "user").ok_or("that reply is no longer kept")?;
+  let d = &m["did"][offer];
+  if d["what"] != "offer" { return Err("that’s been kept already".into()); }
+  let topic = crate::topic::is_topic(&tab).then_some(tab.as_str());
+  let (doc, called) = crate::library::new_note(&app, text(&d["title"]), text(&d["markdown"]), topic)?;
+  threads::change(&app, &id, |t| for m in messages_mut(t).filter(|m| m["run"] == *run && m["by"] != "user") {
+    if m["did"][offer]["what"] == "offer" { m["did"][offer] = json!({ "what": "make", "title": called, "doc": doc, "links": [] }); }
+  })?;
+  if topic.is_some() { reading::link_passage(&app, &id, &doc, &called); }
+  Ok(doc)
+}
 /// What a PDF is known by, whichever card shows it (pdf.js says the same of it).
 pub fn print_of(pdf: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(pdf).iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -718,7 +741,10 @@ fn plain_wait(words: &str) -> String {
 /// Asks the manager. What it can't be done with is put to it once more, with why; then it has failed.
 fn decide(app: &AppHandle, tab: &str, stand: &Stand) -> Result<(String, Vec<Decision>), String> {
   let ai = ai_of(app, tab).ok_or("This tab has no AI chosen.")?;
-  let given = given(stand, &documents(tab)).to_string();
+  let mut given = given(stand, &documents(tab));
+  // (In a topic's tab, which: the user's choice, 2026-12-22, the AI told it's in one.)
+  if crate::topic::is_topic(tab) { given["topic"] = json!({ "name": crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into()), "is": "a tab the user keeps for learning about or preparing for one thing; what's made in it is kept in it" }); }
+  let given = given.to_string();
   let ids: Vec<&str> = stand.threads.iter().map(|t| text(&t["id"])).collect();
   let mut refused: Option<String> = None;
   loop {
@@ -879,6 +905,8 @@ fn work(app: &AppHandle, tab: &str, job: Job) {
   };
   let hands = threads::Hands { tools: desk.tools(), call: &call };
   let about = format!("{AGENT}{}", match (documents(tab).iter().any(|c| !c.apart), desk.deciding) { (true, true) => format!("{READS} {DECIDES}"), (true, false) => format!("{READS} {WRITES} {MAKES}"), (false, true) => BLIND.into(), (false, false) => format!("{BLIND} {MAKES}") });
+  // In a topic, its answers offered as cards (the user's choice, 2026-12-22).
+  let about = if crate::topic::is_topic(tab) && !desk.deciding { format!("{about} {OFFERS}") } else { about };
   // (Each piece with where it goes, as a card counts: one drawn again meanwhile has some already.)
   let from = std::cell::Cell::new(0);
   let piece = |words: &str| { let at = from.replace(from.get() + words.encode_utf16().count()); let _ = app.emit("thread-piece", json!({ "id": job.thread, "task": job.id, "from": at, "text": words })); };
@@ -969,8 +997,10 @@ const WRITES: &str = "When the user asks for a change to one of the documents it
 /// And in a suggestion's own thread, until it's decided.
 const DECIDES: &str = "This conversation is about one suggestion. Answer the user's questions about it plainly, and say so if they've changed your mind. If they want it worded another way, or your reason no longer holds, call change_suggestion with the whole new wording for the passage, then say in a sentence what you changed. Never make up facts about the user: if you need one, ask. They accept or reject it themselves, with the buttons under this conversation, and the accepted ones go into the next draft together once all are decided: you can do neither. For anything else about the document, suggest they ask in a thread of its own.";
 const BLIND: &str = "You can read PDFs, Markdown and tables the user puts in this tab, but there are none you can read now. You can't see their web pages, files or screen yet, nor the web: if you're asked about them, say so plainly and ask the user to open the document in this tab or paste what matters.";
+/// And in a topic's tab, of offering its answer as a card.
+const OFFERS: &str = "This tab is a topic, which the user keeps for learning about or preparing for one thing, and builds up as cards. So when you've answered a question that explains something, such as what a passage means or why it matters, offer your answer as a card too: call offer_card, once, with it written to stand on its own. That makes nothing: it puts a button under your reply, and the user decides. Don't offer one for small talk, a short fact, or a question about the app, and don't mention the offer in your reply.";
 /// And of making one.
-const MAKES: &str = "When the user asks for something to keep as a document of its own, such as notes, a plan or a write-up, call new_markdown with it, once; for rows of things alike to keep, such as tasks, people or places, with the same things known of each, call new_table. It's kept with their others, and a button under your reply opens it. Then say in a sentence what it is, without repeating it. Anything else is answered here, however long, and what's in a document is never a reason to make one.";
+const MAKES: &str = "When the user asks for something to keep as a document of its own, such as notes, a plan or a write-up, call new_markdown with it, once; for rows of things alike to keep, such as tasks, people or places, with the same things known of each, call new_table. It's kept with their others (in a topic, in the topic), and a button under your reply opens it. Then say in a sentence what it is, without repeating it. Anything else is answered here, however long, and what's in a document is never a reason to make one.";
 
 #[cfg(test)]
 mod tests {
