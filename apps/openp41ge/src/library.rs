@@ -1,4 +1,4 @@
-//! The documents, kept on this Mac (library.json): every document the user has given
+//! The documents, kept on this Mac in the space's library: every document the user has given
 //! openp41ge, in the folders they put them in, each with its variations and their drafts (the user's
 //! choice, 2026-12-19: a document card shows them, files and folders, then variations, then drafts). A
 //! document stays until the user deletes it there, whether a card shows it or not. A draft's id is
@@ -19,9 +19,14 @@
 //! `preview`: { id, at, from (the draft it was written from, the variation's newest), summary,
 //! thread (the one it was written in) }, its files in docs/ as a draft's are, with the HTML a PDF was
 //! made from, which the next change is made in.
-use crate::{doc_file, docs_dir, store_dir, write_doc};
+//!
+//! Kept as a file for each document and each folder, library/documents/<id>.json and
+//! library/folders/<id>.json in its space (space.rs), so two Macs syncing one space and changing
+//! different documents never change the same file. (Until 2026-12-22, all in one, library.json:
+//! `split`.) It's read and written whole, as one, and only the files of what's changed are written.
+use crate::{doc_file, docs_dir, space_dir, write_doc};
 use serde_json::{json, Value};
-use std::{fs, sync::Mutex};
+use std::{collections::HashSet, fs, path::Path, sync::Mutex};
 use tauri::Emitter;
 
 /// Held while the file is read, changed and written.
@@ -60,40 +65,79 @@ fn short(purpose: &str) -> String {
   let cut: String = line.chars().take(40).collect();
   format!("{}…", cut.rsplit_once(' ').map_or(&*cut, |(words, _)| words).trim_end_matches([',', '.', ':', ';', ' ']))
 }
-/// When a document was given, in ms: its id says (`keep_doc`).
-fn given_at(id: &str) -> u64 { id.trim_start_matches('d').split('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000 }
-
-fn file(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(store_dir(app).ok_or("no data folder")?.join("library.json")) }
-fn write(app: &tauri::AppHandle, library: &Value) -> Result<(), String> {
-  let file = file(app)?;
-  let part = file.with_extension("json.part");
-  fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-  fs::write(&part, library.to_string()).and_then(|_| fs::rename(&part, &file)).map_err(|e| e.to_string())
+/// When a document was given, in ms: what's known of it says, or its id, if it's from the clock (as
+/// those given before 2026-12-22 are: `keep_doc`).
+fn given_at(id: &str, info: &Value) -> u64 {
+  info["added"].as_u64().unwrap_or_else(|| id.trim_start_matches('d').split('-').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000)
 }
-/// The library, with any document kept before there was one (or in a file that can't be read, which is
+
+/// The library's folder, in the space.
+fn dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("library")) }
+/// What's kept a file each: the documents, and their folders.
+const PARTS: [&str; 2] = ["documents", "folders"];
+fn write(app: &tauri::AppHandle, library: &Value) -> Result<(), String> { write_at(&dir(app)?, library) }
+/// Each document's and folder's file, written if it's changed (beside it, then put in its place, so
+/// it's never half written), and those of any gone, deleted.
+fn write_at(dir: &Path, library: &Value) -> Result<(), String> {
+  for what in PARTS {
+    let place = dir.join(what);
+    fs::create_dir_all(&place).map_err(|e| e.to_string())?;
+    let mut ids = HashSet::new();
+    for one in list(library, what) {
+      let Some(id) = one["id"].as_str().filter(|id| crate::plain_key(id)) else { continue };
+      ids.insert(format!("{id}.json"));
+      let (file, text) = (place.join(format!("{id}.json")), one.to_string());
+      if fs::read_to_string(&file).is_ok_and(|was| was == text) { continue; }
+      let part = place.join(format!("{id}.json.part"));
+      fs::write(&part, &text).and_then(|_| fs::rename(&part, &file)).map_err(|e| e.to_string())?;
+    }
+    for file in fs::read_dir(&place).map_err(|e| e.to_string())?.flatten() {
+      let name = file.file_name().to_string_lossy().into_owned();
+      if name.ends_with(".json") && !ids.contains(&name) { fs::remove_file(file.path()).map_err(|e| e.to_string())?; }
+    }
+  }
+  Ok(())
+}
+/// The library, with any document kept before there was one (or whose file can't be read, which is
 /// put aside, never written over).
-fn read(app: &tauri::AppHandle) -> Result<Value, String> {
-  let file = file(app)?;
-  let mut library = match fs::read_to_string(&file) {
-    Ok(text) => match serde_json::from_str::<Value>(&text) {
-      Ok(library) if library["documents"].is_array() => library,
-      _ => { fs::rename(&file, file.with_extension("damaged.json")).map_err(|e| e.to_string())?; empty() }
-    },
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => empty(),
-    Err(e) => return Err(e.to_string()),
-  };
+fn read(app: &tauri::AppHandle) -> Result<Value, String> { read_at(&dir(app)?, &docs_dir(app)?) }
+pub fn read_at(dir: &Path, docs: &Path) -> Result<Value, String> {
+  let mut library = empty();
+  for what in PARTS {
+    let all = list_mut(&mut library, what);
+    for file in fs::read_dir(dir.join(what)).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
+      match fs::read_to_string(&file).map(|text| serde_json::from_str::<Value>(&text)) {
+        Ok(Ok(one)) if one.is_object() => all.push(one),
+        Ok(_) => { fs::rename(&file, file.with_extension("damaged")).map_err(|e| e.to_string())?; }
+        Err(e) => return Err(e.to_string()),
+      }
+    }
+  }
+  // (In the order they were given, as they were listed when they were one file; folders by name.)
+  list_mut(&mut library, "documents").sort_by(|a, b| (a["added"].as_u64(), a["id"].as_str()).cmp(&(b["added"].as_u64(), b["id"].as_str())));
+  list_mut(&mut library, "folders").sort_by_key(|f| f["name"].as_str().unwrap_or("").to_lowercase());
   let known: Vec<String> = list(&library, "documents").iter().flat_map(files_of).collect();
   let mut found = vec![];
-  for info in docs_dir(app).ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
+  for info in fs::read_dir(docs).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
     let Some(info) = fs::read_to_string(&info).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && ["pdf", "md", crate::table::EXT].iter().any(|ext| doc_file(app, id, ext).is_ok_and(|f| f.exists()))) else { continue };
-    found.push(document(id, info["name"].as_str().unwrap_or("Document"), info["kind"].as_str().unwrap_or("pdf"), given_at(id)));
+    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && ["pdf", "md", crate::table::EXT].iter().any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
+    found.push(document(id, info["name"].as_str().unwrap_or("Document"), info["kind"].as_str().unwrap_or("pdf"), given_at(id, &info)));
   }
   if !found.is_empty() {
     list_mut(&mut library, "documents").append(&mut found);
-    write(app, &library)?;
+    write_at(dir, &library)?;
   }
   Ok(library)
+}
+/// The library as it was kept before 2026-12-22, in one file (`old`), made a file for each document
+/// and folder: written beside where they go, then put there, so they're all there or none are.
+pub fn split(old: &Path, to: &Path) -> Result<(), String> {
+  let library: Value = serde_json::from_str(&fs::read_to_string(old).map_err(|e| e.to_string())?).map_err(|e| format!("library.json: {e}"))?;
+  if !library["documents"].is_array() { return Err("library.json holds no documents".into()); }
+  let part = to.with_extension("part");
+  if part.exists() { fs::remove_dir_all(&part).map_err(|e| e.to_string())?; }
+  write_at(&part, &library)?;
+  fs::rename(&part, to).map_err(|e| e.to_string())
 }
 
 /// A document the user gave, put in the library. (Its file is kept already, so it's there even if
@@ -360,7 +404,7 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     "new" => {
       let (name, to) = (clean(&change["name"])?, place(library)?);
       fits(library, &to, "pdf")?;
-      let mut made = document(new_id, &name, "pdf", given_at(new_id));
+      let mut made = document(new_id, &name, "pdf", now_ms());
       made["folder"] = to;
       list_mut(library, "documents").push(made);
     }
@@ -445,10 +489,9 @@ pub fn library(app: tauri::AppHandle) -> Result<Value, String> {
 pub fn library_change(app: tauri::AppHandle, what: Value) -> Result<Value, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let mut library = read(&app)?;
-  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
-  let mut id = format!("{}{now}", if what["do"] == "variation-new" { "v" } else { "f" });
+  let mut id = crate::space::new_id(if what["do"] == "variation-new" { "v" } else { "f" });
   if what["do"] == "new" {
-    change(&mut library.clone(), &what, "d0-0")?; // (that it can be, before its file's written)
+    change(&mut library.clone(), &what, "d-0")?; // (that it can be, before its file's written)
     id = write_doc(&app, &clean(&what["name"])?, "pdf", json!([]), "pdf", &blank())?.0;
   }
   let from = place_of(&library, what["preview"].as_str().unwrap_or(""), what["variation"].as_str()).map_or(Value::Null, |(_, v)| v["preview"]["from"].clone());
@@ -551,10 +594,33 @@ mod tests {
     assert!(decide(&mut l, "draft-accept", "d9-0").is_err());
   }
   #[test]
+  fn each_document_and_folder_is_a_file_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("openp41ge-library-{}", crate::space::new_id("t")));
+    let mut l = filled();
+    write_at(&dir, &l).unwrap();
+    assert!(dir.join("documents/d1797560596677945-0.json").exists() && dir.join("folders/f1.json").exists() && dir.join("folders/f2.json").exists());
+    // (Only what's changed is written; what's gone is deleted.)
+    let kept = fs::metadata(dir.join("folders/f1.json")).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    change(&mut l, &json!({ "do": "folder-delete", "id": "f2" }), "").unwrap();
+    change(&mut l, &json!({ "do": "rename", "id": "d1797560596677945-0", "name": "CV 2" }), "").unwrap();
+    write_at(&dir, &l).unwrap();
+    assert!(!dir.join("folders/f2.json").exists());
+    assert_eq!(fs::metadata(dir.join("folders/f1.json")).unwrap().modified().unwrap(), kept);
+    let again = read_at(&dir, &dir.join("docs")).unwrap();
+    assert_eq!((&again["documents"][0]["name"], again["folders"].as_array().unwrap().len()), (&json!("CV 2"), 1));
+    // (One that can't be read is put aside, not lost, and not written over.)
+    fs::write(dir.join("documents/d2.json"), "{ half").unwrap();
+    assert_eq!(read_at(&dir, &dir.join("docs")).unwrap()["documents"].as_array().unwrap().len(), 1);
+    assert!(dir.join("documents/d2.damaged").exists());
+    let _ = fs::remove_dir_all(&dir);
+  }
+  #[test]
   fn an_empty_document_goes_in_its_folder() {
     let mut l = filled();
-    change(&mut l, &json!({ "do": "new", "name": "Notes", "to": "f1" }), "d1797560596677946-1").unwrap();
-    assert_eq!((&l["documents"][1]["name"], &l["documents"][1]["folder"], &l["documents"][1]["added"]), (&json!("Notes"), &json!("f1"), &json!(1797560596677u64)));
+    change(&mut l, &json!({ "do": "new", "name": "Notes", "to": "f1" }), &crate::space::new_id("d")).unwrap();
+    assert_eq!((&l["documents"][1]["name"], &l["documents"][1]["folder"]), (&json!("Notes"), &json!("f1")));
+    assert!(l["documents"][1]["added"].as_u64().unwrap() >= now_ms() - 1000);
     assert!(change(&mut l, &json!({ "do": "new", "name": "Notes", "to": "gone" }), "d1-1").is_err());
     let pdf = String::from_utf8(blank()).unwrap();
     let xref: usize = pdf.split("startxref\n").nth(1).unwrap().lines().next().unwrap().parse().unwrap();
@@ -573,6 +639,7 @@ mod tests {
     change(&mut l, &json!({ "do": "rename", "id": "d1797560596677945-0", "name": "  My\n CV " }), "").unwrap();
     assert_eq!(l["documents"][0]["name"], "My CV");
     assert!(change(&mut l, &json!({ "do": "rename", "id": "d1797560596677945-0", "name": "  " }), "").is_err());
-    assert_eq!(given_at("d1797560596677945-0"), 1797560596677);
+    assert_eq!(given_at("d1797560596677945-0", &json!({})), 1797560596677);
+    assert_eq!(given_at("d-3f0a", &json!({ "added": 7 })), 7);
   }
 }

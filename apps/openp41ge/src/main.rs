@@ -5,6 +5,7 @@ mod library;
 mod manager;
 mod reading;
 mod render;
+mod space;
 mod suggest;
 mod table;
 mod threads;
@@ -18,7 +19,7 @@ use tauri::{
 /// until the user deletes it (library.rs), beside what's known of it (docs/<id>.json: its
 /// name, its kind, and what didn't come out as it is when it was converted). A card's page asks for
 /// its document by that id, never by a path, so our pages can read only what the user gave them.
-fn docs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(store_dir(app).ok_or("no data folder")?.join("docs")) }
+fn docs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("docs")) }
 fn doc_file(app: &tauri::AppHandle, id: &str, ext: &str) -> Result<std::path::PathBuf, String> {
   if !plain_key(id) { return Err("bad id".into()); }
   Ok(docs_dir(app)?.join(format!("{id}.{ext}")))
@@ -52,11 +53,9 @@ fn keep_doc(app: &tauri::AppHandle, bytes: Vec<u8>, name: &str) -> Result<Value,
 }
 /// A PDF's files in docs/, or Markdown's (`ext`), under an id of its own: the id, and what's known of it.
 fn write_doc(app: &tauri::AppHandle, title: &str, kind: &str, notes: Value, ext: &str, bytes: &[u8]) -> Result<(String, Value), String> {
-  use std::sync::atomic::{AtomicU64, Ordering};
-  static NEXT: AtomicU64 = AtomicU64::new(0);
-  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
-  let id = format!("d{now}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-  let info = json!({ "doc": id, "name": title, "kind": kind, "notes": notes });
+  let id = space::new_id("d");
+  let added = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+  let info = json!({ "doc": id, "name": title, "kind": kind, "notes": notes, "added": added });
   fs::create_dir_all(docs_dir(app)?).map_err(|e| e.to_string())?;
   fs::write(doc_file(app, &id, ext)?, bytes).map_err(|e| e.to_string())?;
   fs::write(doc_file(app, &id, "json")?, info.to_string()).map_err(|e| e.to_string())?;
@@ -2101,12 +2100,15 @@ fn view_go(app: tauri::AppHandle, label: String, url: String) -> Result<(), Stri
   Ok(())
 }
 
-/// Where the tabs and their pages' snapshots are kept on this Mac (a development build's apart, so
-/// it never touches the installed copy's).
+/// Where the app's data is kept on this Mac (a development build's apart, so it never touches the
+/// installed copy's): its own, the tabs and their pages' snapshots, and its spaces' (`space_dir`).
 fn store_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
   let dir = app.path().app_data_dir().ok()?;
   Some(if cfg!(debug_assertions) { dir.join("Development") } else { dir })
 }
+/// The space's folder, where everything the user keeps is: the Local space's, the only one yet
+/// (space.rs).
+fn space_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> { store_dir(app).map(|d| space::local_dir(&d)) }
 /// A card's key, as a file's name: letters, digits and dashes only.
 fn plain_key(key: &str) -> bool { !key.is_empty() && key.len() <= 64 && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') }
 

@@ -8,7 +8,7 @@
 // could add one) inside a macOS sandbox that can't read the user's files, run anything else or
 // reach this Mac's own servers. One that offers or uses a tool anyway is stopped. The tools of ours
 // it's given (reading.rs) are asked for and answered on the same pipe as everything else it says.
-use crate::{plain_key, store_dir};
+use crate::{plain_key, space_dir};
 use serde_json::{json, Value};
 use std::{
   collections::HashMap,
@@ -32,7 +32,7 @@ fn live<T>(f: impl FnOnce(&mut HashMap<String, Live>) -> T) -> T { f(LIVE.lock()
 /// What a task has written so far.
 pub fn so_far(task: &str) -> Option<String> { live(|l| l.get(task).map(|l| l.text.clone())) }
 
-pub fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(store_dir(app).ok_or("no data folder")?.join("threads")) }
+pub fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("threads")) }
 pub fn file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
   if !plain_key(id) { return Err("bad id".into()); }
   Ok(dir(app)?.join(format!("{id}.json")))
@@ -111,12 +111,13 @@ pub fn end_all() { live(|l| for one in l.values() { one.stopped.store(true, Orde
 /// Which programs are at work, kept on disk, so that if the app's ended before it can end them (a
 /// crash, or a force quit) the next one does: they'd go on using the user's plan for nobody.
 fn note_running(app: &AppHandle) {
-  let Some(file) = store_dir(app).map(|d| d.join("ai/running")) else { return };
+  let Some(file) = space_dir(app).map(|d| d.join("ai/running")) else { return };
   let pids: Vec<String> = live(|l| l.values().filter(|o| o.pid > 1).map(|o| o.pid.to_string()).collect());
   let _ = fs::write(file, pids.join("\n"));
 }
-pub fn end_left_behind(app: &AppHandle) {
-  let Some(dir) = store_dir(app).map(|d| d.join("ai")) else { return };
+pub fn end_left_behind(app: &AppHandle) { if let Some(dir) = space_dir(app) { end_left_in(&dir.join("ai")); } }
+/// Those its AIs' folder (`dir`) says.
+pub fn end_left_in(dir: &Path) {
   for pid in fs::read_to_string(dir.join("running")).unwrap_or_default().lines().filter_map(|l| l.parse::<u32>().ok()) {
     // (Still ours, and not some other program given its number since: it works in our folder.)
     let at = Command::new("/usr/sbin/lsof").args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
@@ -261,7 +262,7 @@ fn run(app: &AppHandle, what: &Ask) -> Result<(), String> {
   let (_, name) = named(ai);
   let program = program(ai).ok_or_else(|| format!("{name} isn’t on this Mac."))?;
   let home = PathBuf::from(std::env::var_os("HOME").ok_or("no home folder")?);
-  let place = store_dir(app).ok_or("no data folder")?.join("ai");
+  let place = space_dir(app).ok_or("no data folder")?.join("ai");
   // (Its folder to work in, always the same one, as Claude Code notes each it's been used in.)
   let work = place.join(format!("{ai}-work"));
   fs::create_dir_all(&work).map_err(|e| e.to_string())?;

@@ -14,14 +14,14 @@
 // answers it: a message `to` it, which while it waits is the manager's, saying so (`waiting`), and
 // then becomes the reply.
 use crate::threads::{self, change, now, only_mine, read, write, Ask, KEEPING};
-use crate::{plain_key, reading::{self, Desk}, store_dir};
+use crate::{plain_key, reading::{self, Desk}, space_dir};
 use serde_json::{json, Value};
 use std::{
   collections::{HashMap, HashSet},
   fs,
   io::Write,
   path::PathBuf,
-  sync::{atomic::{AtomicU64, Ordering}, Mutex},
+  sync::Mutex,
   time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Webview};
@@ -74,14 +74,11 @@ fn messages(thread: &Value) -> &[Value] { thread["messages"].as_array().map_or(&
 fn messages_mut(thread: &mut Value) -> impl Iterator<Item = &mut Value> { thread["messages"].as_array_mut().into_iter().flatten() }
 fn text(v: &Value) -> &str { v.as_str().unwrap_or("") }
 fn next_id(thread: &Value) -> String { format!("m{}", messages(thread).iter().filter_map(|m| text(&m["id"]).strip_prefix('m')?.parse::<u64>().ok()).max().unwrap_or(0) + 1) }
-pub fn new_id(kind: &str) -> String {
-  static NEXT: AtomicU64 = AtomicU64::new(0);
-  format!("{kind}{}-{}", now(), NEXT.fetch_add(1, Ordering::Relaxed))
-}
+pub fn new_id(kind: &str) -> String { crate::space::new_id(kind) }
 
 // --- What the tab keeps: its AI, and the record -------------------------------------------------
 
-fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(store_dir(app).ok_or("no data folder")?.join("managers")) }
+fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("managers")) }
 fn kept(app: &AppHandle, tab: &str, kind: &str) -> Result<PathBuf, String> {
   if !plain_key(tab) { return Err("bad tab".into()); }
   Ok(dir(app)?.join(format!("{tab}.{kind}")))

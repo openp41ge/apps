@@ -197,6 +197,12 @@ For backups and syncing to accounts later, not built now but prepared for. (The 
     by hand going into the newest draft) and deletions leave a mark (when changed, and that it was
     deleted), which syncing needs.
   - A key for each space, when there's syncing, so a backup can be kept without being read.
+- Built 2026-12-22: spaces/local/ in the app's data, holding library/ (documents/<id>.json and
+  folders/<id>.json), docs/, threads/, managers/ and ai/, moved there on the first start (renamed,
+  so nothing's copied; the old library.json kept beside, as library-before-spaces.json); ids of
+  things made since are random (`d-<24 hex>`, and t-, f-, v-). The window's tabs (session.json) and
+  their snapshots stay the app's until tabs have spaces. Still to do: deletions and in-place changes
+  leaving their mark, the AIs' records, web data and tabs a space apart, and the tab's colour.
 
 ## Links
 
@@ -240,7 +246,7 @@ The user's choices, 2026-12-22, in place of 2026-12-19's links by id:
 2. Links, and the Markdown card. Done 2026-12-20.
 3. Tables, with the board view. Done 2026-12-22.
 4. Spaces, made ready: today's data the Local space's, new ids random, each document's details a file
-   of its own. Nothing to see. (proposed)
+   of its own. Nothing to see. Done 2026-12-22 (`src/space.rs`).
 5. Readable links. (proposed)
 6. Topic, and Convert to › Topic.
 7. Diagrams.
