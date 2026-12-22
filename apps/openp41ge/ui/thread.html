@@ -188,15 +188,13 @@
   .among .word { white-space: nowrap; } /* (its pin wraps with it) */
   .among .chosen { color: var(--text); background: color-mix(in srgb, #2882ff 34%, transparent); border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   /* A table's cells (cells.js): the rows round them faded, the cells chosen strong, one line round them. */
-  .among.cells { height: 200px; padding: 0; overflow: auto; font-size: 12px; line-height: 1.4; cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .among.cells { height: auto; max-height: 200px; min-height: 0; padding: 0; overflow: auto; font-size: 12px; line-height: 1.4; cursor: pointer; -webkit-user-select: none; user-select: none; }
   .cells-room { position: relative; width: max-content; min-width: 100%; }
   .among.cells table { border-collapse: separate; border-spacing: 0; }
   .among.cells th, .among.cells td { min-width: 5em; max-width: 16em; padding: 4px 8px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: left; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .among.cells th { position: sticky; top: 0; z-index: 2; background: var(--bg, Canvas); font-weight: 500; }
-  .among.cells :is(th, td):first-child { position: sticky; left: 0; z-index: 2; background: var(--bg); }
-  .among.cells thead th:first-child { z-index: 3; }
-  .among.cells td.chosen { color: var(--text); background: color-mix(in srgb, #2882ff 22%, var(--bg)); }
-  .cells-outline { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
+  .among.cells td.chosen { color: var(--text); background: color-mix(in srgb, #2882ff 22%, var(--bg)); border-radius: 0; } /* (square: a passage's words' are rounded) */
+  .cells-outline { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
   .cells-outline path { fill: none; stroke: #0a6cff; stroke-width: 2; stroke-linecap: square; }
   .pin { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: -0.2em; outline: 0; cursor: grab; touch-action: none; }
   .pin::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: #2882ff; pointer-events: none; }

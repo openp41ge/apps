@@ -27,17 +27,56 @@
   .grid-page th { position: sticky; top: 0; z-index: 1; background: var(--page-bg); color: var(--muted); font-weight: 500; white-space: nowrap; border-bottom-color: light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.17)); }
   .grid-page th svg { width: 1.05em; height: 1.05em; margin: 0 0.4em -0.17em 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .grid-page th .name { color: var(--text); }
+  /* A head that sorts its column (table.js), and the one it's sorted by, with its arrow. */
+  .grid-page th.sorts { cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .grid-page th.sorts:hover { background: color-mix(in srgb, var(--text) 5%, var(--page-bg)); }
+  .grid-page th.sorted { color: var(--accent); }
+  .grid-page th .arrow svg { width: 0.85em; height: 0.85em; margin: 0 0 -0.08em 0.35em; stroke-width: 1.6; }
+  .grid-page th .arrow.asc svg { transform: rotate(180deg); }
   .grid-page td:first-child { font-weight: 550; }
+  /* As a table (table-grid.js): in a box with a line all round, the card's width at least, that scrolls
+   * inside its edges, as Notion's (the user's choice, 2026-12-21), only as tall as its rows need. */
+  /* (The line round it is a frame over what's scrolled, not its border: the scrollbars, which take room
+   * of their own, are outside it, so the table's lines reach it on every side. table.js says how big
+   * they are, as --across and --down.) */
+  #table-box { display: contents; }
+  body.as-table #table-box { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin: 14px 18px auto; }
+  body.as-table #scroll { flex: 0 1 auto; overflow: auto; border-radius: 8px; }
+  /* A shadow inside it on each side there's more of the table past (table.js's framed: cut-left and
+   * so on), as it scrolls; at the top, under its head. (The user's choice, 2026-12-22.) */
+  body.as-table #table-box { --shade: light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.75)); }
+  body.as-table #table-box::before { content: ''; position: absolute; left: 0; top: 0; right: var(--down, 0px); bottom: var(--across, 0px); z-index: 4; border-radius: 8px; pointer-events: none;
+    background: linear-gradient(to right, var(--shade), transparent) left / 14px 100% no-repeat, linear-gradient(to left, var(--shade), transparent) right / 14px 100% no-repeat, linear-gradient(to top, var(--shade), transparent) bottom / 100% 14px no-repeat;
+    background-size: var(--l, 0) 100%, var(--r, 0) 100%, 100% var(--b, 0); transition: background-size 0.15s; }
+  body.as-table #table-box.cut-left { --l: 18px; }
+  body.as-table #table-box.cut-right { --r: 18px; }
+  body.as-table #table-box.cut-bottom { --b: 18px; }
+  body.as-table #table-box.cut-top .grid-page th { box-shadow: 0 6px 10px -6px var(--shade); }
+  body.as-table #table-box::after { content: ''; position: absolute; left: 0; top: 0; right: var(--down, 0px); bottom: var(--across, 0px); z-index: 4; border: 1px solid light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.15)); border-radius: 8px; pointer-events: none; }
+  body.as-table #page { width: auto; min-width: 0; padding: 0; }
+  .grid-page table.virtual { table-layout: fixed; }
+  .grid-page table.virtual :is(th, td) { min-width: 0; max-width: none; overflow: hidden; }
+  .grid-page table.virtual td.date { white-space: normal; }
+  .grid-page table.virtual tr.last td { border-bottom: 0; }
+  .grid-page tr.spacer td { padding: 0; border: 0; }
+  .grid-page .probe-room { position: absolute; left: 0; top: 0; width: 100000px; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
   .grid-page td.number { text-align: right; font-variant-numeric: tabular-nums; }
   .grid-page td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .grid-page .text { white-space: pre-wrap; }
-  .grid-page .pill { display: inline-block; max-width: 100%; padding: 0 0.55em; border-radius: 0.35em; line-height: 1.5; background: hsl(var(--hue) 70% 50% / 0.17); color: light-dark(hsl(var(--hue) 55% 30%), hsl(var(--hue) 70% 78%)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
-  .grid-page .pill.plain { --hue: 230; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.1)); color: var(--text); }
+  /* (Sized by the text round it, so it zooms with it: doc-bar.css's .pill, another, says 11px.) */
+  :is(.grid-page, .cell-menu) .pill { font-size: 0.85em; font-weight: 600; display: inline-block; max-width: 100%; padding: 0 0.55em; border-radius: 0.35em; line-height: 1.5; background: hsl(var(--hue) 70% 50% / 0.17); color: light-dark(hsl(var(--hue) 55% 30%), hsl(var(--hue) 70% 78%)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+  :is(.grid-page, .cell-menu) .pill.plain { --hue: 230; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.1)); color: var(--text); }
   .grid-page .chips { display: flex; flex-wrap: wrap; gap: 0.3em; }
   .grid-page button.pill { all: unset; display: inline-block; max-width: 100%; padding: 0 0.55em; border-radius: 0.35em; line-height: 1.5; background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.1)); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline 1px light-dark(rgb(0 0 0 / 0.25), rgb(255 255 255 / 0.3)); text-underline-offset: 0.2em; }
   .grid-page button.pill:hover { background: var(--hover); }
-  .grid-page .box { display: inline-block; width: 1.05em; height: 1.05em; margin-top: 0.2em; border: 1.5px solid light-dark(rgb(0 0 0 / 0.3), rgb(255 255 255 / 0.35)); border-radius: 0.25em; box-sizing: border-box; vertical-align: top; }
-  .grid-page .box.on { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.6L12 5.6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; }
+  /* A check's box, ours (the user's choice, 2026-12-22): ticked, filled; not, a box only as its cell's
+   * pointed at or picked, to click. */
+  .grid-page .box { position: relative; display: inline-block; width: 1.15em; height: 1.15em; margin-top: 0.15em; box-sizing: border-box; border: 1.5px solid light-dark(rgb(0 0 0 / 0.28), rgb(255 255 255 / 0.32)); border-radius: 0.3em; vertical-align: top; cursor: pointer; transition: background-color 0.12s, border-color 0.12s; }
+  .grid-page .box:hover { border-color: var(--accent); }
+  .grid-page .box.on { border-color: var(--accent); background: var(--accent); }
+  .grid-page .box.on::after { content: ''; position: absolute; left: 0.33em; top: 0.13em; width: 0.26em; height: 0.52em; border: solid #fff; border-width: 0 0.13em 0.13em 0; transform: rotate(45deg); }
+  .grid-page td.check .box:not(.on) { opacity: 0; }
+  .grid-page td.check:is(:hover, .picked) .box { opacity: 1; }
   .grid-page .gone-to { color: var(--muted); font-style: italic; }
   .grid-page .found { background: light-dark(rgb(255 200 0 / 0.28), rgb(255 200 0 / 0.2)); }
   .grid-page .found.current { background: light-dark(rgb(255 160 0 / 0.55), rgb(255 170 0 / 0.45)); }
@@ -50,11 +89,56 @@
   .grid-page .marks .to-thread { z-index: 2; pointer-events: auto; padding: 0; border: 0; cursor: pointer; }
   .grid-page .marks .outline { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; }
   .grid-page .marks .outline path { fill: none; stroke: #0a6cff; stroke-width: 2; stroke-linecap: square; }
-  .grid-page .marks .outline.picked { animation: picked 160ms ease-out; }
+  .grid-page .marks .outline.picked:not(.still) { animation: picked 160ms ease-out; }
+  /* A cell typed in (table-edit.js), over it; a choice's options, under it. A column's head's right
+   * edge, to drag. */
+  .grid-page .cell-editor { position: absolute; z-index: 5; box-sizing: border-box; margin: 0; border: 0; border-radius: 0; outline: 2px solid #0a6cff; outline-offset: -1px; background: var(--bg); color: var(--text); font: inherit; line-height: 1.45; resize: none; overflow: hidden; box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+  .grid-page textarea.cell-editor { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .grid-page .cell-editor.number { font-variant-numeric: tabular-nums; }
+  .cell-menu { position: fixed; z-index: 5; max-height: 260px; overflow: auto; padding: 4px; border-radius: 8px; background: var(--panel); box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgb(0 0 0 / 0.28); outline: none; font-size: 13px; -webkit-user-select: none; user-select: none; }
+  .cell-option { padding: 4px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .cell-option.on { background: var(--hover); }
+  .cell-option.none { color: var(--muted); }
+  /* A column's menu (table.js's columnMenu): its sort, the board's lanes, and asking the AI. */
+  .column-menu { min-width: 230px; color: var(--text); }
+  .column-menu .menu-label { padding: 4px 8px 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .column-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--border); }
+  .column-menu button.cell-option { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px 5px 28px; border-radius: 5px; cursor: default; white-space: nowrap; position: relative; }
+  .column-menu button.cell-option:is(:hover, :focus-visible) { background: var(--hover); }
+  .column-menu button.on-now::before { content: ''; position: absolute; left: 11px; top: 50%; width: 4px; height: 8px; margin-top: -6px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .column-menu button.plain { color: var(--muted); }
+  .grid-page th .grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 1; cursor: col-resize; }
+  .grid-page th .grip:hover, body.resizing .grid-page th .grip:active { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+  body.resizing, body.resizing * { cursor: col-resize !important; }
+  .grid-page th:last-child .grip { right: 0; }
+  /* As a board (table-draw.js's drawBoard): a lane for each option, its rows as cards, as SmartPlan's. */
+  .grid-page.as-board { padding-bottom: 24px; -webkit-user-select: none; user-select: none; }
+  .board-head { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  .board-head strong { color: var(--text); font-weight: 600; }
+  .lanes { display: flex; align-items: flex-start; gap: 12px; }
+  .lane { flex: none; width: 17em; box-sizing: border-box; padding: 0.55em; border-radius: 10px; background: var(--tile); }
+  .lane > header { display: flex; align-items: center; gap: 0.5em; padding: 0.15em 0.3em 0.6em; font-weight: 600; }
+  .lane > header .none { color: var(--muted); font-weight: 500; }
+  .lane > header .count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .cards { display: flex; flex-direction: column; gap: 0.5em; min-height: 2.5em; }
+  .row-card { box-sizing: border-box; padding: 0.6em 0.75em; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); line-height: 1.4; cursor: grab; }
+  .row-card .title { font-weight: 600; overflow-wrap: anywhere; }
+  .row-card .field { display: flex; gap: 0.5em; align-items: baseline; margin-top: 0.35em; font-size: 0.9em; overflow-wrap: anywhere; }
+  .row-card .field .label { flex: none; color: var(--muted); }
+  .row-card .field.number { font-variant-numeric: tabular-nums; }
+  .row-card :is(.title, .field) { border-radius: 4px; }
+  .row-card .threaded:not(.found) { background: rgb(40 130 255 / 0.1); }
+  .row-card :is(.picked, .shown):not(.found) { background: rgb(40 130 255 / 0.24); box-shadow: 0 0 0 2px #0a6cff; }
+  .gap { border-radius: 8px; border: 2px dashed light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.2)); box-sizing: border-box; }
+  .row-card.lifted { position: fixed; z-index: 30; margin: 0; pointer-events: none; transform: rotate(1.5deg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); }
+  body.moving, body.moving * { cursor: grabbing !important; }
+  #note { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 20; max-width: calc(100% - 40px); padding: 7px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); font-size: 13px; }
   /* A draft preview compared (table-compare.js): rows and columns gone or new, and cells changed. */
   .comparing #scroll { display: none; }
   #compare { display: flex; flex-direction: column; height: 100%; overflow: scroll; overscroll-behavior: contain; outline: none; }
   #compare .grid-page { flex: none; min-height: 0; padding-bottom: 30px; }
+  #compare .grid-page table { min-width: 100%; border: 1px solid light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.15)); border-radius: 8px; }
+  #compare .grid-page tbody tr:last-child td { border-bottom: 0; }
   .grid-page .change { text-decoration: none; }
   .grid-page .added { background: rgb(40 175 85 / 0.2); }
   .grid-page .removed { background: rgb(226 60 60 / 0.16); }
@@ -70,7 +154,7 @@
 </style>
 </head>
 <body>
-<div id="scroll"><div id="page" class="grid-page"></div></div>
+<div id="table-box"><div id="scroll"><div id="page" class="grid-page"></div></div></div>
 <div id="compare-room"><div id="compare" tabindex="-1" role="region" aria-label="Comparison"></div><div id="changes" aria-hidden="true"></div></div>
 <script src="tooltips.js"></script>
 <script type="module" src="table.js"></script>

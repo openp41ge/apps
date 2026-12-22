@@ -43,20 +43,45 @@ new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked *
   compared in one page, what's gone and what's new marked in their places.
 - Only the one line of drafts: no variations yet.
 
-**Tables** (the card, its drafts, the AI's tools and threads on cells built 2026-12-21; the board next)
+**Tables** (the card, its drafts, the AI's tools, threads on cells and the board built 2026-12-21)
 - A card of their own, listing the tables, with folders of their own, as PDFs and Markdown have. (The
   user's choice, 2026-12-21.) Kept as a document of kind "table", each draft as docs/<id>.table
   (JSON: src/table.rs), drawn by ui/table.js.
+- Drawn in a box with a line all round, the card's width at least, that scrolls inside its edges, as
+  Notion's; only the rows in sight are drawn, as a table may be very big (ui/table-grid.js; the
+  user's choice, 2026-12-21). Find looks in the whole table, not only what's drawn. (A preview
+  compared, and the board, still draw every row.)
+- Cells are picked as a spreadsheet's: a click picks one, ⌘-click adds or takes out one, dragging
+  picks a group (the arrows and Tab move); a long press on them begins a thread about them all, as on
+  words highlighted on a PDF; Escape lets them go, ⌘C copies them, Delete empties them. A click anywhere else lets them go. (The user's choices,
+  2026-12-22.)
+- A column's head opens its menu, as Notion's: sorted by it either way, or the table's own order
+  again (only as it's shown, not on the board); for a choice column, the board's lanes by it; and
+  "Ask your AI to change this column…", a thread about its cells, as what a column is stays the AI's.
+  Its sort and lanes are kept for the table on this Mac, whichever card shows it, as its columns'
+  widths are; a card's address keeps only whether it's a board. (The user's choices, 2026-12-22.)
 - Columns have types: text, number, date, choice, check, and link, to rows of another table. Rows
   and columns have ids kept for good, for threads and links.
-- It's read, not typed in, as Markdown is: the AI reads it (read_table) and writes its next draft
+- Its cells can be typed in by hand (the user's choice, 2026-12-22, in place of 2026-12-20's, that it's
+  read, not typed in, as Markdown is): a cell picked, typing takes the place of what's in it; Enter,
+  a double click or a click on it again changes it (ui/table-edit.js). A choice is picked from its
+  options, a check's box clicked (an empty one shows as it's pointed at); links are the AI's. Each
+  change is made to the newest draft straight away (library.rs's table_by_hand), those one soon after
+  another (15 minutes) going into the same draft, so a few cells typed in aren't a draft each.
+  Columns are made wider or narrower by their heads' edges, kept for the table on this Mac, not in
+  its drafts.
+- The AI reads it (read_table) and writes its next draft
   (change_table: cells set, rows and columns added, moved, changed or taken out, all or none), a
   preview compared in one table. A column whose type changes is compared as one gone and one new.
   It makes new ones (new_table). No suggestions on tables yet.
 - Each row opens as a Markdown card, with a link of its own. (proposed)
-- A board is a way of viewing a table, grouped by a column such as Status, so SmartPlan needs no
-  card of its own. (proposed) Its cards can be dragged to another column by hand, as that's
-  convenient, though moving them is mostly the AI's. (The user's choice, 2026-12-21.)
+- A board is a way of viewing a table, grouped by a choice column such as Status, so SmartPlan needs
+  no card of its own (built 2026-12-21: the Board button in the card's bottom row, where a PDF's page
+  layouts are; the column chosen in its menu, in the table). Its cards can be dragged to another lane, or
+  another place in theirs, by hand, as that's convenient, though moving them is mostly the AI's. (The
+  user's choice, 2026-12-21.) A move is the next draft straight away, as it's the user's own
+  (library.rs's table_by_hand), made only to the newest draft; a preview waiting has it made too,
+  and holds it up if it can't be. A long press on a card's field begins a thread on that cell.
 - An Excel file is a document, with Open as Table in its card's menu.
 - Totals and formulas across tables come later. (proposed)
 - A thread about cells, as SmartSpec's had (built 2026-12-21: ui/cells.js, and table.js's marks; the

@@ -20,7 +20,8 @@ const HUES = [210, 30, 140, 280, 0, 50, 180, 320, 100, 250];
 // it could be read; `go(table, row)` opens one.
 export function cellOf(column, value, names, go) {
   const out = document.createDocumentFragment();
-  if (value == null || value === '') return out;
+  // (A check's box is there empty too, for a click: table.html shows it as it's pointed at.)
+  if ((value == null || value === '') && column.type !== 'check') return out;
   switch (column.type) {
     case 'number': out.append(typeof value === 'number' ? value.toLocaleString([], { maximumFractionDigits: 10 }) : `${value}`); break;
     case 'date': {
@@ -34,7 +35,7 @@ export function cellOf(column, value, names, go) {
       out.append(pill);
       break;
     }
-    case 'check': { const box = node('span', value ? 'box on' : 'box'); box.setAttribute('role', 'img'); box.setAttribute('aria-label', value ? 'Yes' : 'No'); out.append(box); break; }
+    case 'check': { const box = node('span', value ? 'box on' : 'box'); box.setAttribute('role', 'checkbox'); box.setAttribute('aria-checked', String(!!value)); box.setAttribute('aria-label', value ? 'Yes' : 'No'); out.append(box); break; }
     case 'link': {
       const chips = node('span', 'chips');
       for (const id of Array.isArray(value) ? value : [value]) {
@@ -53,35 +54,19 @@ export function cellOf(column, value, names, go) {
   }
   return out;
 }
-function head(column) {
+export function head(column) {
   const th = node('th');
   th.dataset.col = column.id;
   th.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TYPE_ICONS[column.type] ?? TYPE_ICONS.text}</svg>`;
   th.append(node('span', 'name', column.name));
   return th;
 }
-const cellTd = (column, row, value, names, go) => {
+export const cellTd = (column, row, value, names, go) => {
   const td = node('td', column.type);
   Object.assign(td.dataset, { row: row.id, col: column.id });
   td.append(cellOf(column, value, names, go));
   return td;
 };
-
-// The table, drawn: each cell knows its row and column (`data-row`, `data-col`).
-export function drawTable(t, names, go) {
-  const table = node('table'), top = node('thead'), body = node('tbody'), line = node('tr');
-  const columns = list(t, 'columns');
-  line.append(...columns.map(head));
-  top.append(line);
-  for (const row of list(t, 'rows')) {
-    const tr = node('tr');
-    tr.dataset.row = row.id;
-    tr.append(...columns.map((c) => cellTd(c, row, row.cells?.[c.id], names?.get(c.table), go)));
-    body.append(tr);
-  }
-  table.append(top, body);
-  return table;
-}
 
 // Two lists of things with ids as one, in the second's order, each of the first's that's gone put
 // after the one it came after: [{ it, was, state: same | added | removed }].
@@ -195,10 +180,13 @@ export function inOrder(cells, words) {
 }
 // The line round cells chosen together (`on(td)`), in any shape, as SmartSpec drew it: each side of a
 // chosen cell whose neighbour isn't chosen, on the line between them, so the sides meet at every
-// corner, in or out. Its places are from `origin`'s top left (a DOMRect).
+// corner, in or out. Its places are from `origin`'s top left (a DOMRect); a side on the table's own
+// edge is drawn a pixel in, so the line's all inside it.
 export function outlineOf(table, on, origin) {
   const rows = [...(table.tBodies[0]?.rows ?? [])], is = (r, c) => { const td = rows[r]?.cells[c]; return !!td && on(td); };
-  const sides = [], x = (v) => (v - origin.left).toFixed(1), y = (v) => (v - origin.top).toFixed(1);
+  const edge = table.getBoundingClientRect(), sides = [];
+  const x = (v) => (Math.min(Math.max(v, edge.left + 1), edge.right - 1) - origin.left).toFixed(1);
+  const y = (v) => (Math.min(Math.max(v, edge.top + 1), edge.bottom - 1) - origin.top).toFixed(1);
   rows.forEach((tr, r) => [...tr.cells].forEach((td, c) => {
     if (!on(td)) return;
     const at = td.getBoundingClientRect();
@@ -208,4 +196,90 @@ export function outlineOf(table, on, origin) {
     if (!is(r, c + 1)) sides.push(`M${x(at.right)} ${y(at.top)}V${y(at.bottom)}`);
   }));
   return sides.join('');
+}
+
+// --- Sorted ----------------------------------------------------------------------------------------------
+
+// A table's rows in another order, by one of its columns (`dir`: asc or desc), only as it's shown: the
+// order the AI keeps them in is the table's own. Empty cells go last either way; rows the same stay in
+// their order. A choice sorts by its options' order, a link by its rows' names (`names`, by table).
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export function sortedRows(t, by, dir, names) {
+  const column = list(t, 'columns').find((c) => c.id === by), rows = list(t, 'rows');
+  if (!column) return rows;
+  const options = list(column, 'options'), sign = dir === 'desc' ? -1 : 1;
+  const keyOf = (value) => {
+    if (value == null || value === '' || (Array.isArray(value) && !value.length)) return null;
+    switch (column.type) {
+      case 'number': { const n = Number(value); return Number.isNaN(n) ? null : n; }
+      case 'check': return value ? 1 : 0;
+      case 'choice': { const i = options.indexOf(value); return i < 0 ? options.length : i; }
+      case 'link': return wordsOf(column, value, names?.get(column.table));
+      default: return `${value}`;
+    }
+  };
+  const keyed = rows.map((row, i) => ({ row, i, key: keyOf(row.cells?.[by]) }));
+  keyed.sort((a, b) => {
+    if (a.key === null || b.key === null) return (a.key === null) - (b.key === null) || a.i - b.i;
+    const by_ = typeof a.key === 'number' && typeof b.key === 'number' ? a.key - b.key : collator.compare(`${a.key}`, `${b.key}`);
+    return sign * by_ || a.i - b.i;
+  });
+  return keyed.map((k) => k.row);
+}
+
+// --- The board -------------------------------------------------------------------------------------------
+
+// A table as a board, as SmartPlan's were (the user's choice, 2026-12-21: a way of viewing a table, so
+// boards need no card of their own): its rows as cards in lanes, one for each option of a choice
+// column (`by`), in the table's order, and one for those with none, if there are. A card is its row's
+// name, then what else it has, each knowing its row and column as a cell does (`data-row`, `data-col`).
+export const laneOf = (column, value) => (list(column, 'options').includes(value) ? value : '');
+export function drawBoard(t, by, names, go) {
+  const columns = list(t, 'columns'), column = columns.find((c) => c.id === by), [first] = columns;
+  const board = node('div', 'board'), lanes = node('div', 'lanes');
+  const rows = list(t, 'rows'), lanesOf = new Map([...list(column, 'options'), ''].map((v) => [v, []]));
+  for (const row of rows) lanesOf.get(laneOf(column, row.cells?.[by])).push(row);
+  if (!lanesOf.get('').length) lanesOf.delete('');
+  for (const [value, its] of lanesOf) {
+    const lane = node('section', 'lane'), head = node('header'), cards = node('div', 'cards');
+    lane.dataset.value = value;
+    head.append(value ? cellOf(column, value) : node('span', 'none', `No ${column.name}`), node('span', 'count', String(its.length)));
+    for (const row of its) {
+      const card = node('article', 'row-card');
+      card.dataset.row = row.id;
+      const title = node('div', 'title', `${row.cells?.[first.id] ?? ''}` || 'Untitled');
+      if (first.type !== 'text') title.replaceChildren(cellOf(first, row.cells?.[first.id], names?.get(first.table), go));
+      Object.assign(title.dataset, { row: row.id, col: first.id });
+      card.append(title);
+      for (const c of columns.slice(1)) {
+        const value = row.cells?.[c.id];
+        if (c.id === by || value == null || value === '' || value === false || (Array.isArray(value) && !value.length)) continue;
+        const field = node('div', `field ${c.type}`);
+        Object.assign(field.dataset, { row: row.id, col: c.id });
+        field.append(node('span', 'label', c.name), cellOf(c, value, names?.get(c.table), go));
+        card.append(field);
+      }
+      cards.append(card);
+    }
+    lane.append(head, cards);
+    lanes.append(lane);
+  }
+  board.append(lanes);
+  return board;
+}
+// What moving a row on the board changes: its lane's value, if that's another (`lane` '': none), and its
+// place, after the card that's now above it, or before the one below it (`above`, `below`: row ids, or
+// null), if that's not where it is.
+export function boardMove(t, by, row, lane, above, below) {
+  const rows = list(t, 'rows').map((r) => r.id), column = list(t, 'columns').find((c) => c.id === by);
+  const had = list(t, 'rows').find((r) => r.id === row), changes = [];
+  if (!had || !column) return changes;
+  if (laneOf(column, had.cells?.[by]) !== lane) changes.push({ do: 'set', row, column: by, value: lane || null });
+  const others = rows.filter((id) => id !== row);
+  const after = above ?? (below ? others[others.indexOf(below) - 1] ?? null : undefined);
+  if (after === undefined) return changes;
+  const at = rows.indexOf(row);
+  if ((after === null && at === 0) || (after !== null && rows[at - 1] === after)) return changes;
+  changes.push({ do: 'move_row', row, after });
+  return changes;
 }

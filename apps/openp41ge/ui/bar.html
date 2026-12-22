@@ -2314,6 +2314,9 @@ listen('head', ({ payload }) => {
   if (!card) return;
   const f = lastFrames.find((x) => x.card.id === card.id);
   switch (payload.action) {
+    // (Pressed anywhere in it: its page told, which closes what it has open over itself, a menu, as
+    // a press elsewhere on the page does: table.js's.)
+    case 'touched': return window.__TAURI__.event.emitTo(card.view, 'head-touched', { view: card.view });
     case 'ready': delete told[card.id]; return render();
     case 'typed': card.typing = false; return render();
     case 'typing':

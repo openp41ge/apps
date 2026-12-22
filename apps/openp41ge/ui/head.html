@@ -155,6 +155,8 @@ let editing = false;
 // 2026-12-18): the pointer left it over the menu, a window of its own, so this page still had it
 // on the button. (A move WebKit makes up, as what's under the pointer is redrawn, is where it was.)
 let still = false, menuWas = false, pointerAt = '';
+// (Any press here, its card's page told, as it can't see it: bar.html.)
+addEventListener('pointerdown', () => send('touched'), true);
 for (const type of ['pointerdown', 'pointermove']) addEventListener(type, (e) => {
   const at = `${e.screenX},${e.screenY}`;
   if (at === pointerAt) return;

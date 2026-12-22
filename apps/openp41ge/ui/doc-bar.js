@@ -7,7 +7,8 @@
 // way to it beside their name.
 //
 // `draft`: the id of the draft showing, and `variation` the one it's read in (a draft can be in several); `act(name)`: does one of its page's (pdf.js, note.js). Gives
-// `update({ zoom, pages, layout })`, which shows the row once there are pages. `goTo({ name, doc,
+// `update({ zoom, pages, layout, board })`, which shows the row once there are pages (`board`: a table
+// that can be shown as one, layout `board`). `goTo({ name, doc,
 // variation }, same)`: shows another draft; `compare(before, after)`: begins or ends a comparison of two
 // ({ id, name }), and `comparing()` says if there's one; `ask`: a question (ask.js).
 import { SUGGESTION } from './suggest-icons.js';
@@ -26,6 +27,7 @@ const ROW = `<div id="bar" role="toolbar" aria-label="Document" hidden>
     <button class="icon" id="zoom-in" title="Zoom in (⌘+)" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
     <span id="layout-divider" hidden></span>
     <button class="icon" id="layout-two" title="Two pages side by side" aria-label="Two pages side by side" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button>
+    <button class="icon" id="layout-board" title="Board: the rows as cards, by a choice column" aria-label="Board" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg></button>
     <button class="icon" id="layout-book" title="Book: facing pages, as printed" aria-label="Book: facing pages, as printed" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
   </div>
   <div class="capsule" id="deciding" hidden><button class="words" id="to-decide" aria-haspopup="menu" aria-expanded="false" aria-controls="suggestions"></button></div>
@@ -170,7 +172,7 @@ export function createDocBar({ draft, variation: chosen, act, goTo, compare, com
   // --- Zoom and layout ---
   for (const name of ['zoom-out', 'zoom-reset', 'zoom-in']) $(name).addEventListener('click', () => act(name));
   // (Pressed again, back to one page under another.)
-  for (const name of ['two', 'book']) $(`layout-${name}`).addEventListener('click', () => act(layout === name ? 'layout-single' : `layout-${name}`));
+  for (const name of ['two', 'book', 'board']) $(`layout-${name}`).addEventListener('click', () => act(layout === name ? 'layout-single' : `layout-${name}`));
 
   // The middle shows only where it's clear of what's either side.
   function place() {
@@ -195,6 +197,8 @@ export function createDocBar({ draft, variation: chosen, act, goTo, compare, com
   invoke('library').then(know, () => know(null)).then(() => { if (shown?.preview && new URLSearchParams(location.search).has('compare')) compare(...both()); });
   return {
     suggest,
+    // The draft showing is another, its page not opened again (a table's, changed by hand: table.js).
+    moveTo(id) { draft = id; find(library); },
     update(state) {
       layout = state.layout;
       bar.hidden = !state.pages;
@@ -202,9 +206,12 @@ export function createDocBar({ draft, variation: chosen, act, goTo, compare, com
       $('zoom-reset').textContent = `${Math.round(state.zoom * 100)}%`;
       $('zoom-out').disabled = state.zoom <= ZOOMS[0] + 1e-3;
       $('zoom-in').disabled = state.zoom >= ZOOMS.at(-1) - 1e-3;
-      $('layout-two').hidden = $('layout-divider').hidden = state.pages < 2;
+      $('layout-two').hidden = state.pages < 2;
       $('layout-book').hidden = state.pages < 3;
-      for (const name of ['two', 'book']) $(`layout-${name}`).setAttribute('aria-pressed', String(layout === name));
+      // (A table's: as a board, if it has a choice column to group its rows by.)
+      $('layout-board').hidden = !state.board;
+      $('layout-divider').hidden = $('layout-two').hidden && $('layout-board').hidden;
+      for (const name of ['two', 'book', 'board']) $(`layout-${name}`).setAttribute('aria-pressed', String(layout === name));
       place();
     },
   };

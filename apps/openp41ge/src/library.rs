@@ -205,6 +205,74 @@ pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: 
   let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "moved": moved }));
   Ok((id, number))
 }
+/// A change the user made to a table by hand, a row moved on its board (the user's choice,
+/// 2026-12-21: as it's convenient, though moving them is mostly the AI's) or a cell typed in (the
+/// user's choice, 2026-12-22): its variation's next draft straight away, as it's theirs, made to the
+/// newest only (`draft`, the one their card shows). Changes made by hand one soon after another are
+/// one draft: the newest, if it's the user's and they last changed it less than `GROUP_MS` ago, is
+/// changed again, in place, so a few cells typed in aren't a draft each. A preview waiting has it
+/// made too, so it's still from the newest; one it can't be made to (a row it takes out, say) holds
+/// it up. Threads go on to the new ones, their cells being the same. Gives the draft it's in.
+const GROUP_MS: u64 = 15 * 60 * 1000;
+#[tauri::command(async)]
+pub fn table_by_hand(app: tauri::AppHandle, draft: String, variation: Option<String>, changes: Value, summary: String) -> Result<String, String> {
+  let changes = changes.as_array().cloned().unwrap_or_default();
+  if changes.iter().any(|c| !matches!(c["do"].as_str(), Some("set" | "move_row"))) { return Err("only a row’s place and its cells can be changed by hand".into()); }
+  let none_rows = |_: &str| None;
+  let none_links = |_: &str| None;
+  let changed = |id: &str| -> Result<Value, String> {
+    let t = crate::table::parse(&fs::read_to_string(doc_file(&app, id, crate::table::EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)?;
+    Ok(crate::table::apply(&t, &changes, &none_rows, &none_links)?.0)
+  };
+  let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut library = read(&app)?;
+  let (document, its) = place_of(&library, &draft, variation.as_deref()).ok_or("that table is no longer kept")?;
+  if kind_of(document) != "table" { return Err("that’s not a table".into()); }
+  let (doc, name, its) = (document["id"].clone(), document["name"].as_str().unwrap_or("Table").to_string(), its["id"].clone());
+  let v = self::variation(at(&mut library, "documents", &doc)?, &its)?;
+  let last = list(v, "drafts").last().and_then(|d| d["id"].as_str()).unwrap_or("").to_string();
+  if last != draft { return Err("Only the newest draft can be changed: switch to it first.".into()); }
+  let next = changed(&last)?;
+  let waiting = v["preview"]["id"].as_str().map(String::from);
+  let next_preview = match &waiting { Some(p) => Some(changed(p).map_err(|_| "The draft preview waiting changes this too: accept or discard it first.".to_string())?), None => None };
+  let summary: String = summary.chars().take(300).collect();
+  let newest = list(v, "drafts").last().cloned().unwrap_or(Value::Null);
+  let again = list(v, "drafts").len() > 1 && newest["by"] == "user" && now_ms().saturating_sub(newest["at"].as_u64().unwrap_or(0)) < GROUP_MS
+    && waiting.as_ref().is_none_or(|_| v["preview"]["from"] == last.as_str());
+  if again {
+    // (Written beside it, then put in its place, so it's never half written.)
+    let put = |id: &str, t: &Value| -> Result<(), String> {
+      let file = doc_file(&app, id, crate::table::EXT)?;
+      let new = file.with_extension("writing");
+      fs::write(&new, crate::table::to_text(t)?).and_then(|_| fs::rename(&new, &file)).map_err(|e| format!("It couldn’t be saved: {e}."))
+    };
+    put(&last, &next)?;
+    if let (Some(p), Some(t)) = (&waiting, &next_preview) { put(p, t)?; }
+    let d = list_mut(v, "drafts").last_mut().ok_or("that draft is no longer kept")?;
+    let had = d["summary"].as_str().unwrap_or("").to_string();
+    d["at"] = now_ms().into();
+    if !had.split("; ").any(|s| s == summary) {
+      let both = if had.is_empty() { summary.clone() } else { format!("{had}; {summary}") };
+      d["summary"] = (if both.chars().count() > 300 { format!("{}…", both.chars().take(299).collect::<String>()) } else { both }).into();
+    }
+    write(&app, &library)?;
+    let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "moved": {}, "changed": [last] }));
+    return Ok(last);
+  }
+  let id = write_doc(&app, &name, "table", json!([]), crate::table::EXT, crate::table::to_text(&next)?.as_bytes())?.0;
+  let preview_id = match &next_preview {
+    Some(t) => match crate::table::to_text(t).and_then(|text| write_doc(&app, &name, "table", json!([]), crate::table::EXT, text.as_bytes())) { Ok((p, _)) => Some(p), Err(e) => { let _ = remove(&app, &id); return Err(e); } },
+    None => None,
+  };
+  list_mut(v, "drafts").push(json!({ "id": id, "at": now_ms(), "summary": summary, "by": "user" }));
+  if let Some(p) = &preview_id { v["preview"]["id"] = p.as_str().into(); v["preview"]["from"] = id.as_str().into(); }
+  if let Err(e) = write(&app, &library) { let _ = remove(&app, &id); if let Some(p) = &preview_id { let _ = remove(&app, p); } return Err(e); }
+  carry_threads(&app, &last, &id);
+  let mut moved = json!({ last.as_str(): id });
+  if let (Some(old), Some(new)) = (&waiting, &preview_id) { carry_threads(&app, old, new); let _ = remove(&app, old); moved[old.as_str()] = new.as_str().into(); }
+  let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "moved": moved }));
+  Ok(id)
+}
 /// Threads about passages of a preview that's going, made about what its cards show next.
 fn carry_threads(app: &tauri::AppHandle, from: &str, to: &str) {
   if let (Some(from), Some(to)) = (print(app, from), print(app, to)) { crate::manager::carry_threads(app, &from, &to); }

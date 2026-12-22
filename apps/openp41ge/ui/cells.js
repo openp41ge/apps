@@ -8,6 +8,7 @@ import { inOrder, outlineOf } from './table-draw.js';
 
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const key = (row, column) => `${row}\n${column}`;
+let cards = 0; // (made, for its line's clips' ids)
 
 // `words`: the rows as table-draw.js's asWords gives them; `cells`: [{ row, column }];
 // `moved(cells)` is told as they change, in the order they're read.
@@ -35,21 +36,26 @@ export function cellsCard(words, cells, moved) {
   card.append(room);
 
   const isOn = (td) => chosen.has(key(td.dataset.row, td.dataset.col));
+  // The line's over the cells and the head, which stays in sight as it scrolls (sticky): so, drawn again
+  // as it scrolls, it's kept off the head.
+  const clip = `cells-clip-${++cards}`;
   const paint = () => {
     for (const td of body.querySelectorAll('td')) td.classList.toggle('chosen', isOn(td));
-    const box = grid.getBoundingClientRect();
+    const box = grid.getBoundingClientRect(), under = head.getBoundingClientRect().bottom - box.top - 1;
     outline.setAttribute('width', String(box.width));
     outline.setAttribute('height', String(box.height));
-    outline.innerHTML = `<path d="${outlineOf(grid, isOn, box)}"/>`;
+    outline.innerHTML = `<defs><clipPath id="${clip}"><rect x="0" y="${under}" width="${box.width}" height="${box.height}"/></clipPath></defs>`
+      + `<path clip-path="url(#${clip})" d="${outlineOf(grid, isOn, box)}"/>`;
   };
   paint();
-  // Drawn again as the card's width changes, and opened at the cells, a third of the way down and
-  // in sight beside the rows' names (kept at the left), until the user scrolls it or picks.
+  card.addEventListener('scroll', paint, { passive: true });
+  // Drawn again as the card's width changes, and opened at the cells, a third of the way down and in
+  // sight, until the user scrolls it or picks.
   let touched = false;
   new ResizeObserver(() => {
     paint();
     const first = body.querySelector('td.chosen');
-    if (!touched && first) { card.scrollTop = Math.max(0, first.offsetTop - card.clientHeight / 3); card.scrollLeft = Math.max(0, first.offsetLeft + first.offsetWidth + 12 - card.clientWidth); }
+    if (!touched && first) { card.scrollTop = Math.max(0, first.offsetTop - card.clientHeight / 3); card.scrollLeft = first.offsetLeft + first.offsetWidth + 12 > card.clientWidth ? Math.max(0, first.offsetLeft - 12) : 0; }
   }).observe(grid);
   card.addEventListener('wheel', () => { touched = true; }, { passive: true });
 
