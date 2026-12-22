@@ -65,7 +65,7 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer'].includes(d.what))) {
+  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer', 'rename'].includes(d.what))) {
     const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table', read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
@@ -163,7 +163,7 @@ function suggestLines(did) {
   }
   return [box];
 }
-const revised = (did) => (did?.some((d) => d.what === 'revise') ? ['Changed the suggested wording'] : []);
+const revised = (did) => [...(did?.some((d) => d.what === 'revise') ? ['Changed the suggested wording'] : []), ...(did ?? []).filter((d) => d.what === 'rename').map((d) => `Renamed the topic “${d.title}”`)];
 const readLines = (did) => [...[...readings(did), ...revised(did)].map((text) => el('div', 'did', text)), ...suggestLines(did), ...draftsIn(did).map(draftLine), ...madeNotes(did).map(noteLine)];
 const knowLibrary = (now) => { library = now; if (thread) show(thread); };
 listen('library-changed', ({ payload }) => knowLibrary(payload.library));

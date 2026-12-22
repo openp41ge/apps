@@ -65,6 +65,34 @@ pub fn topic_take(app: AppHandle, id: String, own: Vec<String>) -> Result<(), St
   if !file(&app, &id)?.exists() { return Err("that topic is no longer kept".into()); }
   crate::library::make_own(&app, &own, &id)
 }
+/// Renamed, as the user asked its AI (the user's choice, 2026-12-22): its tab and Home show it.
+pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<String, String> {
+  let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+  if name.is_empty() { return Err("a topic needs a name".into()); }
+  {
+    let _held = KEEPING.lock().unwrap();
+    let mut topic: Value = serde_json::from_str(&fs::read_to_string(file(app, id)?).map_err(|_| "that topic is no longer kept")?).map_err(|e| e.to_string())?;
+    topic["name"] = name.clone().into();
+    write(app, &topic)?;
+  }
+  let _ = app.emit("topics-changed", ());
+  Ok(name)
+}
+/// Deleted, from Home, once the user's agreed (the user's choice, 2026-12-22): with its own
+/// documents, its threads and what its tab kept (its AI and the record). Only one put away: its tab
+/// isn't open.
+#[tauri::command(async)]
+pub fn topic_delete(app: AppHandle, id: String) -> Result<(), String> {
+  let file = file(&app, &id)?;
+  crate::library::delete_own(&app, &id)?;
+  let threads: Vec<String> = fs::read_dir(crate::threads::dir(&app)?).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json"))
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["tab"] == id.as_str()).filter_map(|t| t["id"].as_str().map(String::from)).collect();
+  for thread in threads { crate::manager::thread_delete(app.clone(), thread)?; }
+  crate::manager::forget_tab(&app, &id);
+  { let _held = KEEPING.lock().unwrap(); let _ = fs::remove_file(&file); }
+  let _ = app.emit("topics-changed", ());
+  Ok(())
+}
 /// Its tab's layout, as it is now: kept for when it's put away, or the app ends.
 #[tauri::command(async)]
 pub fn topic_keep(app: AppHandle, id: String, layout: Value) -> Result<(), String> {

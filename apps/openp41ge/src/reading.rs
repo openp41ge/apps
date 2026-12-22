@@ -74,7 +74,7 @@ impl Desk {
     // 2026-12-22: the AI told it's in one).
     if crate::topic::is_topic(tab) {
       let name = crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into());
-      let about = format!("This tab is one of the user’s topics, called {}: a tab they keep for learning about or preparing for one thing, put away on their Home when it’s closed and opened again as it was. Its own documents are kept in it and listed nowhere else, and so is anything you make here with new_markdown or new_table: say it’s kept in this topic, not with their other documents. Questions here are most likely about what the topic is for. When an answer of yours is worth keeping in the topic, such as an explanation of what was asked about, offer it as a card with offer_card.", json!(name));
+      let about = format!("This tab is one of the user’s topics, called {}: a tab they keep for learning about or preparing for one thing, put away on their Home when it’s closed and opened again as it was. Its own documents are kept in it and listed nowhere else, and so is anything you make here with new_markdown or new_table: say it’s kept in this topic, not with their other documents. Asked to rename the topic, call rename_topic. Questions here are most likely about what the topic is for. When an answer of yours is worth keeping in the topic, such as an explanation of what was asked about, offer it as a card with offer_card.", json!(name));
       words = if words.is_empty() { about } else { format!("{about}\n\n{words}") };
     }
     (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
@@ -143,6 +143,7 @@ impl Desk {
     // In a topic, an answer worth keeping is offered as a card of its own, for the user to keep with
     // a click (the user's choice, 2026-12-22).
     if !self.deciding && self.topic().is_some() { all.push(tool("offer_card", "Offers the user a button under your reply that keeps something as a Markdown card of this topic's own, when they click it. Use it, once, when your answer is worth keeping in the topic, such as an explanation of what they asked about; not when they've asked you to make one (then use new_markdown), nor for small talk.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it, standing on its own as a card: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
+    if !self.deciding && self.topic().is_some() { all.push(tool("rename_topic", "Renames this topic, as its tab and the user's Home show it. Only when the user asks for it to be renamed, or for a name.", json!({ "name": { "type": "string", "description": "Its new name, in a few words" } }))); }
     if !self.deciding { all.push(tool("new_markdown", &format!("Makes a new Markdown document, kept {}. Only when they asked for something to keep as a document of its own.", self.kept_in("others")), json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
     if self.earlier.is_some() { all.push(tool("earlier_messages", "The earlier messages of this conversation that were left out of what you were told.", json!({}))); }
     all
@@ -156,6 +157,11 @@ impl Desk {
       return Ok((vec![Part::Text("It’s changed, and the user sees it under this conversation.".into())], Some(json!({ "what": "revise" }))));
     }
     if self.deciding && matches!(name, "suggest_changes" | "draft_to_change" | "write_draft" | "change_markdown" | "rewrite_markdown" | "new_markdown" | "change_table" | "new_table") { return Err("this conversation is about one suggestion, which the user decides on".into()); }
+    if name == "rename_topic" {
+      let Some(topic) = self.topic() else { return Err("this tab isn't a topic".into()) };
+      let called = crate::topic::rename(app, topic, asked["name"].as_str().unwrap_or(""))?;
+      return Ok((vec![Part::Text(format!("It’s called {} now.", json!(called)))], Some(json!({ "what": "rename", "title": called }))));
+    }
     if name == "offer_card" {
       if self.topic().is_none() { return Err("only a topic's threads offer cards".into()); }
       let said = markdown(asked)?;

@@ -358,6 +358,19 @@ pub fn make_own(app: &tauri::AppHandle, ids: &[String], topic: &str) -> Result<(
   let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "added": ids.first() }));
   Ok(())
 }
+/// A topic's own documents deleted, with it (topic.rs): their files first, as a file left behind
+/// would be found again as a document. Cards showing them close.
+pub fn delete_own(app: &tauri::AppHandle, topic: &str) -> Result<(), String> {
+  let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut library = read(app)?;
+  let ids: Vec<String> = list(&library, "documents").iter().filter(|d| d["topic"] == topic).filter_map(|d| d["id"].as_str().map(String::from)).collect();
+  let mut gone = Vec::new();
+  for id in &ids { gone.extend(change(&mut library, &json!({ "do": "delete", "id": id }), "")?); }
+  for id in &gone { remove(app, id)?; }
+  write(app, &library)?;
+  let _ = app.emit("library-changed", json!({ "library": library, "gone": gone, "moved": {} }));
+  Ok(())
+}
 /// A table's newest draft the user's accepted, by the table's own id (as a link column has it).
 pub fn table_of(app: &tauri::AppHandle, doc: &str) -> Option<(String, Value)> {
   let library = { let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner()); read(app).ok()? };

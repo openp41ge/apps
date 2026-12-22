@@ -92,6 +92,15 @@ pub fn rekey(app: &AppHandle, from: &str, to: &str) {
     if let Some(kind) = name.strip_prefix(&format!("{from}.")) { let _ = fs::rename(f.path(), dir.join(format!("{to}.{kind}"))); }
   }
 }
+/// What a tab kept (its AI, and the record), gone with it: a topic deleted.
+pub fn forget_tab(app: &AppHandle, tab: &str) {
+  let Ok(dir) = dir(app) else { return };
+  if !plain_key(tab) { return; }
+  for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
+    if f.file_name().to_string_lossy().starts_with(&format!("{tab}.")) { let _ = fs::remove_file(f.path()); }
+  }
+  if let Some(all) = TABS.lock().unwrap().as_mut() { all.remove(tab); }
+}
 /// The tab's AI, for its manager and its sub agents: one, so that one company sees what's in it
 /// (the user's choice). Kept apart all the same, as the manager may one day be a model on this Mac.
 fn ai_of(app: &AppHandle, tab: &str) -> Option<String> {
@@ -743,7 +752,7 @@ fn decide(app: &AppHandle, tab: &str, stand: &Stand) -> Result<(String, Vec<Deci
   let ai = ai_of(app, tab).ok_or("This tab has no AI chosen.")?;
   let mut given = given(stand, &documents(tab));
   // (In a topic's tab, which: the user's choice, 2026-12-22, the AI told it's in one.)
-  if crate::topic::is_topic(tab) { given["topic"] = json!({ "name": crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into()), "is": "a tab the user keeps for learning about or preparing for one thing; what's made in it is kept in it" }); }
+  if crate::topic::is_topic(tab) { given["topic"] = json!({ "name": crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into()), "is": "a tab the user keeps for learning about or preparing for one thing; what's made in it is kept in it. A sub agent can rename it: hand that over as a task when the user asks" }); }
   let given = given.to_string();
   let ids: Vec<&str> = stand.threads.iter().map(|t| text(&t["id"])).collect();
   let mut refused: Option<String> = None;

@@ -258,8 +258,9 @@ its words.
    putting it away on Home, under Topics, as it was laid out. Its AI told it's in a topic, and what
    it makes there kept there; a thread's answer offered as a card (a button under the reply, which
    keeps it), or made when asked; a card made from a thread about a passage opened by a button
-   beside the passage's thread button (the user's choices, 2026-12-22). Still to do: renaming (by
-   the AI) and deleting a topic, and folders on Home.
+   beside the passage's thread button (the user's choices, 2026-12-22). Renamed by its AI when asked;
+   deleted from its tile on Home, asked first there, with its own documents, its threads and its AI's
+   record. Still to do: folders on Home.
 6. Diagrams.
 7. Contracts and the test runner, Schema, and Convert to › Schema.
 

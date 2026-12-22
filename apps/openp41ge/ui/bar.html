@@ -1193,7 +1193,7 @@ async function readTopics() {
   try { topicsKept = await invoke('topics'); } catch (error) { say(`topics not read: ${error}`); }
   for (const t of tabs.filter(isTopic)) { const o = topicsKept.find((k) => k.id === t.key); if (o) t.topic = { name: o.name }; }
 }
-listen('topics-changed', async () => { await readTopics(); render(); });
+listen('topics-changed', async () => { await readTopics(); render(); sendOverview(); });
 // The library's document a draft is of.
 const documentOf = (draft) => draft && library?.documents.find((d) => d.variations.some((v) => draftsOf(v).some((x) => x.id === draft)));
 // One of a topic's own cards.
@@ -1251,6 +1251,17 @@ async function openTopic(id) {
   await reopen({ ...(Array.isArray(o.layout?.cards) ? o.layout : { cards: [] }), key: o.id }, { name: o.name });
 }
 listen('home-topic-open', ({ payload }) => openTopic(payload.id));
+// A topic deleted from Home, once the user's agreed there (topic.rs): only one put away, its tab not
+// open. Its cards' pictures go with it.
+listen('home-topic-delete', async ({ payload }) => {
+  const o = topicsKept.find((k) => k.id === payload.id);
+  if (!o || tabs.some((t) => t.key === payload.id)) return;
+  try { await invoke('topic_delete', { id: payload.id }); } catch (error) { say(`topic not deleted: ${error}`); }
+  const keys = (o.layout?.cards ?? []).map((c) => c.key).filter(Boolean);
+  if (keys.length) invoke('snapshots_drop', { keys });
+  await readTopics();
+  sendOverview();
+});
 listen('new-tab', openNewTab);
 
 function drawTabs() {

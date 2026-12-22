@@ -134,6 +134,12 @@
     background: var(--bg); border: 1px solid var(--border); color: var(--muted); opacity: 0; z-index: 2; }
   .tile:hover .close { opacity: 1; }
   .tile .close:hover { color: var(--text); }
+  /* Deleting a topic, asked first, over its tile (the user's choice, 2026-12-22). */
+  .tile .sure { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 12px; border-radius: 10px;
+    background: color-mix(in srgb, var(--bg) 94%, transparent); font-size: 12.5px; line-height: 1.4; cursor: default; }
+  .tile .sure div { display: flex; justify-content: flex-end; gap: 8px; }
+  .tile .sure button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  .tile .sure button.red { border-color: #c0362c; background: #c0362c; color: #fff; }
   /* New Tab, at the end of the first title's row (the user's choice, 2026-12-19: a tile for it stood
      alone with no tabs open). */
   .titles { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 26px 0 8px; }
@@ -566,10 +572,28 @@ if (HOME) {
   // Topics put away (topic.rs), each opened again as it was laid out. (Put away, never closed:
   // deleting one is apart, and not yet.)
   const topicTiles = document.getElementById('topic-tiles');
+  // Deleting a topic asks first, over its tile, saying what goes with it: its documents, named, and
+  // its threads. Nothing brings it back (the user's choice, 2026-12-22).
+  function sureDelete(tile, t) {
+    if (tile.querySelector('.sure')) return;
+    const docs = t.cards.filter((c) => ['pdf', 'note', 'table'].includes(c.kind)).map((c) => `“${c.title}”`);
+    const box = el('div', 'sure'), row = el('div'), keep = el('button', '', 'Keep'), del = el('button', 'red', 'Delete');
+    const named = docs.length > 3 ? `${docs.slice(0, 3).join(', ')} and ${docs.length - 3} more` : docs.join(', ').replace(/, ([^,]*)$/, ' and $1');
+    box.append(el('span', '', `Delete “${nameOf(t)}”? Its documents${named ? ` (${named})` : ''} and threads go with it, and this can’t be undone.`), row);
+    row.append(keep, del);
+    for (const b of [keep, del]) b.type = 'button';
+    box.addEventListener('click', (e) => e.stopPropagation());
+    keep.addEventListener('click', () => box.remove());
+    del.addEventListener('click', () => { del.disabled = keep.disabled = true; emitTo('main', 'home-topic-delete', { id: t.key }); });
+    tile.append(box);
+  }
   function draw({ aspect, top, count, tabs, saved = [], topics = [] }) {
     windowShape = { count: Math.max(1, count ?? 1) };
     document.getElementById('topics').hidden = !topics.length;
-    topicTiles.replaceChildren(...topics.map((t) => tileOf(t, { onOpen: () => emitTo('main', 'home-topic-open', { id: t.key }) })));
+    topicTiles.replaceChildren(...topics.map((t) => {
+      const tile = tileOf(t, { onOpen: () => emitTo('main', 'home-topic-open', { id: t.key }), onClose: () => sureDelete(tile, t), closeTitle: `Delete ${nameOf(t)}…` });
+      return tile;
+    }));
     for (const list of [tiles, lastTiles, topicTiles]) { list.style.setProperty('--aspect', aspect); list.style.setProperty('--top', top ?? 0.06); }
     document.getElementById('last').hidden = !saved.length;
     lastTiles.replaceChildren(...saved.map((t) => tileOf(t, {
