@@ -3,7 +3,9 @@
 # Cards in place of the apps, and Schema and Topic tabs
 
 What SmartDoc, SmartSpec, SmartPlan and SmartPrep did moves into openp41ge as kinds of card and two
-new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked **(proposed)**.
+new kinds of tab, not as apps. The user's decisions, 2026-12-19, unless marked **(proposed)**. (Tab
+kinds were dropped and brought back on 2026-12-22, the ordinary tab named Playground; and everything
+is in a space, for syncing later: see Spaces.)
 
 ## Names
 
@@ -110,16 +112,24 @@ links drawn, is dropped: the user never really used it.
 
 ## Three kinds of tab
 
-There's no keeping of an ordinary tab, and no marking of its cards (both suggested, and turned down:
-they didn't separate what each tab is for). What a tab is for is its kind.
+**Playground**, **Schema** and **Topic**. (The user's choice, 2026-12-19, kept 2026-12-22 after a day
+of trying without: a schema card owning a tab of its own, a canvas in it, or no schema at all, each
+put the same rules somewhere less clear. "I'd rather have the Playground where you can do whatever,
+then the Schema and a Topic with different rules.") A Playground is the ordinary tab, renamed.
 
-| | Tab | Schema | Topic |
+| | Playground | Schema | Topic |
 |---|---|---|---|
-| For | Browsing and everyday work, as now | Designing a system | Learning or preparing for something |
+| For | Browsing and everyday work, anything goes | Designing a system | Learning or preparing for something |
 | Cards of its own | None | One contract, and Markdown, tables and diagrams | Markdown, tables and diagrams |
 | The AI's changes | As now | A draft of the whole schema, accepted together, as SmartSpec's | Written straight in, marked New or Updated until read, as SmartPrep's |
 | A long press | A thread | A thread | A thread, whose answer can become a new card, the words asked about linked to it |
 | Closing it | The tab goes, as now | Put away on Home | Put away on Home |
+
+- A tab's kind is shown on the tab itself, in the tab bar, by its own icon and a tint, and nowhere in
+  the cards' room: a label there would take room for nothing. (proposed, 2026-12-22: the user's
+  worry that saying what a tab is "seems like a total waste of space")
+- Links between cards work across every kind of tab: the rules are about closing and deleting, not
+  linking.
 
 The details below are proposed, put to the user 2026-12-19 and not objected to.
 
@@ -130,23 +140,24 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 - Anything else opened there (web pages, threads, documents) closes as usual, and is there again when
   the tab is, but isn't part of it.
 
-**Where things live**
-- Every card has one home: a schema, a topic, or the library (Markdown and tables made in an ordinary
-  tab, beside the documents).
-- It can be opened in any tab: the same card, so a change shows everywhere. Closing it away from its
-  home changes nothing there.
+**Where things live** (in each space: the user's choice, 2026-12-22)
+- Every card has one home: a schema, a topic, or its space's library (Markdown and tables made in a
+  Playground, beside the documents).
+- It can be opened in any tab of its space: the same card, so a change shows everywhere. Closing it
+  away from its home changes nothing there.
 - It moves from one home to another only by Move to This Schema or Move to This Topic in its ⋯ menu.
   Dragging it onto a tab only opens it there.
 - Schemas and topics have sections of their own on Home, with folders. New ones are made there, or
-  from a right click on the tab bar's +. ⌘T is still an ordinary tab.
-- Their tabs show their own icon and name.
+  from a right click on the tab bar's +. ⌘T is still a Playground.
 
 ## Convert to
 
-- A right click on an ordinary tab has **Convert to**, a submenu of **Schema** and **Topic**, so kinds
+The user's choice, 2026-12-19, confirmed 2026-12-22.
+
+- A right click on a Playground has **Convert to**, a submenu of **Schema** and **Topic**, so kinds
   added later don't lengthen the menu.
-- Only an ordinary tab has it. A schema or topic never becomes an ordinary tab again, and neither
-  becomes the other.
+- Only a Playground has it. A schema or topic never becomes a Playground again, and neither becomes
+  the other.
 - It asks for a name and a folder, and changes the tab where it is, its layout and threads as they
   were. (proposed)
 - The tab's Markdown, tables and diagrams are listed, ticked: those left ticked move from the library
@@ -155,24 +166,69 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 - A schema gets an empty contract, which the AI can offer to draft. (proposed)
 - As there's no way back, it says so before it's done. (proposed)
 
+## Spaces
+
+For backups and syncing to accounts later, not built now but prepared for. (The user's choices,
+2026-12-22, unless marked.)
+
+- Everything is in one **space**: **Local**, on this Mac only and never synced (all there is now),
+  or one for each account the user's signed into. Documents, drafts, tables, threads, tabs, folders,
+  schemas and topics each belong to exactly one, and nothing refers from one to another.
+- **Never crossing, not even to an AI.** A tab is of one space, its cards all of it; a thread's AI
+  reads, finds and writes in its space only, its tools given that space's folder and nothing else.
+- **One window, tabs of several spaces**, each tab's space shown by its colour in the tab bar. (Not a
+  window a space, as browsers' profiles are.)
+- The AIs: each space may have its own accounts with them later; for now, whatever's signed in
+  already, as now.
+- Prepared for (proposed):
+  - On disk, a folder for each space, with its library, documents, threads and records; only the
+    app's own (settings, the update track, windows' places) outside them. Signing out of an account
+    can take its folder away whole. Today's data becomes the Local space's.
+  - The AIs' own records (Claude Code's and Codex's sessions and memory, in the home folder) kept a
+    space apart, each space running them with a folder of its own.
+  - Web cards' cookies and logins a space apart (a web data store each), so a work login never shows
+    in a personal space.
+  - Links within a space; one from outside names its space first.
+  - Moved or copied from one space to another only by the user, in a menu, never by the AI.
+  - Ids that can't clash between Macs: random, for things made from now (today's are from the clock).
+  - Each document's details in a file of its own, not all in library.json, so two Macs changing
+    different documents don't collide.
+  - History that only grows: drafts already never change once written; changes made in place (edits
+    by hand going into the newest draft) and deletions leave a mark (when changed, and that it was
+    deleted), which syncing needs.
+  - A key for each space, when there's syncing, so a backup can be kept without being read.
+
 ## Links
 
-- `openp41ge://card/<id>#part` for a card, or a heading, row or promise in it, and
-  `openp41ge://tab/<id>` for a schema or topic. By id, so renaming or moving breaks none.
-- A click brings the card forward if it's in the tab, and opens it there if it isn't. One to a card
-  that has been deleted says so. (proposed)
+The user's choices, 2026-12-22, in place of 2026-12-19's links by id:
+
+- **Readable names over hidden ids.** The app makes each thing's link from its folder and name, in
+  small letters, dashes for spaces, accents dropped and anything a link can't hold left out ("Work ›
+  Payments › Checkout": `work/payments/checkout`). A schema or topic has one too, which opens its
+  tab. A part's after a `#`, made the same way: `#create-an-order` for a promise, `#pack` for a row,
+  `#page-3` for a page; one with the same name as another gets `-2`. Its id stays under it, never
+  shown.
+- Renamed or moved, it gets its new name and keeps its old ones, so no link breaks. Two that would
+  have the same name are told apart with a number ("checkout-2"). Names of things deleted are never
+  used again, so an old link never opens something else.
+- **Inside openp41ge there's no scheme.** The AI writes them as these paths, in its replies, Markdown
+  and tables, and the app follows them, in the space they're in. A click brings the card forward if
+  it's in the tab and opens it there if it isn't. One to something deleted says so.
+- **`openp41ge://` is only for outside**, a link pasted into another app, Notes or an email, naming
+  its space first, and opening the app at it. They work only on this Mac, as what they're to is only
+  here.
+- Web addresses on openp41ge.dev, which other apps make links of and macOS hands the app, wait for
+  sharing or syncing: a page opened in a browser would send the names of the user's things to the
+  site, and Apple's associated domains need checking for an app signed with a Developer ID.
 - A link only ever opens something. A web page can't follow one without the user being asked, as a
   page could otherwise open the user's own cards. (proposed)
-- They work only on this Mac, as what they're to is only here.
 - A development copy needs a scheme of its own, or macOS could send it the released app's links.
   (proposed)
 - The AI writes them. Typing one works, but nothing's provided for making one: no picker, and no Copy
-  Link. (The user's, 2026-12-20: it's meant to be AI driven.) Markdown isn't
-  changed by hand at all. (the user's, the same day)
-- Built 2026-12-20 for documents (`?variation=<id>`, and `#page-3` for a page) and threads: from
-  threads' replies, documents, the address box, Home and other apps. The AI is told each document's, and
-  links the pages it names. Headings of Markdown cards too.
-  Still to come: tabs, and parts of tables and contracts.
+  Link. (The user's, 2026-12-20: it's meant to be AI driven.)
+- Built 2026-12-20, by id, as `openp41ge://card/<id>`: documents (`?variation=<id>`, `#page-3`),
+  Markdown headings and threads, from threads' replies, documents, the address box, Home and other
+  apps. To become the readable names, those written already still followed.
 
 ## To decide
 
@@ -182,10 +238,13 @@ The details below are proposed, put to the user 2026-12-19 and not objected to.
 
 1. SmartDoc renamed, and the Smart app card gone. Done 2026-12-19.
 2. Links, and the Markdown card. Done 2026-12-20.
-3. Tables, with the board view.
-4. Topic, and Convert to › Topic.
-5. Diagrams.
-6. Contracts and the test runner, Schema, and Convert to › Schema.
+3. Tables, with the board view. Done 2026-12-22.
+4. Spaces, made ready: today's data the Local space's, new ids random, each document's details a file
+   of its own. Nothing to see. (proposed)
+5. Readable links. (proposed)
+6. Topic, and Convert to › Topic.
+7. Diagrams.
+8. Contracts and the test runner, Schema, and Convert to › Schema.
 
 What's left of `2026-12-18-threads.md` (the AI reading web cards, the researcher, acting on web cards)
 isn't placed among these yet.
