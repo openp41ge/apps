@@ -26,8 +26,30 @@ is in a space, for syncing later: see Spaces.)
 | PDF | As the document card was. Word, Excel, PowerPoint files and pictures become one. |
 | Markdown | Writing, with links to other cards. A Markdown file dropped opens as one, not as a document. |
 | Table | As Notion's databases: simple data, or tables related to each other. |
-| Diagram | Flows and sequences, written by the AI as data and drawn by the app, as SmartSpec's. (proposed) |
+| Diagram | Flows, sequences, mind maps, timelines, trees and quadrants, written by the AI as data and drawn by the app, as SmartSpec's. |
 | Contract | A schema's promises, their checks, where its code is and how it's run, and the test runner's results. |
+
+**Diagram** (built 2026-12-22, from wireframes the user reviewed and approved that day)
+- Kept in the library as a document of kind "diagram", each draft docs/<id>.diagram, JSON: its kind,
+  its own fields and its lists, every item with an id kept for good (`src/diagram.rs`). Nothing about
+  where things go is kept: the app lays each kind out itself (`ui/diagram-draw.js`).
+- Six kinds (the user's choice, 2026-12-22: the two planned and four more, each with its drafts
+  compared): flow, on a grid of even rows and columns, a box to a cell, going back dashed; sequence,
+  each message a row of the same height, numbered; mind map, a branch a colour, a line two branches
+  share striped in both; timeline, above and below by turns, the next or today's marked; tree, the
+  subject, its parts, then an outline to any depth under each, a point with its own folded or not,
+  saying how many it holds; quadrant, points on two scales, a quarter shaded as where to start. A
+  state diagram held back.
+- The key is a small box in the bottom-left corner, one item under another, growing upwards, then
+  scrolling.
+- It's read, not drawn by hand: the AI makes one (new_diagram) and changes one (change_diagram, an
+  item at a time, all or none) as a draft preview, as with Markdown and tables.
+- A draft preview isn't drawn beside the draft before it: what it changed is marked where it is, green
+  added, red removed, amber changed, each with its sign and word and its own switch, Before or After,
+  and Changed where its words were edited rather than replaced (or a quadrant's point moved), After to
+  start; the lines go with their boxes. The row along the bottom has Before and After for all of them
+  at once, beside Discard and Accept. No grid lines are drawn: only a changed part's place is tinted.
+- Not yet: threads on a diagram's parts, by a long press.
 
 **Markdown** (built 2026-12-20)
 - Kept in the library as a document of kind "note", its text as docs/<id>.md, beside the others in
@@ -262,7 +284,7 @@ its words.
    beside the passage's thread button (the user's choices, 2026-12-22). Renamed by its AI when asked;
    deleted from its tile on Home, asked first there, with its own documents, its threads and its AI's
    record. Put away, among Home's recent tabs (no folders). Done 2026-12-22.
-6. Diagrams.
+6. Diagrams. Done 2026-12-22 (`src/diagram.rs`, `ui/diagram.js`): see Diagram, above.
 7. Contracts and the test runner, Schema, and Convert to › Schema.
 
 What's left of `2026-12-18-threads.md` (the AI reading web cards, the researcher, acting on web cards)

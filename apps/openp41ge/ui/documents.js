@@ -32,13 +32,14 @@ const icon = (name) => {
   return holder.firstChild;
 };
 
-// (`?of=table`, the tables: the user's choice, 2026-12-21, a card of their own.)
-const OF = { note: 'note', table: 'table' }[new URLSearchParams(location.search).get('of')] ?? 'pdf', TABLES = OF === 'table', NOTES = OF !== 'pdf';
+// (`?of=table`, the tables: the user's choice, 2026-12-21, a card of their own; `?of=diagram`, the
+// diagrams, 2026-12-22.)
+const OF = { note: 'note', table: 'table', diagram: 'diagram' }[new URLSearchParams(location.search).get('of')] ?? 'pdf', TABLES = OF === 'table', DIAGRAMS = OF === 'diagram', NOTES = OF !== 'pdf';
 // (The card says which it is, in its head: the first column is all of them, by that name.)
-document.title = { note: 'Markdown', table: 'Tables', pdf: 'PDFs' }[OF];
+document.title = { note: 'Markdown', table: 'Tables', diagram: 'Diagrams', pdf: 'PDFs' }[OF];
 const LIST = 'All';
 // (A topic's own aren't listed: only in it, the user's choice, 2026-12-22.)
-const kindOf = (x) => (x.kind === 'note' || x.kind === 'table' ? x.kind : 'pdf'), ours = (d) => kindOf(d) === OF && !d.topic, ourFolder = (f) => kindOf(f) === OF;
+const kindOf = (x) => (x.kind === 'note' || x.kind === 'table' || x.kind === 'diagram' ? x.kind : 'pdf'), ours = (d) => kindOf(d) === OF && !d.topic, ourFolder = (f) => kindOf(f) === OF;
 // (Only this kind's, as if there were no others.)
 const only = (all) => all && { ...all, documents: all.documents.filter(ours), folders: all.folders.filter(ourFolder) };
 let library = null;
@@ -122,7 +123,7 @@ async function change(what) {
 function settle() {
   const doc = docOf(chosen.doc);
   if (doc) chosen.folder = doc.folder ?? null;
-  if (!doc || doc.kind === 'note' || doc.kind === 'table') chosen.doc = chosen.variation = null;
+  if (!doc || kindOf(doc) !== 'pdf') chosen.doc = chosen.variation = null;
   if (!folderOf(chosen.folder)) chosen.folder = null;
   if (!doc?.variations.some((v) => v.id === chosen.variation)) chosen.variation = null;
   remember();
@@ -229,9 +230,9 @@ function nameRow(list, glyph, value, label, save) {
   requestAnimationFrame(() => { input.focus(); input.select(); });
 }
 
-// Markdown and tables have only the one line of drafts: the newest opens, in this card, with the rest
-// in the row along its bottom.
-const openNote = (doc) => { location.href = `${doc.kind === 'table' ? 'table' : 'note'}.html?${new URLSearchParams({ name: doc.name, doc: doc.variations[0].drafts.at(-1).id })}`; };
+// Markdown, tables and diagrams have only the one line of drafts: the newest opens, in this card, with
+// the rest in the row along its bottom.
+const openNote = (doc) => { location.href = `${{ table: 'table', diagram: 'diagram' }[doc.kind] ?? 'note'}.html?${new URLSearchParams({ name: doc.name, doc: doc.variations[0].drafts.at(-1).id })}`; };
 // An empty document, chosen once it's made.
 async function newDocument(name, place) {
   const had = new Set(library.documents.map((d) => d.id));
@@ -251,7 +252,7 @@ function fillFolder(list, sorted, place, open) {
     if (naming.document) nameRow(list, null, '', 'Document name', (name) => newDocument(name, place));
     else nameRow(list, 'folder', '', 'Folder name', (name) => change({ do: 'folder-new', name, to: place, kind: OF }));
   }
-  else if (!inside.length) list.append(el('li', 'empty', place ? `Nothing in here yet. To move ${NOTES ? 'one' : 'a document'} in, hold it and drag it onto the folder.` : TABLES ? 'No tables yet. Ask your AI in a thread to make one, and it’s kept here.' : NOTES ? 'No Markdown yet. Drop a .md file on openp41ge, or ask your AI to write one, and it’s kept here.' : 'No PDFs yet. Drop a PDF, or a Word, Excel or PowerPoint file, on openp41ge and it opens, and is kept here.'));
+  else if (!inside.length) list.append(el('li', 'empty', place ? `Nothing in here yet. To move ${NOTES ? 'one' : 'a document'} in, hold it and drag it onto the folder.` : TABLES ? 'No tables yet. Ask your AI in a thread to make one, and it’s kept here.' : DIAGRAMS ? 'No diagrams yet. Ask your AI in a thread to draw one, and it’s kept here.' : NOTES ? 'No Markdown yet. Drop a .md file on openp41ge, or ask your AI to write one, and it’s kept here.' : 'No PDFs yet. Drop a PDF, or a Word, Excel or PowerPoint file, on openp41ge and it opens, and is kept here.'));
   for (const { folder, doc } of inside) {
     if (folder) {
       if (naming?.folder === folder.id) { nameRow(list, 'folder', folder.name, 'Folder name', (name) => change({ do: 'folder-rename', id: folder.id, name })); continue; }
@@ -259,7 +260,7 @@ function fillFolder(list, sorted, place, open) {
       row(list, { glyph: 'folder', title: folder.name, pill: waitsIn(folder.id), meta: count ? `${count} item${count === 1 ? '' : 's'}` : 'Empty', pressed: folder.id === open, act: () => choose({ folder: folder.id }), drag: `folder:${folder.id}`, drop: folder.id,
         menu: [['Rename', () => startNaming({ folder: folder.id })], null, ['Delete Folder', () => deleteFolder(folder), true]] });
     } else {
-      const note = doc.kind === 'note' || doc.kind === 'table';
+      const note = kindOf(doc) !== 'pdf';
       if (naming?.doc === doc.id) { nameRow(list, null, doc.name, note ? 'Name' : 'Document name', (name) => change({ do: 'rename', id: doc.id, name })); continue; }
       row(list, { title: doc.name, leads: !note, pill: waitsOn(doc.variations), meta: `Added ${new Date(doc.added).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`, pressed: doc.id === chosen.doc, act: () => (note ? openNote(doc) : choose({ folder: place, doc: doc.id })), drag: `document:${doc.id}`,
         menu: [['Rename', () => startNaming({ doc: doc.id })], null, ['Delete…', () => deleteDocument(doc), true]] });
@@ -379,7 +380,7 @@ addEventListener('keydown', (e) => {
 }, true);
 
 const deleteFolder = (folder) => change({ do: 'folder-delete', id: folder.id }); // (what's in it moves up)
-const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, doc.kind === 'note' || doc.kind === 'table' ? 'Every draft of it goes too, and any card showing it closes. This can’t be undone. A file you opened it from isn’t touched.' : 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
+const deleteDocument = (doc) => ask(`Delete “${doc.name}”?`, kindOf(doc) !== 'pdf' ? 'Every draft of it goes too, and any card showing it closes. This can’t be undone. A file you opened it from isn’t touched.' : 'Every variation and draft of it goes too, and any card showing it closes. This can’t be undone. The file you opened it from isn’t touched.', ['Delete', () => change({ do: 'delete', id: doc.id })]);
 
 function deleteVariation(doc, v) {
   const others = new Set(doc.variations.filter((o) => o !== v).flatMap((o) => o.drafts.map((d) => d.id))), own = v.drafts.filter((d) => !others.has(d.id)).length;

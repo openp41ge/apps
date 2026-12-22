@@ -1,0 +1,195 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Diagram</title>
+<link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="ask.css">
+<link rel="stylesheet" href="buttons.css">
+<link rel="stylesheet" href="doc-bar.css">
+<style>
+  /* A diagram card's page (diagram.js): a diagram written by the AI as data and drawn here
+   * (diagram-draw.js), as the wireframes the user approved on 2026-12-22 have it. It's read, not
+   * drawn by hand: changing it is the AI's, as Markdown's and tables' are. */
+  :root { color-scheme: light dark; --page-bg: light-dark(#fff, #1c1c1f); --bg: light-dark(#fff, #232326); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8); --accent: light-dark(#0a66d8, #5aa2ff);
+    --border: light-dark(rgb(0 0 0 / 0.13), rgb(255 255 255 / 0.16)); --tile: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08)); --panel: light-dark(#fff, #2a2a2d); --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.09)); --zoom: 1;
+    --line: light-dark(#86868e, #8e8e95); --faint: light-dark(#d0d0d6, #3a3a3f); --life: light-dark(#c4c4ca, #45454b);
+    --box: light-dark(#f4f4f6, #2a2a2d); --box-edge: light-dark(#d2d2d8, #45454b); --leaf: light-dark(#f8f8fa, #26262a); --leaf-edge: light-dark(#dcdce1, #3a3a3f);
+    --term: light-dark(#dcf3ee, #143a33); --term-edge: light-dark(#6cbfb1, #2f7d70); --term-text: light-dark(#0b6b5e, #8ae6d6);
+    --decide: light-dark(#fbefd3, #3a3122); --decide-text: light-dark(#8a5a00, #f5c476);
+    --subject: light-dark(#2b2d42, #f2f2f4); --subject-text: light-dark(#fff, #1d1d1f);
+    --busy: light-dark(#dbe7fd, #2b3d5c); --busy-edge: #4a86ee; --teal: light-dark(#0f8a7a, #3cc6b0); --blue: #4c8dff;
+    --add: light-dark(#1d9a52, #46c37b); --add-bg: light-dark(rgb(40 175 85 / 0.13), rgb(40 175 85 / 0.18));
+    --del: light-dark(#d43a3a, #ff7b7b); --del-bg: light-dark(rgb(226 60 60 / 0.1), rgb(226 60 60 / 0.14));
+    --mod: light-dark(#b97d06, #f0b443); --mod-bg: light-dark(rgb(240 180 67 / 0.16), rgb(240 180 67 / 0.14));
+    --seg: light-dark(#e8e8ec, #2c2c31); --seg-on: light-dark(#fff, #3a3a3f); }
+  html { overflow: hidden; overscroll-behavior: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  #room { position: relative; flex: 1; min-height: 0; }
+  #scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; outline: none; }
+  #page { box-sizing: border-box; width: max-content; min-width: 100%; padding: 24px 24px var(--below, 40px); cursor: default; }
+  #page > .diagram { margin: 0 auto; zoom: var(--zoom); }
+  #page > .empty { color: var(--muted); padding: 0 6px; }
+
+  /* The drawing: boxes over one picture of its lines, the places a draft changed under both. */
+  .diagram { position: relative; -webkit-user-select: text; user-select: text; }
+  .diagram .lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .diagram .slots, .diagram .things { position: absolute; inset: 0; }
+  .diagram .things > * { position: absolute; box-sizing: border-box; }
+  .lines path { fill: none; stroke: var(--line); stroke-linecap: round; stroke-linejoin: round; }
+  .lines path.dash { stroke-dasharray: 6 6; }
+  .lines path.branch { stroke-linecap: butt; }
+  .lines path.life { stroke: var(--life); stroke-dasharray: 5 6; stroke-width: 1.5; }
+  .lines path.faint { stroke: var(--faint); stroke-width: 1.5; }
+  .lines path.axis, .lines path.stem { stroke: var(--life); }
+  .lines path.add { stroke: var(--add); } .lines path.del { stroke: var(--del); } .lines path.mod { stroke: var(--mod); } .lines path.teal { stroke: var(--teal); }
+  .lines path.gone { opacity: 0.45; }
+  .lines .head { stroke: none; fill: var(--line); } .lines .head.add { fill: var(--add); } .lines .head.del { fill: var(--del); } .lines .head.mod { fill: var(--mod); } .lines .head.teal { fill: var(--teal); }
+  .label { font-weight: 600; }
+  .about { display: block; font-size: 12.5px; line-height: 18px; color: var(--muted); font-weight: 400; }
+  .diagram del, #key del { color: var(--del); text-decoration: line-through; }
+  .diagram ins, #key ins { color: var(--add); text-decoration: none; font-weight: 600; }
+  .diagram del + ins { margin-left: 3px; }
+
+  /* Flow: steps, decisions, starts and ends. */
+  .node { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 8px 14px; line-height: 19px; font-size: 15px; }
+  .node.step { background: var(--box); border: 1px solid var(--box-edge); border-radius: 12px; }
+  .node.start, .node.end { background: var(--term); border: 1px solid var(--term-edge); border-radius: 22px; color: var(--term-text); font-size: 14px; }
+  .node.decision { padding: 0 38px; color: var(--decide-text); font-size: 14px; line-height: 18px; }
+  .node.decision .diamond { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+  .node.decision .diamond path { fill: var(--decide); stroke: none; }
+  .node { z-index: 0; isolation: isolate; }
+  .tag { font-size: 12.5px; line-height: 16px; color: var(--muted); background: var(--page-bg); border-radius: 4px; padding: 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag.add { color: var(--add); } .tag.del { color: var(--del); } .tag.mod { color: var(--mod); }
+
+  /* Sequence: who takes part, what they say, a row each, and when they're busy. */
+  .actor { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: var(--box); border: 1px solid var(--box-edge); border-radius: 10px; line-height: 16px; padding: 4px 10px; font-size: 14px; }
+  .actor.person { border-radius: 24px; }
+  .actor .role { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+  .actor .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .message { text-align: center; font-size: 12.5px; line-height: 18px; color: var(--muted); }
+  .message.self { text-align: left; }
+  .message .said { background: var(--page-bg); border-radius: 4px; padding: 0 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .compared .message .said { background: none; }
+  .message .number { display: inline-flex; width: 18px; height: 18px; margin-right: 6px; border-radius: 9px; background: var(--faint); color: var(--text); font: 600 11px -apple-system, sans-serif; align-items: center; justify-content: center; vertical-align: -4px; }
+  .message.add .number { background: var(--add); color: #fff; } .message.mod .number { background: var(--mod); color: #1d1d1f; }
+  .busy { background: var(--busy); border: 1px solid var(--busy-edge); border-radius: 4px; }
+  .busy.add { border-color: var(--add); background: var(--add-bg); } .busy.del { border: 1px dashed var(--del); background: var(--del-bg); }
+
+  /* Mind map. */
+  .center { display: flex; align-items: center; justify-content: center; text-align: center; background: var(--subject); color: var(--subject-text); border-radius: 28px; font-size: 17px; padding: 6px 18px; line-height: 20px; }
+  .center .label, .subject .label { font-weight: 700; }
+  .branch { display: flex; align-items: center; justify-content: center; text-align: center; background: var(--box); border: 2px solid var(--branch); color: var(--branch); border-radius: 12px; font-size: 15px; line-height: 18px; padding: 4px 12px; }
+  .point { display: flex; align-items: center; justify-content: center; background: var(--leaf); border: 1px solid var(--leaf-edge); border-radius: 16px; font-size: 13px; padding: 0 12px; white-space: nowrap; }
+  .point .label { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Timeline. */
+  .event { display: flex; flex-direction: column; justify-content: center; gap: 2px; background: var(--box); border: 1px solid var(--box-edge); border-radius: 12px; padding: 10px 14px; font-size: 15px; line-height: 20px; }
+  .event .when { font-size: 11px; line-height: 16px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue); font-weight: 600; }
+  .event.now { border: 2px solid var(--teal); } .event.now .when { color: var(--teal); }
+  .dot { border-radius: 50%; background: var(--page-bg); border: 3px solid var(--blue); }
+  .dot.now { background: var(--teal); border-color: var(--teal); }
+  .dot.was { border: 2px dashed var(--del); background: none; opacity: 0.6; }
+  .today { text-align: center; font-size: 12px; font-weight: 600; color: var(--teal); }
+  .month { font-size: 12px; color: var(--muted); }
+
+  /* Tree. */
+  .subject { display: flex; align-items: center; justify-content: center; text-align: center; background: var(--subject); color: var(--subject-text); border-radius: 12px; font-size: 16px; padding: 6px 16px; }
+  .part { display: flex; align-items: center; justify-content: center; text-align: center; background: var(--box); border: 1px solid var(--box-edge); border-radius: 12px; font-size: 15px; padding: 4px 12px; line-height: 18px; }
+  .leaf { display: flex; align-items: center; gap: 4px; background: var(--leaf); border: 1px solid var(--leaf-edge); border-radius: 8px; font-size: 13px; padding: 0 10px; white-space: nowrap; }
+  .leaf.folds { padding-left: 3px; }
+  .leaf .label { font-weight: 400; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .leaf .fold { flex: none; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; color: var(--muted); }
+  .leaf .fold:hover { background: var(--hover); color: var(--text); }
+  .leaf .fold svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.12s ease; }
+  .leaf .fold.shut svg { transform: rotate(-90deg); }
+  .leaf .count { margin-left: auto; flex: none; padding: 0 6px; border-radius: 8px; background: var(--faint); font-size: 11px; line-height: 16px; color: var(--muted); }
+
+  /* Quadrant. */
+  .focus { background: light-dark(rgb(74 134 238 / 0.07), rgb(74 134 238 / 0.08)); }
+  .quarter { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .quarter.focused { color: var(--accent); }
+  .axis-name { font-size: 12.5px; color: var(--muted); }
+  .axis-name.right { text-align: right; }
+  .quadrant .dot { border: 0; background: #4a86ee; }
+  .quadrant .dot.was { background: none; border: 2px dashed var(--del); opacity: 0.6; }
+
+  /* What a draft changed (diagram-diff.js): its place tinted, its sign and switch; added, removed (as
+   * it was, faded and dashed) and changed. */
+  .slots > .slot { position: absolute; box-sizing: border-box; border-radius: 8px; }
+  .slot.add { background: var(--add-bg); border: 1px solid color-mix(in srgb, var(--add) 25%, transparent); }
+  .slot.del { background: var(--del-bg); border: 1px solid color-mix(in srgb, var(--del) 25%, transparent); }
+  .slot.mod { background: var(--mod-bg); border: 1px solid color-mix(in srgb, var(--mod) 25%, transparent); }
+  .sequence .slots > .slot { border-radius: 0; border-width: 0; }
+  .slot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 6px; z-index: 2; pointer-events: none; }
+  .slot-row.mid { justify-content: flex-end; }
+  .slot-row.mid.start { justify-content: flex-start; }
+  .slot-row > * { pointer-events: auto; }
+  .sign { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .sign b { font: 600 14px ui-monospace, Menlo, monospace; }
+  .sign.add { color: var(--add); } .sign.del { color: var(--del); } .sign.mod { color: var(--mod); }
+  .seg { display: inline-flex; gap: 1px; padding: 2px; border-radius: 6px; background: var(--seg); -webkit-user-select: none; user-select: none; }
+  .seg button { display: inline-flex; align-items: center; height: 18px; padding: 0 8px; border-radius: 4px; font-size: 11px; font-weight: 500; color: var(--muted); }
+  .seg button:hover { color: var(--text); background: none; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
+  .nothing { font-size: 12.5px; line-height: 18px; color: var(--muted); font-style: italic; }
+  .node.add, .actor.add, .event.add, .part.add, .leaf.add, .point.add { background: var(--add-bg); border: 1.5px solid var(--add); }
+  .branch.add { background: var(--add-bg); }
+  .node.del, .actor.del, .event.del, .part.del, .leaf.del, .point.del, .branch.del { background: var(--del-bg); border: 1.5px dashed var(--del); }
+  .node.mod, .actor.mod, .event.mod, .part.mod, .leaf.mod, .point.mod, .branch.mod { border: 2px solid var(--mod); }
+  .node.start.add, .node.end.add, .node.decision.add { color: var(--add); }
+  .node.decision.add .diamond path { fill: var(--add-bg); stroke: var(--add); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .node.decision.del .diamond path { fill: var(--del-bg); stroke: var(--del); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .node.decision.mod .diamond path { stroke: var(--mod); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .node.decision.add, .node.decision.del, .node.decision.mod { border: 0; background: none; }
+  .center.mod, .subject.mod { outline: 2px solid var(--mod); outline-offset: 2px; }
+  .dot.add { border-color: var(--add); } .dot.del { border-color: var(--del); } .dot.mod { border-color: var(--mod); }
+  .quadrant .dot.add { background: var(--add); } .quadrant .dot.mod { background: var(--mod); } .quadrant .dot.del { background: var(--del); }
+  .gone { opacity: 0.45; }
+  .gone:hover { opacity: 1; }
+  .leaf.del .label, .point.del .label { text-decoration: line-through; color: var(--muted); }
+
+  /* The key: a small box in the bottom corner, one item under another, growing upwards with what it
+   * holds, then scrolling (the user's choice, 2026-12-22). */
+  #key { position: absolute; left: 14px; bottom: 14px; z-index: 3; width: 210px; max-height: min(320px, calc(100% - 28px)); overflow-y: auto; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); font-size: 12px; line-height: 16px; color: var(--muted); -webkit-user-select: none; user-select: none; }
+  #key.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+  #key h2 { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  #key .item { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+  #key .sw { flex: none; width: 24px; display: flex; justify-content: center; }
+  #key .sw > i { display: block; width: 18px; height: 12px; box-sizing: border-box; }
+  #key .k-step i { background: var(--box); border: 1px solid var(--box-edge); border-radius: 4px; }
+  #key .k-decision i { width: 18px; height: 14px; background: var(--decide); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  #key .k-term i { background: var(--term); border: 1px solid var(--term-edge); border-radius: 6px; }
+  #key .k-back i, #key .k-answers i { height: 0; border-top: 2px dashed var(--line); }
+  #key .k-asks i { height: 0; border-top: 2px solid var(--line); }
+  #key .k-busy i { width: 10px; height: 16px; background: var(--busy); border: 1px solid var(--busy-edge); border-radius: 3px; }
+  #key .k-center i, #key .k-subject i { background: var(--subject); border-radius: 6px; }
+  #key .k-branch i { background: var(--box); border: 2px solid var(--blue); border-radius: 4px; }
+  #key .k-point i, #key .k-leaf i { background: var(--leaf); border: 1px solid var(--box-edge); border-radius: 6px; }
+  #key .k-part i, #key .k-card i { background: var(--box); border: 1px solid var(--box-edge); border-radius: 4px; }
+  #key .k-event i { width: 14px; height: 14px; border-radius: 7px; border: 3px solid var(--blue); }
+  #key .k-now i { width: 14px; height: 14px; border-radius: 7px; background: var(--teal); }
+  #key .k-folded i { width: auto; height: auto; padding: 0 5px; border-radius: 8px; background: var(--faint); font: normal 10.5px/14px -apple-system, sans-serif; color: var(--muted); }
+  #key .k-folded i::before { content: "3"; }
+  #key .k-dot i { width: 12px; height: 12px; border-radius: 6px; background: #4a86ee; }
+  #key .k-focus i { background: rgb(74 134 238 / 0.25); border-radius: 3px; }
+  #key .k-add i, #key .k-del i, #key .k-mod i { width: auto; height: auto; font: 600 14px ui-monospace, Menlo, monospace; }
+  #key .k-add i { color: var(--add); } #key .k-del i { color: var(--del); } #key .k-mod i { color: var(--mod); }
+  #key .k-add i::before { content: "+"; } #key .k-del i::before { content: "−"; } #key .k-mod i::before { content: "~"; }
+  #key .k-words i { width: auto; height: auto; font-style: normal; white-space: nowrap; }
+  #key .sw.k-words { width: auto; min-width: 24px; }
+  /* A draft preview's row: Before or After for every marked part at once, in place of comparing it apart. */
+  #compare-with { display: none !important; }
+  #all-views { margin-right: 2px; }
+  #all-views button { height: 22px; padding: 0 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="room"><div id="scroll" tabindex="-1"><div id="page"></div></div><div id="key" role="region" aria-label="Key" tabindex="0" hidden></div></div>
+<script src="tooltips.js"></script>
+<script type="module" src="diagram.js"></script>
+</body>
+</html>
