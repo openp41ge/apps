@@ -93,6 +93,8 @@
   .tabs[hidden] { display: none; }
   .tile { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 14px; border: 1px solid transparent; }
   .tile:hover { background: var(--hover); }
+  /* A topic's tile is tinted as its tab is, in the topic's green (the user's choice, 2026-12-22). */
+  .tile.topic:hover { background: color-mix(in srgb, light-dark(#0f8a7a, #4fd1bd) 16%, var(--page-bg)); }
   .tile.last { border-color: var(--accent); }
   /* Each tab drawn as the window (the user's choice, 2026-12-14): its top bar a likeness (the
      window's buttons, Home, the tabs, this one lit), its cards on the board under it, the window's
@@ -577,7 +579,7 @@ if (HOME) {
   // its threads. Nothing brings it back (the user's choice, 2026-12-22).
   function sureDelete(tile, t) {
     if (tile.querySelector('.sure')) return;
-    const docs = t.cards.filter((c) => ['pdf', 'note', 'table'].includes(c.kind)).map((c) => `“${c.title}”`);
+    const docs = t.cards.filter((c) => ['pdf', 'note', 'table', 'diagram'].includes(c.kind)).map((c) => `“${c.title}”`);
     const box = el('div', 'sure'), row = el('div'), keep = el('button', '', 'Keep'), del = el('button', 'red', 'Delete');
     const named = docs.length > 3 ? `${docs.slice(0, 3).join(', ')} and ${docs.length - 3} more` : docs.join(', ').replace(/, ([^,]*)$/, ' and $1');
     box.append(el('span', '', `Delete “${nameOf(t)}”? Its documents${named ? ` (${named})` : ''} and threads go with it, and this can’t be undone.`), row);
