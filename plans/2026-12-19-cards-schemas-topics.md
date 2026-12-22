@@ -188,7 +188,7 @@ For backups and syncing to accounts later, not built now but prepared for. (The 
     space apart, each space running them with a folder of its own.
   - Web cards' cookies and logins a space apart (a web data store each), so a work login never shows
     in a personal space.
-  - Links within a space; one from outside names its space first.
+  - Links within a space, each naming its space (see Links).
   - Moved or copied from one space to another only by the user, in a menu, never by the AI.
   - Ids that can't clash between Macs: random, for things made from now (today's are from the clock).
   - Each document's details in a file of its own, not all in library.json, so two Macs changing
@@ -206,35 +206,38 @@ For backups and syncing to accounts later, not built now but prepared for. (The 
 
 ## Links
 
-The user's choices, 2026-12-22, in place of 2026-12-19's links by id:
+By id, as built 2026-12-20, and always: readable links (names made by the app over hidden ids, and
+links without a scheme inside the app) were weighed on 2026-12-22 and dropped, as the user sees them
+as one with the scheme. The id never needs reading: the AI writes a link with the thing's name as
+its words.
 
-- **Readable names over hidden ids.** The app makes each thing's link from its folder and name, in
-  small letters, dashes for spaces, accents dropped and anything a link can't hold left out ("Work ›
-  Payments › Checkout": `work/payments/checkout`). A schema or topic has one too, which opens its
-  tab. A part's after a `#`, made the same way: `#create-an-order` for a promise, `#pack` for a row,
-  `#page-3` for a page; one with the same name as another gets `-2`. Its id stays under it, never
-  shown.
-- Renamed or moved, it gets its new name and keeps its old ones, so no link breaks. Two that would
-  have the same name are told apart with a number ("checkout-2"). Names of things deleted are never
-  used again, so an old link never opens something else.
-- **Inside openp41ge there's no scheme.** The AI writes them as these paths, in its replies, Markdown
-  and tables, and the app follows them, in the space they're in. A click brings the card forward if
-  it's in the tab and opens it there if it isn't. One to something deleted says so.
-- **`openp41ge://` is only for outside**, a link pasted into another app, Notes or an email, naming
-  its space first, and opening the app at it. They work only on this Mac, as what they're to is only
-  here.
-- Web addresses on openp41ge.dev, which other apps make links of and macOS hands the app, wait for
-  sharing or syncing: a page opened in a browser would send the names of the user's things to the
-  site, and Apple's associated domains need checking for an app signed with a Developer ID.
+- `openp41ge://<space>/card/<id>`, and `#page-3`, `#<heading>`, a row or a promise for a part of it,
+  `?variation=<id>` for a variation. A schema or topic has one too, which opens its tab. They survive
+  renaming and moving, as the id never changes.
+- **The space is in the link** (the user's, 2026-12-22): `local`, or an account's space by an id of
+  its own (`s-<random>`), never the account's name or email, so a link pasted elsewhere gives nothing
+  away. **"local" is the Local space's and no other's**: an account's space is never named it. Links
+  written before spaces have none, and are Local's.
+- **Inside openp41ge, a link opens only in its own space.** One to another space's isn't followed:
+  it says it's in another space, and not what it is, as even its name would cross. The AI is given
+  and told only its own space's, so it can't write one to another. (proposed)
+- **From outside** (Notes, Mail), a link opens in a tab of its space. (proposed)
+- An account space's links work on any Mac signed into it, its ids the same on each; Local's only on
+  this Mac. Signed out, its links say it isn't on this Mac. (proposed)
+- Moved to another space by the user, a thing keeps its id (links left in the old space say it's
+  gone); copied, the copy's ids are new, so no link quietly opens it. (proposed)
+- A click brings the card forward if it's in the tab, and opens it there if it isn't. One to a card
+  that has been deleted says so. (proposed)
 - A link only ever opens something. A web page can't follow one without the user being asked, as a
   page could otherwise open the user's own cards. (proposed)
+- They work only on Macs with the space, as what they're to is only there.
 - A development copy needs a scheme of its own, or macOS could send it the released app's links.
   (proposed)
 - The AI writes them. Typing one works, but nothing's provided for making one: no picker, and no Copy
   Link. (The user's, 2026-12-20: it's meant to be AI driven.)
-- Built 2026-12-20, by id, as `openp41ge://card/<id>`: documents (`?variation=<id>`, `#page-3`),
-  Markdown headings and threads, from threads' replies, documents, the address box, Home and other
-  apps. To become the readable names, those written already still followed.
+- Built 2026-12-20, as `openp41ge://card/<id>`: documents (`?variation=<id>`, `#page-3`), Markdown
+  headings and threads, from threads' replies, documents, the address box, Home and other apps.
+  Still to come: the space in them, tabs, and parts of tables and contracts.
 
 ## To decide
 
@@ -247,10 +250,9 @@ The user's choices, 2026-12-22, in place of 2026-12-19's links by id:
 3. Tables, with the board view. Done 2026-12-22.
 4. Spaces, made ready: today's data the Local space's, new ids random, each document's details a file
    of its own. Nothing to see. Done 2026-12-22 (`src/space.rs`).
-5. Readable links. (proposed)
-6. Topic, and Convert to › Topic.
-7. Diagrams.
-8. Contracts and the test runner, Schema, and Convert to › Schema.
+5. Topic, and Convert to › Topic.
+6. Diagrams.
+7. Contracts and the test runner, Schema, and Convert to › Schema.
 
 What's left of `2026-12-18-threads.md` (the AI reading web cards, the researcher, acting on web cards)
 isn't placed among these yet.

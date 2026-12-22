@@ -10,7 +10,8 @@
 //! (session.json) and their snapshots, and the update track.
 use std::{fs, io::Read, path::{Path, PathBuf}, sync::Once};
 
-/// The space there always is.
+/// The space there always is, its folder's name and its name in links. No other space is ever
+/// named it: an account's is named by an id of its own (`s-<random>`). (The user's, 2026-12-22.)
 pub const LOCAL: &str = "local";
 /// What was the app's data's own before there were spaces, and is the Local space's now.
 const MOVED: &[&str] = &["docs", "threads", "managers", "ai"];
