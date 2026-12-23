@@ -38,6 +38,9 @@ pub fn card_answer(webview: Webview, id: u64, said: Value) {
   if all.get(&id).is_some_and(|a| a.0 == webview.label()) { if let Some((_, say)) = all.remove(&id) { let _ = say.send(said); } }
 }
 
+/// What an empty card's for, in words.
+fn empty_kind_words(card: &Card) -> &'static str { match crate::manager::empty_of(card) { "note" => "Markdown", "table" => "table", _ => "diagram" } }
+
 /// Whose work it is: the thread it's for, the AI doing it, and the task.
 pub struct Who { pub thread: String, pub ai: String, pub run: String }
 /// A passage, as its document's page found it.
@@ -48,7 +51,9 @@ pub struct Place { pub print: String, pub page: u64, pub start: u64, pub end: u6
 /// `read`: by its name, the draft of each document whose source it's been given, so what it would
 /// write its next from; and `wrote`, the preview it has written of each. `deciding`: its thread is a
 /// suggestion the user hasn't decided on.
-pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(String, Card)>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>> }
+/// `empty`: the tab's empty cards, by the names it calls them (E1…), which what it makes can be put in,
+/// each once (`filled`).
+pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(String, Card)>, empty: Vec<(String, Card)>, filled: RefCell<Vec<String>>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>> }
 impl Desk {
   /// The topic its tab is, if it's one: what it makes is its own.
   fn topic(&self) -> Option<&str> { Some(self.tab.as_str()).filter(|t| crate::topic::is_topic(t)) }
@@ -56,6 +61,26 @@ impl Desk {
   fn link_passage(&self, app: &AppHandle, doc: &str, title: &str) { if self.topic().is_some() { link_passage(app, &self.who.thread, doc, title); } }
   /// Where what it makes is kept, for telling it: in the topic, or with the user's others.
   fn kept_in(&self, others: &str) -> String { if self.topic().is_some() { "in this topic".into() } else { format!("with the user’s {others}") } }
+  /// Whether what it's asked to make can go where it says: an empty card of its kind, not yet filled.
+  fn can_fill(&self, asked: &Value, kind: &str) -> Result<(), String> {
+    let Some(into) = asked["into"].as_str().map(str::trim).filter(|i| !i.is_empty()) else { return Ok(()) };
+    let (_, card) = self.empty.iter().find(|(id, _)| id == into).ok_or_else(|| format!("there’s no empty card {into}: nothing was made"))?;
+    if crate::manager::empty_of(card) != kind { return Err(format!("{into} is an empty {} card: nothing was made", empty_kind_words(card))); }
+    if self.filled.borrow().iter().any(|f| f == into) { return Err(format!("{into} has been filled already: nothing was made. Leave into out to make a card of its own")); }
+    Ok(())
+  }
+  /// Puts what it made in the empty card it named, if it named one and the card's still empty and
+  /// in the tab, and says where it is.
+  fn fill(&self, app: &AppHandle, asked: &Value, kind: &str, doc: &str, called: &str) -> String {
+    let button = "with a button under your reply that opens it".to_string();
+    let Some(into) = asked["into"].as_str().map(str::trim) else { return button };
+    let Some((_, card)) = self.empty.iter().find(|(id, _)| id == into) else { return button };
+    let still = crate::manager::empty_cards(&self.tab).iter().any(|c| c.view == card.view);
+    if !still { return format!("{button} (the empty card {into} had been closed or filled by the user, so it isn’t in it: say so)"); }
+    self.filled.borrow_mut().push(into.to_string());
+    let _ = app.emit("fill-card", json!({ "view": card.view, "kind": kind, "doc": doc, "name": called }));
+    format!("shown in the empty card {into}, which the user sees, and with a button under your reply")
+  }
   /// Looks at the tab's cards, and says what's there, for its brief.
   pub fn new(app: &AppHandle, tab: &str, who: Who, earlier: Option<String>) -> (Desk, String) {
     let all = crate::manager::documents(tab);
@@ -70,6 +95,14 @@ impl Desk {
     }).collect();
     if kept > 0 { told.push(format!("- {kept} more that the user keeps out of threads: if it matters, say you can’t read it")); }
     let mut words = if told.is_empty() { String::new() } else { format!("Documents open in the user’s tab:\n{}", told.join("\n")) };
+    // Its empty cards, for what it makes (the user's choice, 2026-12-23: an empty card asks the user
+    // to have their AI fill it, so it can).
+    let empty: Vec<(String, Card)> = crate::manager::empty_cards(tab).into_iter().enumerate().map(|(i, c)| (format!("E{}", i + 1), c)).collect();
+    if !empty.is_empty() {
+      let list = empty.iter().map(|(id, c)| format!("- {id}: an empty {} card", empty_kind_words(c))).collect::<Vec<_>>().join("\n");
+      let more = format!("Empty cards open in the user’s tab, with nothing in them yet, waiting to be filled:\n{list}\nTo put something you make in one, pass its id as into, with new_markdown, new_table or new_diagram for its kind. When the user asks you to fill one, or asks for something of its kind without saying where it goes, put it there. Only something you make can go in one.");
+      words = if words.is_empty() { more } else { format!("{words}\n\n{more}") };
+    }
     // In a topic's tab, what a topic is, and that what's made there is its own (the user's choice,
     // 2026-12-22: the AI told it's in one).
     if crate::topic::is_topic(tab) {
@@ -77,7 +110,7 @@ impl Desk {
       let about = format!("This tab is one of the user’s topics, called {}: a tab they keep for learning about or preparing for one thing, put away on their Home when it’s closed and opened again as it was. Its own documents are kept in it and listed nowhere else, and so is anything you make here with new_markdown, new_table or new_diagram: say it’s kept in this topic, not with their other documents. Asked to rename the topic, call rename_topic. Questions here are most likely about what the topic is for. When an answer of yours is worth keeping in the topic, such as an explanation of what was asked about, offer it as a card with offer_card.", json!(name));
       words = if words.is_empty() { about } else { format!("{about}\n\n{words}") };
     }
-    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
+    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, empty, filled: RefCell::default(), earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
   }
   pub fn tools(&self) -> Vec<Value> {
     let mut all = Vec::new();
@@ -163,6 +196,14 @@ impl Desk {
     if !self.deciding && self.topic().is_some() { all.push(tool("offer_card", "Offers the user a button under your reply that keeps something as a Markdown card of this topic's own, when they click it. Use it, once, when your answer is worth keeping in the topic, such as an explanation of what they asked about; not when they've asked you to make one (then use new_markdown), nor for small talk.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it, standing on its own as a card: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
     if !self.deciding && self.topic().is_some() { all.push(tool("rename_topic", "Renames this topic, as its tab and the user's Home show it. Only when the user asks for it to be renamed, or for a name.", json!({ "name": { "type": "string", "description": "Its new name, in a few words" } }))); }
     if !self.deciding { all.push(tool("new_markdown", &format!("Makes a new Markdown document, kept {}. Only when they asked for something to keep as a document of its own.", self.kept_in("others")), json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
+    // (Each maker can name an empty card of its kind to fill.)
+    for t in &mut all {
+      let kind = match t["name"].as_str() { Some("new_markdown") => "note", Some("new_table") => "table", Some("new_diagram") => "diagram", _ => continue };
+      let ids: Vec<&str> = self.empty.iter().filter(|(_, c)| crate::manager::empty_of(c) == kind).map(|(id, _)| id.as_str()).collect();
+      if ids.is_empty() { continue; }
+      t["inputSchema"]["properties"]["into"] = json!({ "type": "string", "enum": ids, "description": "An empty card of this kind open in the tab, such as E1, to put it in. Left out, it's a card of its own" });
+      if let Some(required) = t["inputSchema"]["required"].as_array_mut() { required.retain(|r| r != "into"); }
+    }
     if self.earlier.is_some() { all.push(tool("earlier_messages", "The earlier messages of this conversation that were left out of what you were told.", json!({}))); }
     all
   }
@@ -189,13 +230,16 @@ impl Desk {
     }
     if name == "new_markdown" {
       let said = markdown(asked)?;
+      self.can_fill(asked, "note")?;
       let (doc, called) = crate::library::new_note(app, asked["name"].as_str().unwrap_or(""), &said, self.topic())?;
       self.link_passage(app, &doc, &called);
       let mut links = Vec::new();
       for l in links_in_markdown(&said) { if !links.contains(&l) { links.push(l); } }
-      return Ok((vec![Part::Text(format!("It’s kept {} as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}.", self.kept_in("documents"), json!(called)))], Some(json!({ "what": "make", "title": called, "doc": doc, "links": links }))));
+      let shown = self.fill(app, asked, "note", &doc, &called);
+      return Ok((vec![Part::Text(format!("It’s kept {} as {}, {shown}. Its link is openp41ge://card/{doc}.", self.kept_in("documents"), json!(called)))], Some(json!({ "what": "make", "title": called, "doc": doc, "links": links }))));
     }
     if name == "new_table" {
+      self.can_fill(asked, "table")?;
       let mut changes: Vec<Value> = asked["columns"].as_array().into_iter().flatten().map(|c| { let mut c = c.clone(); c["do"] = "add_column".into(); c }).collect();
       changes.extend(asked["rows"].as_array().into_iter().flatten().map(|cells| json!({ "do": "add_row", "cells": cells })));
       if asked["columns"].as_array().is_none_or(Vec::is_empty) { return Err("a table needs a column at least".into()); }
@@ -203,14 +247,17 @@ impl Desk {
       let (doc, called) = crate::library::new_table(app, asked["name"].as_str().unwrap_or(""), &crate::table::to_text(&t)?, self.topic())?;
       self.link_passage(app, &doc, &called);
       let links = links_in_markdown(&crate::table::words(&t));
-      return Ok((vec![Part::Text(format!("It’s kept {} as {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}, and its id, for a link column in another table, is {doc}. Its rows, by id: {}.{}", self.kept_in("tables"), json!(called), crate::table::row_names(&t).iter().take(300).map(|(id, n)| format!("{id} {}", json!(n))).collect::<Vec<_>>().join(", "), told.iter().map(|t| format!(" {t}")).collect::<String>()))], Some(json!({ "what": "make", "kind": "table", "title": called, "doc": doc, "links": links }))));
+      let shown = self.fill(app, asked, "table", &doc, &called);
+      return Ok((vec![Part::Text(format!("It’s kept {} as {}, {shown}. Its link is openp41ge://card/{doc}, and its id, for a link column in another table, is {doc}. Its rows, by id: {}.{}", self.kept_in("tables"), json!(called), crate::table::row_names(&t).iter().take(300).map(|(id, n)| format!("{id} {}", json!(n))).collect::<Vec<_>>().join(", "), told.iter().map(|t| format!(" {t}")).collect::<String>()))], Some(json!({ "what": "make", "kind": "table", "title": called, "doc": doc, "links": links }))));
     }
     if name == "new_diagram" {
+      self.can_fill(asked, "diagram")?;
       let d = crate::diagram::make(&asked["diagram"])?;
       let (doc, called) = crate::library::new_diagram(app, asked["name"].as_str().unwrap_or(""), &crate::diagram::to_text(&d)?, self.topic())?;
       self.link_passage(app, &doc, &called);
       let links = links_in_markdown(&crate::diagram::words(&d));
-      return Ok((vec![Part::Text(format!("It’s kept {} as {}, {}, with a button under your reply that opens it. Its link is openp41ge://card/{doc}.", self.kept_in("diagrams"), json!(called), crate::diagram::size(&d)))], Some(json!({ "what": "make", "kind": "diagram", "title": called, "doc": doc, "links": links }))));
+      let shown = self.fill(app, asked, "diagram", &doc, &called);
+      return Ok((vec![Part::Text(format!("It’s kept {} as {}, {}, {shown}. Its link is openp41ge://card/{doc}.", self.kept_in("diagrams"), json!(called), crate::diagram::size(&d)))], Some(json!({ "what": "make", "kind": "diagram", "title": called, "doc": doc, "links": links }))));
     }
     let id = asked["card"].as_str().unwrap_or("").trim();
     let was = &self.documents.iter().find(|p| p.0 == id).ok_or_else(|| format!("there’s no document {id}"))?.1;

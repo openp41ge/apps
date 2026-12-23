@@ -1490,7 +1490,8 @@ function tellWebCards(t) {
   invoke('web_cards', { cards });
 }
 // Where the thread and PDF cards are, the thread each shows, and the PDFs the user keeps out of
-// threads, for the tabs' managers (manager.rs).
+// threads, for the tabs' managers (manager.rs). And the empty Markdown, table and diagram cards (a
+// list, no document in them yet), which the AI can put what it makes in (the user's choice, 2026-12-23).
 let threadCardsTold = '[]';
 // (A variation's named after its document, to tell it from the others.)
 function calledIn(c) {
@@ -1499,7 +1500,7 @@ function calledIn(c) {
 }
 function tellThreadCards() {
   takeOwn();
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc) || ['notes', 'tables', 'diagrams'].includes(c.kind)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;

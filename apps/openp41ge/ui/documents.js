@@ -390,6 +390,12 @@ function deleteVariation(doc, v) {
 
 // --- Starting --------------------------------------------------------------------------------------
 
+// Something the AI made, put in this card while it's empty (reading.rs, the user's choice, 2026-12-23):
+// opened here, as if picked from the list.
+listen('fill-card', ({ payload }) => {
+  if (payload?.view !== VIEW || !['note', 'table', 'diagram'].includes(payload.kind)) return;
+  location.href = `${payload.kind}.html?${new URLSearchParams({ name: payload.name, doc: payload.doc })}`;
+});
 listen('library-changed', ({ payload }) => {
   library = only(payload.library);
   settle();

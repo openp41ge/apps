@@ -52,6 +52,11 @@ pub struct Card { pub view: String, pub tab: String, pub kind: String, pub title
   pub doc: Option<String>, pub variation: Option<String> }
 static CARDS: Mutex<Vec<Card>> = Mutex::new(Vec::new());
 /// A tab's documents: its PDFs, its Markdown (`note`) and its tables, which its threads can read.
+/// A tab's empty cards: Markdown, table and diagram cards with no document in them yet (their lists),
+/// which a sub agent can put what it makes in (the user's choice, 2026-12-23).
+pub fn empty_cards(tab: &str) -> Vec<Card> { CARDS.lock().unwrap().iter().filter(|c| c.tab == tab && matches!(c.kind.as_str(), "notes" | "tables" | "diagrams")).cloned().collect() }
+/// What an empty card's made to hold, as the library calls it.
+pub fn empty_of(card: &Card) -> &'static str { match card.kind.as_str() { "notes" => "note", "tables" => "table", _ => "diagram" } }
 pub fn documents(tab: &str) -> Vec<Card> { CARDS.lock().unwrap().iter().filter(|c| c.tab == tab && (c.kind == "pdf" || c.kind == "note" || c.kind == "table" || c.kind == "diagram")).cloned().collect() }
 
 /// Most sub agents at work at once in a tab; more wait their turn.
@@ -752,6 +757,8 @@ fn decide(app: &AppHandle, tab: &str, stand: &Stand) -> Result<(String, Vec<Deci
   let ai = ai_of(app, tab).ok_or("This tab has no AI chosen.")?;
   let mut given = given(stand, &documents(tab));
   // (In a topic's tab, which: the user's choice, 2026-12-22, the AI told it's in one.)
+  let empty: Vec<&str> = empty_cards(tab).iter().map(|c| match empty_of(c) { "note" => "Markdown", "table" => "table", _ => "diagram" }).collect();
+  if !empty.is_empty() { given["empty_cards"] = json!(empty); }
   if crate::topic::is_topic(tab) { given["topic"] = json!({ "name": crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into()), "is": "a tab the user keeps for learning about or preparing for one thing; what's made in it is kept in it. A sub agent can rename it: hand that over as a task when the user asks" }); }
   let given = given.to_string();
   let ids: Vec<&str> = stand.threads.iter().map(|t| text(&t["id"])).collect();
@@ -985,7 +992,7 @@ For each, do one of:
 - "task": hand it to a sub agent. For everything else: any question of fact or opinion, anything to write, rewrite, work out or judge, however small, and whenever you're unsure. Never answer those yourself.
 - "wait": it needs the result of another message still "queued", "waiting" or "working". Put that message in "after". Only wait for what it truly needs: separate work goes ahead at the same time. A follow-up such as "make it shorter" needs the reply it's about to be finished first. What it waited for being done, start it. What it waited for having failed, been stopped or cancelled, start it if it can be done without; if not, tell the user with "answer".
 
-A sub agent sees only what you give it, and the user's message word for word. It can also read the documents named in "documents", PDFs, Markdown, tables and diagrams, all open in the user's tab, so hand it anything about a document; you can't read them, so never say what's in one. And it can change one, by writing its next draft, which the user then accepts or discards: only they can, in the document's own card, so if they ask for that here, "answer" that it's done there. It can make a new Markdown document, table or diagram too, when they want something to keep. Asked for suggestions, improvements or a review of a document, hand it over as one "task": each suggestion becomes a thread of its own there. Two changes to the same document can't be made at once, so have the second "wait" for the first. It can't read those kept out, see web pages, or reach the web yet, and says so itself if asked.
+A sub agent sees only what you give it, and the user's message word for word. It can also read the documents named in "documents", PDFs, Markdown, tables and diagrams, all open in the user's tab, so hand it anything about a document; you can't read them, so never say what's in one. And it can change one, by writing its next draft, which the user then accepts or discards: only they can, in the document's own card, so if they ask for that here, "answer" that it's done there. It can make a new Markdown document, table or diagram too, when they want something to keep, and put it in one of the cards in "empty_cards", open in the tab with nothing in them yet, so asking for one to be filled is work for it. Asked for suggestions, improvements or a review of a document, hand it over as one "task": each suggestion becomes a thread of its own there. Two changes to the same document can't be made at once, so have the second "wait" for the first. It can't read those kept out, see web pages, or reach the web yet, and says so itself if asked.
 - "history": the earlier messages of its own thread it needs, or "all". Leave out only what plainly doesn't matter. If in doubt, "all".
 - "quotes": what it needs from other threads, and no more, as a sub agent is put off by what isn't its business. Copy the words exactly into "part", or leave it empty for the whole message (always, for one marked "cut"). Say in "why" what it is and why it matters. If a message waited for another thread's result, quote that result.
 - "task": what's wanted, plainly, without ids, which it can't follow. Never put words in the user's mouth.
