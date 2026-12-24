@@ -39,7 +39,7 @@ const OF = { note: 'note', table: 'table', diagram: 'diagram' }[new URLSearchPar
 document.title = { note: 'Markdown', table: 'Tables', diagram: 'Diagrams', pdf: 'PDFs' }[OF];
 const LIST = 'All';
 // (A topic's own aren't listed: only in it, the user's choice, 2026-12-22.)
-const kindOf = (x) => (x.kind === 'note' || x.kind === 'table' || x.kind === 'diagram' ? x.kind : 'pdf'), ours = (d) => kindOf(d) === OF && !d.topic, ourFolder = (f) => kindOf(f) === OF;
+const kindOf = (x) => (x.kind === 'note' || x.kind === 'table' || x.kind === 'diagram' || x.kind === 'code' ? x.kind : 'pdf'), ours = (d) => kindOf(d) === OF && !d.topic, ourFolder = (f) => kindOf(f) === OF;
 // (Only this kind's, as if there were no others.)
 const only = (all) => all && { ...all, documents: all.documents.filter(ours), folders: all.folders.filter(ourFolder) };
 let library = null;

@@ -9,7 +9,7 @@
 //! folders of their own: a folder's `kind` is "note", "table", "diagram" or, if it has none, "pdf" (the user's
 //! choice, 2026-12-21, in place of one document card for both). One whose kind is "table" is a table
 //! (table.rs), each draft kept as docs/<id>.table; "diagram" a diagram (diagram.rs), as docs/<id>.diagram,
-//! with folders of their own too.
+//! with folders of their own too. "code" a code card (code.rs), as docs/<id>.code, listed in its own card.
 //!
 //! A variation other than the original is the document for a purpose (a CV for one job): `purpose`, in
 //! the user's words, and a line of drafts of its own, beginning with those up to the one it was made
@@ -34,9 +34,9 @@ use tauri::Emitter;
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// The file a draft of a document of this kind is kept in: Markdown's text, a table's, or a PDF.
-pub fn ext_of(kind: &str) -> &'static str { match kind { "note" => "md", "table" => crate::table::EXT, "diagram" => crate::diagram::EXT, _ => "pdf" } }
+pub fn ext_of(kind: &str) -> &'static str { match kind { "note" => "md", "table" => crate::table::EXT, "diagram" => crate::diagram::EXT, "code" => crate::code::EXT, _ => "pdf" } }
 /// The kind a document's in the lists as.
-fn kind_of(document: &Value) -> &'static str { match document["kind"].as_str() { Some("note") => "note", Some("table") => "table", Some("diagram") => "diagram", _ => "pdf" } }
+fn kind_of(document: &Value) -> &'static str { match document["kind"].as_str() { Some("note") => "note", Some("table") => "table", Some("diagram") => "diagram", Some("code") => "code", _ => "pdf" } }
 fn empty() -> Value { json!({ "version": 1, "folders": [], "documents": [] }) }
 fn list<'a>(library: &'a Value, what: &str) -> &'a [Value] { library[what].as_array().map_or(&[], |l| l) }
 fn list_mut<'a>(library: &'a mut Value, what: &str) -> &'a mut Vec<Value> {
@@ -121,7 +121,7 @@ pub fn read_at(dir: &Path, docs: &Path) -> Result<Value, String> {
   let mut found = vec![];
   for info in fs::read_dir(docs).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
     let Some(info) = fs::read_to_string(&info).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && ["pdf", "md", crate::table::EXT, crate::diagram::EXT].iter().any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
+    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && ["pdf", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT].iter().any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
     found.push(document(id, info["name"].as_str().unwrap_or("Document"), info["kind"].as_str().unwrap_or("pdf"), given_at(id, &info)));
   }
   if !found.is_empty() {
@@ -330,6 +330,7 @@ pub fn print(app: &tauri::AppHandle, id: &str) -> Option<String> {
   if doc_file(app, id, "md").ok()?.exists() { return Some(format!("note:{id}")); }
   if doc_file(app, id, crate::table::EXT).ok()?.exists() { return Some(format!("table:{id}")); }
   if doc_file(app, id, crate::diagram::EXT).ok()?.exists() { return Some(format!("diagram:{id}")); }
+  if doc_file(app, id, crate::code::EXT).ok()?.exists() { return Some(format!("code:{id}")); }
   fs::read(doc_file(app, id, "pdf").ok()?).ok().map(|pdf| crate::manager::print_of(&pdf))
 }
 /// A Markdown document the AI's made, as the user asked: its id. Made in a topic's tab, it's the
@@ -351,6 +352,13 @@ pub fn new_table(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&
 pub fn new_diagram(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>) -> Result<(String, String), String> {
   let name = clean(&name.into())?;
   let id = write_doc(app, &name, "diagram", json!([]), crate::diagram::EXT, text.as_bytes())?.0;
+  made(app, &id, topic);
+  Ok((id, name))
+}
+/// A code card the AI's made, as the user asked (code.rs): its id.
+pub fn new_code(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>) -> Result<(String, String), String> {
+  let name = clean(&name.into())?;
+  let id = write_doc(app, &name, "code", json!([]), crate::code::EXT, text.as_bytes())?.0;
   made(app, &id, topic);
   Ok((id, name))
 }
@@ -390,7 +398,7 @@ pub fn table_of(app: &tauri::AppHandle, doc: &str) -> Option<(String, Value)> {
 }
 /// A draft's files, deleted. (What's known of it first: that's what `read` finds one left behind by.)
 fn remove(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-  for ext in ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT] {
+  for ext in ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT] {
     let file = doc_file(app, id, ext)?;
     if file.exists() { fs::remove_file(file).map_err(|e| format!("It couldn’t be deleted: {e}."))?; }
   }

@@ -1,0 +1,43 @@
+// How a code card is laid out (ui/code-lay.js): its line numbers, where a part came from, its
+// flows' colours, where each part goes, and the code it shows.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cameFrom, codeRows, filesOf, gutter, paint, shades, stack } from '../ui/code-lay.js';
+
+test('line numbers are one to a row, never a range on one', () => {
+  assert.deepEqual(gutter(33, 37, 2), ['33', '⋮', '37']);
+  assert.deepEqual(gutter(10, 11, 2), ['10', '11']);
+  assert.deepEqual(gutter(5, 5, 2), ['5']);
+  assert.deepEqual(gutter(280, 300, 4), ['280', '281', '282', '⋮', '300']);
+  assert.deepEqual(gutter(1, 3, 3), ['1', '2', '3']);
+});
+
+test('a part says where it came from', () => {
+  const a = { file: 'm.rs', from: 280, to: 284 };
+  assert.deepEqual(cameFrom(null, a, 'a message sent'), { way: 'start', note: 'where it starts: a message sent' });
+  assert.equal(cameFrom(a, { file: 'm.rs', from: 285, to: 292 }).note, 'next, from line 284');
+  assert.equal(cameFrom(a, { file: 'm.rs', from: 751, to: 760 }).way, 'down');
+  assert.deepEqual(cameFrom({ file: 'm.rs', from: 751, to: 760 }, { file: 'm.rs', from: 618, to: 650 }), { way: 'up', note: 'back up, from line 760' });
+  assert.deepEqual(cameFrom({ file: 'ui/thread.js', from: 1, to: 9 }, a), { way: null, note: 'from thread.js, line 9' });
+});
+
+test('a part in several flows is striped in all their colours', () => {
+  assert.equal(paint([]), null);
+  assert.equal(paint(['#111']), '#111');
+  assert.equal(paint(['#111', '#222']), 'repeating-linear-gradient(135deg, #111 0px 6px, #222 6px 12px)');
+});
+
+test('parts go one after another, with a gap only where the order goes to another file', () => {
+  const parts = [{ file: 'a' }, { file: 'a' }, { file: 'b' }, { file: 'a' }];
+  assert.deepEqual(stack(parts, [50, 60, 40, 30], 14), { tops: [0, 50, 124, 178], height: 208 });
+  assert.deepEqual(filesOf({ parts }), ['a', 'b']);
+  assert.deepEqual(shades(parts), [0, 1, 0, 0]);
+});
+
+test('code is shown with two lines either side, and a gap where lines were left out', () => {
+  const lines = { 1: 'a', 2: 'b', 3: 'c', 4: 'd', 5: 'e', 9: 'i', 10: 'j' };
+  assert.deepEqual(codeRows(lines, 3, 3, 10), [{ n: 1, text: 'a', faded: true }, { n: 2, text: 'b', faded: true }, { n: 3, text: 'c', faded: false }, { n: 4, text: 'd', faded: true }, { n: 5, text: 'e', faded: true }]);
+  assert.deepEqual(codeRows(lines, 3, 10, 10).map((r) => r.n ?? '⋮'), [1, 2, 3, 4, 5, '⋮', 9, 10]);
+  assert.deepEqual(codeRows({ 1: 'x' }, 1, 1, 1), [{ n: 1, text: 'x', faded: false }]);
+  assert.deepEqual(codeRows(lines, 3, 3, 10, { before: 0, after: 1 }).map((r) => r.n), [3, 4]);
+});

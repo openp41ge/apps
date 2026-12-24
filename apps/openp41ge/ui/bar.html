@@ -191,6 +191,8 @@ const ICONS = {
   table: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M10 9.5v10"/></svg>',
   // (A diagram's: three boxes, joined, as a flow's.)
   diagram: '<svg viewBox="0 0 24 24"><path d="M9 3.5h6v5H9zM3.5 15.5h7v5h-7zM13.5 15.5h7v5h-7zM12 8.5v3.5M7 15.5V12h10v3.5"/></svg>',
+  // (Code's: angle brackets.)
+  code: '<svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>',
   thread: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
@@ -271,7 +273,7 @@ async function openLink(url) {
 }
 listen('open-link', ({ payload }) => openLink(payload.url));
 
-// A card: { id, view (its native view's label), kind: start | web | pdfs | pdf | notes | note (Markdown) | tables | table | diagrams | diagram | thread, title, url,
+// A card: { id, view (its native view's label), kind: start | web | pdfs | pdf | notes | note (Markdown) | tables | table | diagrams | diagram | codes | code | thread, title, url,
 // doc (a PDF's or Markdown's, one of the library's documents: library.rs), thread (the one a
 // thread card shows, kept whether a card shows it or not) }.
 // The empty cards (the user's choice, 2026-12-14), each with its own page: a web card (`start`,
@@ -287,6 +289,9 @@ const EMPTY = {
   table: { kind: 'tables', page: 'documents.html', at: { of: 'table' }, title: 'Tables' },
   // (And diagrams, written by the AI and drawn by the app: plan item 6, the user's choice, 2026-12-22.)
   diagram: { kind: 'diagrams', page: 'documents.html', at: { of: 'diagram' }, title: 'Diagrams' },
+  // (And code: the code cards made, code.html, until the AI opens a repository in it (`repo`), as the
+  // user asks, to fill it: the user's design, 2026-12-23.)
+  code: { kind: 'codes', page: 'code.html', title: 'Code' },
   thread: { kind: 'thread', page: 'thread.html', title: 'New thread card' },
 };
 const emptyOf = (kind) => Object.values(EMPTY).find((e) => e.kind === kind);
@@ -1023,7 +1028,7 @@ function drawPage(page) {
 // Home's overview of the tabs (the user's choice, 2026-12-14: Home shows every tab in one place,
 // a click switching to it): each tab as its cards are laid out on its board, in fractions of it,
 // sent to Home's page when it changes (at most every 150 ms, as render runs every frame of a drag).
-const GLYPH = { start: 'web', web: 'web', pdfs: 'document', pdf: 'document', notes: 'note', note: 'note', tables: 'table', table: 'table', diagrams: 'diagram', diagram: 'diagram', thread: 'thread' };
+const GLYPH = { start: 'web', web: 'web', pdfs: 'document', pdf: 'document', notes: 'note', note: 'note', tables: 'table', table: 'table', diagrams: 'diagram', diagram: 'diagram', codes: 'code', code: 'code', thread: 'thread' };
 const glyphOf = (c) => ICONS[GLYPH[c.kind] ?? 'card'];
 let overviewSent = '', overviewTimer = null, lastTab = null;
 function tabOverview(t) {
@@ -1076,7 +1081,7 @@ function recordOf(t) {
   const cards = t.order.map(cardOf).filter((c) => c && keepable(c)).map((c) => {
     const { pulling, ...box } = t.boxes[c.id] ?? {};
     const a = at.get(c.key) ?? { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
-    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, variation: c.variation ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
+    return { key: c.key, kind: c.kind, url: c.url, doc: c.doc ?? undefined, variation: c.variation ?? undefined, repo: c.repo ?? undefined, commit: c.commit ?? undefined, thread: c.thread ?? undefined, title: c.title, pinned: c.pinned ?? null, apart: c.apart || undefined, zoom: c.zoom ?? 1, box, at: { x: a.x, y: a.y, w: a.w, h: a.h, round: a.round ?? [0, 0, 0, 0] } };
   });
   // (The one in use, as of the minute: kept as it goes on being used, without being written each time.)
   const used = t.id === activeTab ? Math.max(t.used ?? 0, Math.floor(Date.now() / 60000) * 60000) : t.used;
@@ -1149,7 +1154,9 @@ async function reopen(r, topic = null) {
   render();
   for (const c of r.cards) {
     const web = c.kind === 'web' && c.url;
-    const what = isDoc(c) ? cardOfKind(c.kind)(c.doc, c.title, { variation: c.variation }) : { kind: web ? 'web' : c.kind, url: web ? c.url : undefined, title: c.title, thread: c.thread ?? null };
+    // (A code card waiting for a repository's code: still waiting for it, at the commit chosen in it.)
+    const waiting = c.kind === 'codes' && c.repo ? `code.html?${new URLSearchParams({ repo: c.repo, ...(c.commit && { commit: c.commit }) })}` : undefined;
+    const what = isDoc(c) ? cardOfKind(c.kind)(c.doc, c.title, { variation: c.variation }) : { kind: web ? 'web' : c.kind, url: web ? c.url : waiting, title: c.title, thread: c.thread ?? null };
     // (The window may be another size than it was then.)
     const box = structuredClone(c.box);
     if (r.size?.W && r.size?.H) fitBox(t, box, r.size);
@@ -1491,7 +1498,8 @@ function tellWebCards(t) {
 }
 // Where the thread and PDF cards are, the thread each shows, and the PDFs the user keeps out of
 // threads, for the tabs' managers (manager.rs). And the empty Markdown, table and diagram cards (a
-// list, no document in them yet), which the AI can put what it makes in (the user's choice, 2026-12-23).
+// list, no document in them yet), which the AI can put what it makes in (the user's choice, 2026-12-23),
+// and the code cards, with the repository chosen for one waiting, which its AI can read.
 let threadCardsTold = '[]';
 // (A variation's named after its document, to tell it from the others.)
 function calledIn(c) {
@@ -1500,7 +1508,7 @@ function calledIn(c) {
 }
 function tellThreadCards() {
   takeOwn();
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc) || ['notes', 'tables', 'diagrams'].includes(c.kind)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc) || ['notes', 'tables', 'diagrams', 'codes'].includes(c.kind)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null, repo: c.repo ?? null, commit: c.commit ?? null })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
@@ -1510,6 +1518,15 @@ function tellThreadCards() {
 // And which threads have cards, for the documents that mark them.
 const tellShown = () => window.__TAURI__.event.emit('threads-shown', { threads: tabs.flatMap((t) => t.cards).map((c) => c.thread).filter(Boolean) });
 listen('threads-shown-ask', tellShown);
+// A commit chosen in an empty code card's list (code.js), or let go: what its AI reads, should it be
+// asked to fill it (the user's choice, 2026-12-23), without the page loading again.
+listen('code-chosen', ({ payload }) => {
+  const at = withView(payload.view);
+  if (!at || at.card.kind !== 'codes') return;
+  Object.assign(at.card, { repo: payload.repo ?? null, commit: payload.commit ?? null });
+  saveSession();
+  tellThreadCards();
+});
 const cardOfView = (view) => tab()?.cards.find((c) => c.view === view);
 async function openAddress({ url, card: view }) {
   if (isCardLink(url)) return openCardLink(url);
@@ -1816,7 +1833,7 @@ listen('draft-open', ({ payload }) => {
 });
 // What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
 // come out as it is) or from last time, in one of its variations (a draft can be in several); or why a file can't be one (`problem`).
-const isDoc = (card) => card.kind === 'pdf' || card.kind === 'note' || card.kind === 'table' || card.kind === 'diagram';
+const isDoc = (card) => card.kind === 'pdf' || card.kind === 'note' || card.kind === 'table' || card.kind === 'diagram' || card.kind === 'code';
 const pdfCard = (doc, name, { variation = null, fresh = false, problem = null, page = 0 } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }), ...(page && { page }) })}` });
 // And a Markdown card, from one of the library's (note.html): `part`, a heading to show.
 const noteCard = (doc, name, { variation = null, part = '' } = {}) => ({ kind: 'note', doc, variation, title: name, url: `note.html?${new URLSearchParams({ name, doc, ...(variation && { variation }), ...(part && { part }) })}` });
@@ -1824,7 +1841,9 @@ const noteCard = (doc, name, { variation = null, part = '' } = {}) => ({ kind: '
 const tableCard = (doc, name, { variation = null } = {}) => ({ kind: 'table', doc, variation, title: name, url: `table.html?${new URLSearchParams({ name, doc, ...(variation && { variation }) })}` });
 // And a diagram card (diagram.html).
 const diagramCard = (doc, name, { variation = null } = {}) => ({ kind: 'diagram', doc, variation, title: name, url: `diagram.html?${new URLSearchParams({ name, doc, ...(variation && { variation }) })}` });
-const cardOfKind = (kind) => ({ note: noteCard, table: tableCard, diagram: diagramCard }[kind] ?? pdfCard);
+// And a code card (code.html), which has only the one draft.
+const codeCard = (doc, name) => ({ kind: 'code', doc, variation: null, title: name, url: `code.html?${new URLSearchParams({ name, doc })}` });
+const cardOfKind = (kind) => ({ note: noteCard, table: tableCard, diagram: diagramCard, code: codeCard }[kind] ?? pdfCard);
 
 // Files dragged over the window, from anywhere in it (the app hears them over every card's page:
 // main.rs's `files`), and where they'd go, shown as the card they'd be (the user's choice,
@@ -3341,7 +3360,7 @@ const FOOT = { small: 0.25, beside: 40, past: 6, pill: 44, card: 40, gap: 6, ins
 // under the pointer at the bottom of a screen, and it looks better). Kept as Settings keeps it, read again as it changes.
 const footAtTop = () => localStorage.getItem('card-bar') !== 'bottom';
 let atTop = footAtTop();
-const NEW_CARDS = { web: 'Web card', pdf: 'PDF card', note: 'Markdown card', table: 'Table card', diagram: 'Diagram card', thread: 'Thread card' };
+const NEW_CARDS = { web: 'Web card', pdf: 'PDF card', note: 'Markdown card', table: 'Table card', diagram: 'Diagram card', code: 'Code card', thread: 'Thread card' };
 // `up`: the new cards are up; `lift`, how far (0 to 1, as the bar's dragged: `held`); `tall`, its
 // window has room for them (from before they rise until they've sunk); `gone`, the one pulled out.
 const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0, tip: 0 };
@@ -3510,7 +3529,7 @@ async function watchFoot() {
 // A new card without dragging one out: clicked, its key, or a menu's. It fills an empty tab (the
 // user's choice, 2026-12-14); else it floats in front, where it was asked for (`at`, a right-click) or
 // in the middle, moving no other card.
-const FLOATS = { web: { w: 720, h: 540 }, pdf: { w: 720, h: 540 }, note: { w: 640, h: 540 }, table: { w: 760, h: 520 }, diagram: { w: 820, h: 600 }, thread: { w: 420, h: 480 } };
+const FLOATS = { web: { w: 720, h: 540 }, pdf: { w: 720, h: 540 }, note: { w: 640, h: 540 }, table: { w: 760, h: 520 }, diagram: { w: 820, h: 600 }, code: { w: 900, h: 620 }, thread: { w: 420, h: 480 } };
 async function openNew(type, at = null, take = null) {
   if (tab()?.page) openNewTab();
   const t = tab();
@@ -3686,8 +3705,8 @@ document.getElementById('stage').addEventListener('pointerdown', (event) => {
 }, true);
 // The arrow keys go to the nearest card that way; Return picks it; Esc goes back.
 const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-// (With the new cards up, W, P, M, B (a table's for boards, as well), D and T open one.)
-const KEYS = { w: 'web', p: 'pdf', m: 'note', b: 'table', d: 'diagram', t: 'thread' };
+// (With the new cards up, W, P, M, B (a table's for boards, as well), D, C and T open one.)
+const KEYS = { w: 'web', p: 'pdf', m: 'note', b: 'table', d: 'diagram', c: 'code', t: 'thread' };
 addEventListener('keydown', (event) => {
   if (foot.up && !event.metaKey && !event.ctrlKey && !event.altKey && KEYS[event.key.toLowerCase()]) { event.preventDefault(); return openNew(KEYS[event.key.toLowerCase()]); }
   if (!spread && foot.up && event.key === 'Escape') { event.preventDefault(); return lower(); }
@@ -3963,14 +3982,15 @@ const OWN_PAGES = { '/documents.html': (at) => { const e = EMPTY[at.get('of')] ?
   '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc'), variation: at.get('variation') }),
   '/note.html': (at) => ({ kind: 'note', title: at.get('name') || 'Markdown', doc: at.get('doc'), variation: at.get('variation') }),
   '/table.html': (at) => ({ kind: 'table', title: at.get('name') || 'Table', doc: at.get('doc'), variation: at.get('variation') }),
-  '/diagram.html': (at) => ({ kind: 'diagram', title: at.get('name') || 'Diagram', doc: at.get('doc'), variation: at.get('variation') }) };
+  '/diagram.html': (at) => ({ kind: 'diagram', title: at.get('name') || 'Diagram', doc: at.get('doc'), variation: at.get('variation') }),
+  '/code.html': (at) => (at.get('doc') ? { kind: 'code', title: at.get('name') || 'Code', doc: at.get('doc') } : { kind: 'codes', title: 'Code', repo: at.get('repo'), commit: at.get('commit') }) };
 function ownPage(card, payload) {
   const at = new URL(payload.url), page = !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
-  if (!page || !['pdfs', 'pdf', 'notes', 'note', 'tables', 'table', 'diagrams', 'diagram'].includes(card.kind)) return;
-  const was = { kind: card.kind, doc: card.doc, variation: card.variation ?? null, title: card.title };
-  Object.assign(card, { icon: undefined, doc: null, variation: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
+  if (!page || !['pdfs', 'pdf', 'notes', 'note', 'tables', 'table', 'diagrams', 'diagram', 'codes', 'code'].includes(card.kind)) return;
+  const was = { kind: card.kind, doc: card.doc, variation: card.variation ?? null, title: card.title, repo: card.repo ?? null, commit: card.commit ?? null };
+  Object.assign(card, { icon: undefined, doc: null, variation: null, repo: null, commit: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
   if (was.kind === card.kind && was.doc && was.doc === card.doc) card.title = was.title; // (renamed since)
-  if (was.kind === card.kind && was.doc === card.doc && was.variation === card.variation) return render();
+  if (was.kind === card.kind && was.doc === card.doc && was.variation === card.variation && was.repo === (card.repo ?? null) && was.commit === (card.commit ?? null)) return render();
   // (A document's page zooms itself, and says how its pages are laid out.)
   if (was.kind !== card.kind) {
     if (!isDoc(was) && (card.zoom ?? 1) !== 1) invoke('view_zoom', { label: card.view, zoom: 1 });
@@ -3989,7 +4009,10 @@ const keepLibrary = (now) => { library = now; findStand(); };
 // A variation's drafts, and the preview of its next if there's one.
 const draftsOf = (v) => [...v.drafts, ...(v.preview ? [v.preview] : [])];
 function crumbsOf(card) {
-  const LISTS = { pdf: { name: 'PDFs', icon: 'document' }, note: { name: 'Markdown', icon: 'note' }, table: { name: 'Tables', icon: 'table' }, diagram: { name: 'Diagrams', icon: 'diagram' } };
+  const LISTS = { pdf: { name: 'PDFs', icon: 'document' }, note: { name: 'Markdown', icon: 'note' }, table: { name: 'Tables', icon: 'table' }, diagram: { name: 'Diagrams', icon: 'diagram' }, code: { name: 'Code', icon: 'code' } };
+  // (Code: the repositories and code cards, where they are shown in the card's own columns, or a code card.)
+  if (card.kind === 'codes') return [LISTS.code];
+  if (card.kind === 'code') return [{ ...LISTS.code, to: 'code.html' }, { name: card.title }];
   const list = Object.keys(LISTS).find((k) => EMPTY[k].kind === card.kind);
   if (list) return [LISTS[list]];
   if (!isDoc(card)) return null;

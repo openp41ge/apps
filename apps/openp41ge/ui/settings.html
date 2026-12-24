@@ -33,6 +33,13 @@
   .row .said { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; }
   .row .said span { display: block; color: var(--muted); font-size: 12px; }
   .row .said span:empty { display: none; }
+  #history { list-style: none; margin: 6px 0 0; padding: 0; }
+  #history li { display: flex; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; line-height: 1.4; }
+  #history li:last-child { border-bottom: 0; }
+  #history time { flex: none; width: 128px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #history .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #history .why { display: block; color: var(--muted); font-size: 12px; }
+  #history .more { justify-content: center; border-bottom: 0; }
   .button { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 12.5px; }
   .button[hidden] { display: none; }
 </style>
@@ -56,6 +63,14 @@
   <div class="choices wide" id="tracks" role="radiogroup" aria-labelledby="track-title"></div>
   <div class="row"><div class="said"><b id="version"></b><span id="update-note"></span></div>
     <button class="button" id="back" hidden></button><button class="button" id="restart" hidden>Restart to Update</button><button class="button" id="check">Check for Updates…</button></div>
+
+  <h2 id="code-title">Code</h2>
+  <p class="hint">Repositories your AI downloaded for code cards. Those that no card in an open tab, a recent tab or a topic needs are cleared from this Mac by themselves; what they were is kept, so their code cards can download them again.</p>
+  <div class="row"><div class="said"><b id="code-kept"></b><span id="code-cleared"></span></div>
+    <button class="button" id="forget-no" hidden>Cancel</button><button class="button" id="forget" hidden>Remove Cleared…</button></div>
+  <div class="row"><div class="said"><b>Housekeeping history</b><span id="history-said">Every time it ran, what it cleared and why, what was downloaded again, and what you removed.</span></div>
+    <button class="button" id="history-show">Show History</button></div>
+  <ol id="history" hidden></ol>
 </main>
 <script src="tooltips.js"></script>
 <script src="sites.js"></script>
@@ -173,9 +188,87 @@ $('back').addEventListener('click', async () => {
   if (version) { offerBack(null); $('restart').hidden = false; note(`${version} is installed. Restart to open it.`); } else note('It couldn’t be installed.');
 });
 
+// What's kept for code cards, and what's been cleared (tidy.rs): removed for good only as the user
+// asks, after a second press says what goes (the user's choice, 2026-12-23).
+const sizeOf = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`);
+let sure = false;
+async function lookAtCode() {
+  const t = await invoke('tidy_state').catch(() => null);
+  if (!t) return;
+  $('code-kept').textContent = t.repos ? `${t.repos} ${t.repos === 1 ? 'repository' : 'repositories'} downloaded, ${sizeOf(t.bytes)}` : 'No repositories downloaded';
+  const cards = `${t.cards} code ${t.cards === 1 ? 'card' : 'cards'} of ${t.cleared === 1 ? 'it' : 'them'}`;
+  $('code-cleared').textContent = !t.cleared ? '' : sure ? `Remove ${t.cleared === 1 ? 'the repository' : `the ${t.cleared} repositories`} cleared, and the ${cards}, for good? Their code can’t be downloaded again from them.` : `${t.cleared} cleared, with ${cards}.`;
+  $('forget').hidden = !t.cleared;
+  $('forget').textContent = sure ? 'Remove' : 'Remove Cleared…';
+  $('forget-no').hidden = !t.cleared || !sure;
+}
+$('forget').addEventListener('click', async () => {
+  if (!sure) { sure = true; return lookAtCode(); }
+  sure = false;
+  await invoke('tidy_forget').catch((e) => { $('code-cleared').textContent = `They couldn’t be removed: ${e}`; });
+  lookAtCode();
+  if (!$('history').hidden) lookAtHistory();
+});
+
+// Housekeeping's history (tidy.rs), newest first, to look back on what it did (the user's choice,
+// 2026-12-23). Runs in a row that cleared nothing are one line.
+const whenOf = (ms) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const whereOf = (from) => String(from ?? '').replace(/^[a-z+]+:\/\/(?:[^@/]*@)?/i, '').replace(/^[^@/]+@([^:]+):/, '$1/').replace(/\.git$/, '').replace(/^www\./, '');
+const shortOf = (c) => (c ? String(c).slice(0, 7) : '');
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function sayEvent(e, runs) {
+  const repo = e.removed ? 'a repository since removed' : `${whereOf(e.from)}${e.commit ? ` at ${shortOf(e.commit)}` : ''}`;
+  if (e.what === 'run' && e.skipped) return ['Checked, and cleared nothing', e.skipped];
+  if (e.what === 'run' && runs) return [runs.length > 1 ? `Checked ${runs.length} times, and cleared nothing` : 'Checked, and cleared nothing', `${plural(e.kept ?? 0, 'repository', 'repositories')} kept${runs.length > 1 ? `, since ${whenOf(runs.at(-1).at)}` : ''}`];
+  if (e.what === 'run') return [`Checked, and cleared ${plural(e.cleared, 'repository', 'repositories')}`, `${plural(e.kept ?? 0, 'repository', 'repositories')} kept`];
+  if (e.what === 'cleared') return [`Cleared ${repo}, ${sizeOf(e.bytes ?? 0)}`, `Why: ${e.why}${e.used ? `. Last used ${whenOf(e.used)}` : ''}.`];
+  if (e.what === 'again') return [`${e.problem ? 'Couldn’t download' : 'Downloaded'} ${repo} again`, [e.card ? `Asked for in the code card “${e.card}”` : 'Asked for in the list of code cards', e.problem].filter(Boolean).join('. ')];
+  if (e.what === 'removed') return [`You removed ${plural(e.repos, 'cleared repository', 'cleared repositories')} and ${plural(e.cards, 'code card')} for good`, 'What this history said of them was taken out too.'];
+  return [e.what, ''];
+}
+let historyShown = 20;
+async function lookAtHistory() {
+  const all = await invoke('tidy_history').catch(() => []);
+  // (Runs that cleared nothing, one after another with the same kept, as one.)
+  const lines = [];
+  for (const e of all) {
+    const last = lines.at(-1);
+    const quiet = e.what === 'run' && !e.skipped && !e.cleared;
+    if (quiet && last?.runs && last.e.kept === e.kept) { last.runs.push(e); continue; }
+    lines.push({ e, runs: quiet ? [e] : null });
+  }
+  const list = $('history');
+  list.replaceChildren();
+  if (!lines.length) list.append(el('li', '', 'Nothing yet: it first runs a minute after openp41ge opens, then every six hours.'));
+  for (const { e, runs } of lines.slice(0, historyShown)) {
+    const [what, why] = sayEvent(e, runs);
+    const li = el('li');
+    const time = el('time', '', whenOf(e.at));
+    time.dateTime = new Date(e.at).toISOString();
+    const words = el('span', 'what', what);
+    if (why) words.append(el('span', 'why', why));
+    li.append(time, words);
+    list.append(li);
+  }
+  if (lines.length > historyShown) {
+    const li = el('li', 'more');
+    const more = el('button', 'button', 'Show More');
+    more.addEventListener('click', () => { historyShown += 50; lookAtHistory(); });
+    li.append(more);
+    list.append(li);
+  }
+}
+$('history-show').addEventListener('click', () => {
+  const list = $('history');
+  list.hidden = !list.hidden;
+  $('history-show').textContent = list.hidden ? 'Show History' : 'Hide History';
+  if (!list.hidden) { historyShown = 20; lookAtHistory(); }
+});
+$('forget-no').addEventListener('click', () => { sure = false; lookAtCode(); });
+
 // Shown again, or changed in a card meanwhile.
 addEventListener('storage', () => { showEngine(engineKept()); showAi(aiKept()); showBar(barKept()); });
-const look = () => { lookAtAis(); lookAtUpdates(); };
+const look = () => { lookAtAis(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
 addEventListener('focus', look);
 look();
 // (Nothing dropped here opens in its place.)

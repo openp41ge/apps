@@ -1,0 +1,629 @@
+// A code card's page: see code.html. With a code card (`doc`): what the AI wrote of some code, laid
+// out as an editor, a column a file (code-lay.js). With none: the repositories downloaded and the
+// code cards made, in columns (`repo`, and `commit`: one the AI opened in it, or the commit chosen
+// in it, which the AI reads should it be asked to fill it). (The user's design,
+// 2026-12-23: a card is tied to a repository at one commit, and later commits are forgotten.)
+import { ask } from './ask.js';
+import { createColumnBrowser } from './columns.js';
+import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, shades, stack } from './code-lay.js';
+import { ZOOMS, zoomIn, zoomOut } from './zoom.js';
+
+const { invoke } = window.__TAURI__.core;
+const { emitTo, listen } = window.__TAURI__.event;
+const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
+const at = new URLSearchParams(location.search), DOC = at.get('doc'), REPO = at.get('repo'), COMMIT = at.get('commit');
+const cols = document.getElementById('cols'), stage = document.getElementById('stage'), home = document.getElementById('home');
+const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
+const kept = (key, usual) => { try { return JSON.parse(localStorage.getItem(key)) ?? usual; } catch { return usual; } };
+const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+const short = (commit) => (commit ?? '').slice(0, 7);
+const day = (ms) => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', ...(new Date(ms).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+const ARROWS = { down: 'M12 5v14M7 14l5 5 5-5', up: 'M12 19V5M7 10l5-5 5 5', start: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10' };
+const ROW = 18, GAP = 14;
+
+// What's said of reading code, wherever a repository's chosen (the user's choice, 2026-12-23: a leak
+// that can't be ruled out is said).
+const PRIVACY = 'What your AI reads of it is sent to its company. Files that may hold secrets, such as .env files, keys and certificates, are never read, and what .gitignore leaves out is never downloaded.';
+
+// --- A code card ----------------------------------------------------------------------------------
+
+let data = null, picked = -1, zoom = 1;
+// Each column's Explain or Code, kept for the card on this Mac.
+const modes = () => kept('code-modes', {})[DOC] ?? {};
+function setMode(file, mode) {
+  const all = kept('code-modes', {});
+  all[DOC] = { ...(all[DOC] ?? {}), [file]: mode };
+  keep('code-modes', all);
+  draw();
+}
+
+function head(file, i, one) {
+  const { code } = data, f = data.files[file] ?? {}, mode = modes()[file] ?? 'explain';
+  const top = el('div', 'top'), h = el('div', 'head');
+  const dot = el('i', 'dot');
+  dot.style.background = FILE_COLOURS[i % FILE_COLOURS.length];
+  const path = el('span', 'path mono'), slash = file.lastIndexOf('/');
+  // (Shown from its end, as the name's what matters: the folders give way first.)
+  path.append(...(slash >= 0 ? [el('span', '', file.slice(0, slash + 1))] : []), el('b', '', file.slice(slash + 1)));
+  path.title = file;
+  const n = code.parts.filter((p) => p.file === file).length;
+  const sub = el('span', 'sub', [f.total != null && `${f.total} lines`, code.kind === 'map' ? `${n} parts${code.flows.length ? `, ${code.flows.length} flows through it` : ''}` : one ? 'in the order it runs' : null].filter(Boolean).join(' · '));
+  const seg = el('span', 'seg');
+  for (const [m, name] of [['explain', 'Explain'], ['code', 'Code']]) {
+    const b = el('button', '', name);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', mode === m);
+    b.addEventListener('click', () => setMode(file, m));
+    seg.append(b);
+  }
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', `${file}: explain or show the code`);
+  h.append(dot, path, sub, seg);
+  top.append(h);
+  // A map's flows, each its colour; a part in several striped in all of theirs (the user's, 2026-12-23).
+  if (code.kind === 'map' && code.flows.length) {
+    const key = el('div', 'key');
+    code.flows.forEach((name, i) => { const s = el('span'), dotted = el('i'); dotted.style.background = FLOW_COLOURS[i % FLOW_COLOURS.length]; s.append(dotted, name); key.append(s); });
+    if (code.parts.some((p) => p.flows.length > 1)) { const s = el('span', 'many'), stripes = el('i'); stripes.style.background = paint(FLOW_COLOURS.slice(0, 3), 3); s.append(stripes, 'in more than one'); key.append(s); }
+    top.append(key);
+  }
+  return top;
+}
+
+// A part: its title (and where it came from, for what runs), then what it does beside its lines,
+// or its code with the lines round it.
+function partEl(p, i, file, mode) {
+  const { code } = data, part = el('div', 'part');
+  part.dataset.n = i;
+  const colours = p.flows.map((f) => FLOW_COLOURS[f % FLOW_COLOURS.length]);
+  if (code.kind === 'map') { const band = el('div', 'band'); band.style.background = paint(colours) ?? 'var(--none)'; part.append(band); }
+  const title = el('div', 'title'), way = el('span', 'way');
+  title.append(way, el('b', '', p.title));
+  if (code.kind === 'order') {
+    const from = cameFrom(code.parts[i - 1], p, code.start);
+    if (from.way) way.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[from.way]}"/></svg>`;
+    title.append(el('em', '', from.note));
+  }
+  if (colours.length) { const dots = el('span', 'flows'); for (const c of colours) { const d = el('i'); d.style.background = c; dots.append(d); } dots.title = p.flows.map((f) => code.flows[f]).join(', '); title.append(dots); }
+  part.append(title);
+  const f = data.files[file] ?? {};
+  if (mode === 'code' && f.lines) {
+    const box = el('div', 'code mono');
+    const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
+    for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
+      const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
+      row.append(el('span', 'n', r.gap ? '⋮' : r.n), el('span', 't', r.gap ? '' : r.text));
+      box.append(row);
+    }
+    part.append(box);
+  } else if (mode === 'code' && f.problem) {
+    // (Its lines can't be read: why, in their place.)
+    const box = el('div', 'code mono');
+    box.append(el('div', 'faded', `Its lines can’t be shown: ${f.problem}.`));
+    part.append(box);
+  } else {
+    const box = el('div', 'explain'), nums = el('div', 'nums mono'), words = el('div', 'words', p.explain);
+    box.append(nums, words);
+    part.append(box);
+  }
+  part.title = `${p.file}, lines ${p.from} to ${p.to}`;
+  part.addEventListener('click', (e) => { if (!getSelection().isCollapsed && part.contains(getSelection().anchorNode)) return; picked = picked === i ? -1 : i; mark(); e.stopPropagation(); });
+  return part;
+}
+// Its line numbers, one to a row, as many as its explanation's lines allow (drawn once that's laid out).
+function number(part, p) {
+  const nums = part.querySelector('.nums');
+  if (!nums) return;
+  const rows = Math.max(1, Math.round(part.querySelector('.words').offsetHeight / ROW));
+  nums.replaceChildren(...gutter(p.from, p.to, Math.max(rows, 2)).map((x) => el('div', x === '⋮' ? 'gap' : '', x)));
+}
+function mark() {
+  for (const part of stage.querySelectorAll('.part')) part.classList.toggle('on', +part.dataset.n === picked);
+  for (const m of stage.querySelectorAll('.fmap i')) m.classList.toggle('on', +m.dataset.n === picked);
+}
+
+function draw() {
+  const { code } = data, files = filesOf(code), one = files.length === 1, mode = modes();
+  const scroll = { x: cols.scrollLeft, y: cols.scrollTop };
+  stage.replaceChildren();
+  const columns = files.map((file, i) => {
+    const col = el('section', `col${one ? ' one' : ''}`), main = el('div', 'main'), parts = el('div', 'parts'), map = el('div', 'fmap');
+    col.setAttribute('aria-label', file);
+    col.style.setProperty('--edge', FILE_COLOURS[i % FILE_COLOURS.length]);
+    main.append(parts, map);
+    col.append(head(file, i, one), main);
+    stage.append(col);
+    return { file, col, parts, map, colour: FILE_COLOURS[i % FILE_COLOURS.length] };
+  });
+  // The columns at least as wide as a file's needs, more if there's room; past that, sideways.
+  stage.style.setProperty('--col-w', `${Math.max(340, Math.floor(cols.clientWidth / zoom / files.length))}px`);
+  const alt = shades(code.parts);
+  const els = code.parts.map((p, i) => {
+    const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, mode[p.file] ?? 'explain');
+    if (alt[i]) part.classList.add('alt');
+    if (!i || code.parts[i - 1].file !== p.file) part.classList.add('first');
+    if (i === code.parts.length - 1 || code.parts[i + 1].file !== p.file) part.classList.add('last');
+    c.parts.append(part);
+    number(part, p);
+    return part;
+  });
+  // (No line at the very top of a column, under its head.)
+  for (const c of columns) c.parts.firstElementChild?.classList.add('lead');
+  const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP);
+  els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
+  for (const c of columns) c.parts.style.height = `${height + 24}px`;
+  const topH = columns[0].col.querySelector('.top').offsetHeight;
+  stage.style.setProperty('--top-h', `${topH}px`);
+  // Each column's map: its file, the parts in it marked where they are.
+  for (const c of columns) {
+    const total = data.files[c.file]?.total || Math.max(...code.parts.filter((p) => p.file === c.file).map((p) => p.to));
+    code.parts.forEach((p, i) => {
+      if (p.file !== c.file) return;
+      const m = el('i', code.kind === 'map' ? 'lit' : '');
+      m.dataset.n = i;
+      m.style.top = `${(100 * (p.from - 1)) / total}%`;
+      m.style.height = `${(100 * (p.to - p.from + 1)) / total}%`;
+      m.style.background = code.kind === 'map' ? paint(p.flows.map((f) => FLOW_COLOURS[f % FLOW_COLOURS.length]), 4) ?? 'var(--none)' : c.colour;
+      m.title = `${p.title}: lines ${p.from} to ${p.to}`;
+      c.map.append(m);
+    });
+  }
+  // What runs going from one file to another: a line from the end of one part to the next's start.
+  if (!one) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.id = 'links';
+    svg.setAttribute('width', stage.scrollWidth);
+    svg.setAttribute('height', height + topH + 24);
+    let d = '';
+    code.parts.forEach((p, i) => {
+      const q = code.parts[i + 1];
+      if (!q || q.file === p.file) return;
+      const a = columns.find((x) => x.file === p.file), b = columns.find((x) => x.file === q.file);
+      const x0 = a.col.offsetLeft + 39, x1 = b.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, y1 = topH + tops[i + 1], ym = Math.round((y0 + y1) / 2);
+      d += `M${x0} ${y0}V${ym}H${x1}V${y1}`;
+    });
+    path.setAttribute('d', d);
+    svg.append(path);
+    stage.append(svg);
+  }
+  mark();
+  cols.scrollLeft = scroll.x;
+  cols.scrollTop = scroll.y;
+}
+cols.addEventListener('click', () => { if (picked >= 0) { picked = -1; mark(); } });
+let sizing = 0;
+addEventListener('resize', () => { if (!data) return; cancelAnimationFrame(sizing); sizing = requestAnimationFrame(draw); });
+
+// Zoomed as a document's page is, from the card's menu or ⌘+ and ⌘−; said to the window's page.
+function tellState() { emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: 1, layout: 'single' }); }
+function act(action) {
+  zoom = action === 'zoom-in' ? zoomIn(zoom) : action === 'zoom-out' ? zoomOut(zoom) : action === 'zoom-reset' ? 1 : zoom;
+  zoom = Math.min(ZOOMS.at(-1), Math.max(ZOOMS[0], zoom));
+  document.documentElement.style.setProperty('--zoom', zoom);
+  const places = kept('pdf-places', {});
+  keep('pdf-places', Object.fromEntries(Object.entries({ ...places, [DOC]: { zoom, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 100)));
+  if (data) draw();
+  tellState();
+}
+listen('pdf-act', ({ payload }) => { if (payload.view === VIEW) act(payload.action); });
+addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]') || !e.metaKey || e.ctrlKey || e.altKey) return;
+  const does = { '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', 0: 'zoom-reset' }[e.key.toLowerCase()];
+  if (!does) return;
+  e.preventDefault();
+  act(does);
+});
+// (Suggestions on passages aren't for code cards: src/reading.rs says so before asking.)
+listen('card-ask', ({ payload }) => {
+  if (payload.view !== VIEW) return;
+  invoke('card_answer', { id: payload.id, said: { problem: 'suggestions aren’t for code cards' } });
+});
+
+async function openCard() {
+  cols.hidden = false;
+  try {
+    data = await invoke('code_read', { id: DOC });
+    zoom = kept('pdf-places', {})[DOC]?.zoom ?? 1;
+    document.documentElement.style.setProperty('--zoom', zoom);
+    draw();
+    drawCleared();
+    tellState();
+    cols.focus({ preventScroll: true });
+  } catch (error) {
+    cols.hidden = true;
+    home.hidden = false;
+    home.replaceChildren(el('p', '', `This can’t be shown: ${error?.message ?? error}`));
+  }
+}
+
+// Its repository's copy cleared from this Mac, as nothing kept needed it (tidy.rs): what it says is
+// still shown, and its code can be downloaded again, at the commit it's of (the user's choice,
+// 2026-12-23: what's cleared automatically is only the data).
+const gone = document.getElementById('gone');
+function drawCleared(r = data?.repo) {
+  const cleared = r && r.state !== 'ready';
+  gone.hidden = !cleared;
+  if (!cleared) return;
+  const again = el('button', 'small go', r.state === 'downloading' ? 'Downloading…' : 'Download Again');
+  again.type = 'button';
+  again.title = `Download ${r.name} again from ${r.from}, at ${short(r.commit)}`;
+  again.addEventListener('click', async () => {
+    if (r.state === 'downloading') return;
+    try { await invoke('repo_again', { id: r.id, card: DOC }); } catch (error) { ask('It couldn’t be downloaded again', `${error}`); }
+  });
+  const words = r.state === 'downloading' ? `Downloading ${r.name} again, at ${short(r.commit)}…` : r.problem ? `Its code isn’t on this Mac: ${r.problem}.` : 'Its code was cleared from this Mac to save space, as no card that’s kept needed it. Its parts are still here.';
+  gone.replaceChildren(el('span', '', words), again);
+}
+listen('repos-changed', ({ payload }) => {
+  if (!DOC || !data?.repo) return;
+  const r = (payload ?? []).find((x) => x.id === data.repo.id);
+  if (!r) return;
+  // (Back: shown with its code.)
+  if (r.state === 'ready' && data.repo.state !== 'ready') return openCard();
+  data.repo = r;
+  drawCleared(r);
+});
+
+// --- The repositories and the code cards ----------------------------------------------------------
+
+// With no code card in it: the repositories downloaded and the code cards made, in columns as the
+// other lists' (columns.js), from the wireframes the user approved on 2026-12-23. By where each came
+// from, stacked as folders are (Repositories › GitHub › openp41ge), then a repository's branches, a
+// branch's commits (the newest first, older ones loading as it's scrolled to its end) and the code
+// cards made at a commit. Every column the same width, the row scrolling sideways, every other one
+// tinted (the user's choices, 2026-12-23). A commit chosen is the one the AI reads, should it be asked
+// to fill this card (`code-chosen`, to the window).
+
+// What the user calls this card to their AI, from its view's label (v-13: #13), as the AI's told
+// (reading.rs's card_number). (The user's choice, 2026-12-23: the AI opens a repository in a card,
+// never the user, who's told the card's number to give it.)
+const NUMBER = `#${VIEW.split('-').pop()}`;
+const list = document.getElementById('list');
+let repos = [], cards = [];
+listen('repos-changed', async ({ payload }) => { repos = await invoke('repos').catch(() => payload ?? []); if (!DOC) drawList(); });
+// A repository the AI opened in this card, or what it made, put in it (reading.rs): shown here.
+listen('fill-card', ({ payload }) => {
+  if (payload?.view !== VIEW || DOC) return;
+  if (payload.kind === 'codes' && payload.repo) location.href = `code.html?${new URLSearchParams({ repo: payload.repo })}`;
+  if (payload.kind === 'code') location.href = `code.html?${new URLSearchParams({ name: payload.name, doc: payload.doc })}`;
+});
+listen('library-changed', async () => { if (DOC) return; cards = await invoke('code_cards').catch(() => cards); drawList(); });
+
+// A block of text to copy, with its button top right, which says it's copied for a moment.
+const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
+const COPIED = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+function copyable(text) {
+  const box = el('div', 'eg'), b = el('button');
+  b.type = 'button';
+  b.innerHTML = COPY;
+  b.title = 'Copy';
+  b.setAttribute('aria-label', 'Copy');
+  let back = 0;
+  b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try { await navigator.clipboard.writeText(text); } catch { return; }
+    b.innerHTML = COPIED;
+    b.title = 'Copied';
+    clearTimeout(back);
+    back = setTimeout(() => { b.innerHTML = COPY; b.title = 'Copy'; }, 1500);
+  });
+  box.append(el('pre', 'mono', text), b);
+  return box;
+}
+const numbered = () => { const b = el('b', 'number mono', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
+
+const svg = (paths) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICONS = {
+  site: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
+  mac: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  owner: svg('<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>'),
+  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
+  repo: svg('<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5Zm0 15A1.5 1.5 0 0 0 6.5 21H19v-3"/>'),
+  branch: svg('<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9a6 6 0 0 1-6 6H6"/>'),
+  code: svg('<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>'),
+  arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  open: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  latest: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>'),
+  down: svg('<path d="M12 4v13M6 11l6 6 6-6M5 20h14"/>'),
+};
+const icon = (name) => { const s = el('span', 'glyph'); s.innerHTML = ICONS[name]; return s; };
+const SITES = { 'github.com': 'GitHub', 'gitlab.com': 'GitLab', 'bitbucket.org': 'Bitbucket', 'codeberg.org': 'Codeberg' };
+const siteName = (site) => SITES[site] ?? site;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const AGO = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+function ago(ms) {
+  const s = (ms - Date.now()) / 1000;
+  for (const [unit, n] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]) if (Math.abs(s) >= n) return AGO.format(Math.round(s / n), unit);
+  return 'just now';
+}
+
+// The repositories, each the newest downloaded from its address (another of the same address, as it
+// was once, is the same repository: its code cards are listed with it, by their commits).
+const placeKey = (r) => `${r.site}\u0000${r.owner}\u0000${r.name}`;
+function repositories() {
+  const by = new Map();
+  for (const r of repos) {
+    const key = placeKey(r);
+    const all = by.get(key) ?? { key, site: r.site, owner: r.owner, name: r.name, entries: [] };
+    all.entries.push(r);
+    by.set(key, all);
+  }
+  for (const one of by.values()) {
+    // (The one to show: ready, the newest; or as the newest is.)
+    one.entries.sort((a, b) => b.at - a.at);
+    one.main = one.entries.find((r) => r.state === 'ready') ?? one.entries[0];
+    const ids = new Set(one.entries.map((r) => r.id));
+    one.cards = cards.filter((c) => ids.has(c.repo));
+  }
+  return [...by.values()];
+}
+
+// What's chosen, kept for the card (the user's to choose, nothing chosen for them but the commit the
+// AI opened it at).
+// (Each card its own: by its view.)
+const CHOSEN = `code-list:${VIEW}`;
+let chosen = kept(CHOSEN, {});
+const choose = (what) => { chosen = what; keep(CHOSEN, chosen); drawList(); };
+let told = '';
+function tellChosen() {
+  const one = repositories().find((r) => r.key === chosen.repo);
+  const at = one?.main.state === 'ready' && chosen.commit ? { repo: one.main.id, commit: chosen.commit } : { repo: null, commit: null };
+  const key = JSON.stringify(at);
+  if (key === told) return;
+  told = key;
+  emitTo('main', 'code-chosen', { view: VIEW, ...at });
+}
+
+// Each repository's branches, and each branch's commits as far as they've been read.
+const branches = new Map(), commits = new Map();
+async function readBranches(r) {
+  if (branches.has(r.id)) return;
+  branches.set(r.id, null);
+  try { branches.set(r.id, await invoke('repo_branches', { id: r.id })); } catch (error) { branches.set(r.id, { problem: `${error}` }); }
+  drawList();
+}
+async function readCommits(r, branch) {
+  const key = `${r.id}\u0000${branch}`;
+  const was = commits.get(key) ?? { all: [], more: true, reading: false };
+  if (was.reading || !was.more) return;
+  commits.set(key, { ...was, reading: true });
+  try {
+    const got = await invoke('repo_commits', { id: r.id, branch, skip: was.all.length });
+    commits.set(key, { all: [...was.all, ...got.commits], more: got.more, reading: false });
+  } catch (error) { commits.set(key, { ...was, more: false, reading: false, problem: `${error}` }); }
+  drawList();
+}
+async function getLatest(r) {
+  if (getting) return;
+  getting = r.id;
+  drawList();
+  try {
+    await invoke('repo_latest', { id: r.id });
+    branches.delete(r.id);
+    for (const key of [...commits.keys()]) if (key.startsWith(`${r.id}\u0000`)) commits.delete(key);
+  } catch (error) { ask(`${error}`); }
+  getting = null;
+  drawList();
+}
+let getting = null;
+
+// The columns, as the PDF list's.
+const browser = createColumnBrowser({
+  el: list,
+  chooses: (row) => row.dataset.leads === 'true',
+  onCrumb: (key) => {
+    const [kind] = key.split(':');
+    if (kind === 'root') choose({});
+    if (kind === 'site') choose({ site: chosen.site });
+  },
+});
+const columns = new Map();
+function column(key, title, fill, tools = []) {
+  let c = columns.get(key);
+  if (!c) {
+    c = { el: el('section', 'column'), head: el('div', 'head'), title: el('h2'), tools: el('div', 'tools'), list: el('ul', 'list') };
+    c.head.append(c.title);
+    c.el.append(c.head, c.tools, c.list);
+    columns.set(key, c);
+  }
+  c.title.textContent = c.title.title = title;
+  c.el.setAttribute('aria-label', title);
+  c.tools.replaceChildren(...tools);
+  const at = c.list.scrollTop;
+  c.list.replaceChildren();
+  fill(c.list);
+  c.list.scrollTop = at;
+  return { key, el: c.el, list: c.list };
+}
+function row(listEl, { glyph, title, pill, meta, pressed = false, leads = true, act, menu, mono }) {
+  const item = el('li', 'item'), r = el('button', 'row'), head = el('div', 'title');
+  r.type = 'button';
+  if (glyph) head.append(icon(glyph));
+  head.append(el('span', '', title));
+  if (pill) head.append(el('i', 'pill', pill));
+  const m = el('div', 'meta');
+  if (mono) m.append(el('span', 'mono', mono), meta ? ` · ${meta}` : ''); else m.textContent = meta ?? '';
+  r.append(head, m);
+  const arrow = icon(leads ? 'arrow' : 'open');
+  arrow.classList.add('arrow');
+  r.append(arrow);
+  r.title = title;
+  r.dataset.leads = leads;
+  r.setAttribute('aria-pressed', pressed);
+  r.addEventListener('click', act);
+  if (menu) item.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e, menu); });
+  item.append(r);
+  listEl.append(item);
+}
+const words = (listEl, ...parts) => { const p = el('li', 'say'); p.append(...parts); listEl.append(p); return p; };
+function toolButton(label, glyph, act, busy) {
+  const b = el('button', 'tool-text');
+  b.type = 'button';
+  b.append(icon(glyph), busy ? `${label}…` : label);
+  b.disabled = !!busy;
+  b.addEventListener('click', act);
+  return b;
+}
+const openCode = (c) => { location.href = `code.html?${new URLSearchParams({ name: c.name, doc: c.draft })}`; };
+const deleteMenu = (c) => [['Delete…', () => ask(`Delete “${c.name}”?`, 'Any card showing it closes. This can’t be undone.', ['Delete', () => invoke('library_change', { what: { do: 'delete', id: c.id } }).catch((error) => ask(`${error}`))]), true]];
+
+function drawList() {
+  if (DOC) return;
+  list.hidden = false;
+  const all = repositories();
+  const shown = [];
+  // Where each came from: its site, its owner, it.
+  const sites = [...new Set(all.map((r) => r.site))].sort((a, b) => (a === 'This Mac') - (b === 'This Mac') || siteName(a).localeCompare(siteName(b)));
+  if (!sites.includes(chosen.site)) chosen = {};
+  shown.push({ ...column('root:', 'Repositories', (l) => {
+    if (!all.length) {
+      words(l, 'Code cards are made by your AI, which explains a repository’s code in parts: a file’s, or what runs, in order, across files.');
+      const say = words(l, 'In a thread in this tab, ask it to open a repository in card ', numbered(), ', from its web address or a folder on this Mac, and what you’d like to understand.');
+      say.classList.add('lead');
+      const eg = el('li', 'say');
+      eg.append(copyable(`Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`));
+      l.append(eg);
+      words(l, PRIVACY).classList.add('fine');
+      return;
+    }
+    for (const site of sites) {
+      const here = all.filter((r) => r.site === site);
+      const owners = new Set(here.map((r) => r.owner)).size;
+      row(l, { glyph: site === 'This Mac' ? 'mac' : 'site', title: siteName(site), meta: `${plural(owners, site === 'This Mac' ? 'folder' : 'owner')} · ${plural(here.length, 'repository', 'repositories')}`, pressed: chosen.site === site, act: () => choose({ site }) });
+    }
+    words(l, 'For another, ask your AI in a thread in this tab to open one in card ', numbered(), '.').classList.add('fine');
+  }), stack: false });
+  if (chosen.site) {
+    const here = all.filter((r) => r.site === chosen.site);
+    const owners = [...new Set(here.map((r) => r.owner))].sort((a, b) => a.localeCompare(b));
+    const mac = chosen.site === 'This Mac';
+    shown.push({ ...column(`site:${chosen.site}`, siteName(chosen.site), (l) => {
+      for (const owner of owners) row(l, { glyph: mac ? 'folder' : 'owner', title: owner || siteName(chosen.site), meta: plural(here.filter((r) => r.owner === owner).length, 'repository', 'repositories'), pressed: chosen.owner === owner, act: () => choose({ site: chosen.site, owner }) });
+    }), stack: true });
+    if (chosen.owner != null && owners.includes(chosen.owner)) {
+      const theirs = here.filter((r) => r.owner === chosen.owner).sort((a, b) => a.name.localeCompare(b.name));
+      shown.push({ ...column(`owner:${chosen.site}/${chosen.owner}`, chosen.owner.split('/').pop() || siteName(chosen.site), (l) => {
+        for (const r of theirs) {
+          const m = r.main;
+          const state = m.state === 'downloading' ? 'Downloading…' : m.state === 'failed' ? `Couldn’t be downloaded: ${m.problem ?? 'git failed'}` : r.cards.length ? plural(r.cards.length, 'code card') : `Downloaded ${day(m.at)}`;
+          row(l, { glyph: 'repo', title: r.name, pill: m.state === 'cleared' ? 'Cleared' : '', meta: m.state === 'cleared' && r.cards.length ? `Cleared · ${plural(r.cards.length, 'code card')}` : state, pressed: chosen.repo === r.key, act: () => choose({ site: chosen.site, owner: chosen.owner, repo: r.key }) });
+        }
+      }), stack: true });
+      const one = theirs.find((r) => r.key === chosen.repo);
+      if (one) repoColumns(one, shown);
+    }
+  }
+  // (Every other column tinted, the stacked ones as one.)
+  let n = 0;
+  for (const c of shown) { if (!c.stack) n++; c.tint = n % 2 === 0; }
+  for (const key of columns.keys()) if (!shown.some((c) => c.key === key)) columns.delete(key);
+  browser.show(shown.map(({ list: _, ...c }) => c));
+  tellChosen();
+}
+
+// A repository's branches, a branch's commits, and the code cards at a commit.
+function repoColumns(one, shown) {
+  const m = one.main;
+  const cardsAt = (commit) => one.cards.filter((c) => c.commit === commit);
+  if (m.state === 'ready') {
+    readBranches(m);
+    const got = branches.get(m.id);
+    const latest = [toolButton('Get Latest', 'latest', () => getLatest(m), getting === m.id), el('span', 'when', `As of ${ago(m.fetched ?? m.at)}`)];
+    shown.push({ ...column(`repo:${one.key}`, one.name, (l) => {
+      if (!got) return;
+      if (got.problem) return words(l, `Its branches can’t be read: ${got.problem}`);
+      for (const b of got) row(l, { glyph: 'branch', title: b.name, meta: `${b.default ? 'Default · ' : ''}${ago(b.at)}`, pressed: chosen.branch === b.name, act: () => choose({ ...pick(), branch: b.name }) });
+    }, latest), stack: false });
+    const branch = got && !got.problem && got.find((b) => b.name === chosen.branch);
+    if (!branch) return;
+    const key = `${m.id}\u0000${branch.name}`;
+    if (!commits.has(key)) readCommits(m, branch.name);
+    const these = commits.get(key) ?? { all: [], more: true };
+    const c = column(`branch:${one.key}/${branch.name}`, branch.name, (l) => {
+      these.all.forEach((x, i) => {
+        const n = cardsAt(x.commit).length;
+        row(l, { title: x.subject || short(x.commit), mono: short(x.commit), meta: ago(x.at), pill: n ? plural(n, 'card') : i === 0 ? 'Newest' : '', pressed: chosen.commit === x.commit, act: () => choose({ ...pick(), branch: branch.name, commit: x.commit }) });
+      });
+      if (these.problem) words(l, `Its commits can’t be read: ${these.problem}`);
+      else if (these.more) l.append(el('li', 'loading', 'Older commits…'));
+    }, [el('span', 'when', 'Newest first')]);
+    // (Scrolled to its end: the next commits.)
+    if (!c.list.dataset.watched) {
+      c.list.dataset.watched = 'true';
+      c.list.addEventListener('scroll', () => { const k = c.list.dataset.key; const [id, b] = k.split('\u0000'); const r = repos.find((x) => x.id === id); if (r && c.list.scrollTop + c.list.clientHeight > c.list.scrollHeight - 120) readCommits(r, b); }, { passive: true });
+    }
+    c.list.dataset.key = key;
+    shown.push({ ...c, stack: false });
+    // (A short list's end in sight already.)
+    requestAnimationFrame(() => { if (these.more && !these.reading && c.list.scrollHeight <= c.list.clientHeight + 120 && these.all.length) readCommits(m, branch.name); });
+    if (chosen.commit) shown.push({ ...commitColumn(one, chosen.commit, true), stack: false });
+    return;
+  }
+  if (m.state === 'cleared') {
+    // Only what's kept of it: the commits its code cards are of, and Download Again.
+    shown.push({ ...column(`repo:${one.key}`, one.name, (l) => {
+      row(l, { glyph: 'branch', title: m.branch || 'Its commits', meta: 'All that’s known while it’s cleared', pressed: true, act: () => {} });
+    }), stack: false });
+    const known = [...new Map(one.cards.map((c) => [c.commit, c])).values()].sort((a, b) => (b.when ?? 0) - (a.when ?? 0));
+    shown.push({ ...column(`cleared:${one.key}`, m.branch || 'Commits', (l) => {
+      const say = el('li', 'note');
+      const again = el('button', 'small go', m.problem ? 'Try Again' : 'Download Again');
+      again.type = 'button';
+      again.addEventListener('click', async () => { try { await invoke('repo_again', { id: m.id }); } catch (error) { ask('It couldn’t be downloaded again', `${error}`); } });
+      say.append(el('p', '', m.problem ? `Its code isn’t on this Mac: ${m.problem}.` : 'Its code was cleared from this Mac to save space, as no card that’s kept needed it. These are the commits with code cards.'), again);
+      l.append(say);
+      for (const c of known) row(l, { title: c.subject || short(c.commit), mono: short(c.commit), meta: c.when ? ago(c.when) : '', pill: plural(cardsAt(c.commit).length, 'card'), pressed: chosen.commit === c.commit, act: () => choose({ ...pick(), commit: c.commit }) });
+    }), stack: false });
+    if (chosen.commit && known.some((c) => c.commit === chosen.commit)) shown.push({ ...commitColumn(one, chosen.commit, false), stack: false });
+    return;
+  }
+  shown.push({ ...column(`repo:${one.key}`, one.name, (l) => {
+    words(l, m.state === 'downloading' ? `Downloading it from ${m.from}…` : `It couldn’t be downloaded from ${m.from}: ${m.problem ?? 'git failed'}.`);
+  }), stack: false });
+}
+const pick = () => ({ site: chosen.site, owner: chosen.owner, repo: chosen.repo });
+// The code cards at a commit, and how to ask for another (only of a repository on this Mac).
+function commitColumn(one, commit, readable) {
+  return column(`commit:${one.key}/${commit}`, `At ${short(commit)}`, (l) => {
+    for (const c of one.cards.filter((x) => x.commit === commit).sort((a, b) => b.added - a.added)) row(l, { glyph: 'code', title: c.name, meta: c.about ? c.about[0].toUpperCase() + c.about.slice(1) : `Made ${day(c.added)}`, leads: false, act: () => openCode(c), menu: deleteMenu(c) });
+    if (!readable) return;
+    const box = el('li', 'another');
+    const say = el('p');
+    say.append('Ask your AI in a thread in this tab, and it fills this card, ', numbered(), `, at ${short(commit)}:`);
+    box.append(el('b', '', one.cards.some((x) => x.commit === commit) ? 'Another of this commit' : 'A code card of this commit'), say, copyable(`In card ${NUMBER}, show what runs when a message is sent.`), el('p', 'fine', PRIVACY));
+    l.append(box);
+  });
+}
+
+// Opened in this card by the AI, or reopened at a commit: its repository, branch and commit chosen.
+function openedHere() {
+  const r = repos.find((x) => x.id === REPO);
+  if (!r) return;
+  chosen = { site: r.site, owner: r.owner, repo: placeKey(r), branch: r.branch || null, commit: COMMIT || (r.state === 'ready' ? r.commit : null) || null };
+  keep(CHOSEN, chosen);
+}
+
+let menu = null;
+function closeMenu() { menu?.remove(); menu = null; }
+function openMenu(event, items) {
+  closeMenu();
+  menu = el('div', 'menu');
+  for (const it of items) {
+    const b = el('button', it[2] ? 'danger' : '', it[0]);
+    b.addEventListener('click', () => { closeMenu(); it[1](); });
+    menu.append(b);
+  }
+  document.body.append(menu);
+  menu.style.left = `${Math.max(8, Math.min(event.clientX, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8))}px`;
+}
+addEventListener('pointerdown', (e) => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
+addEventListener('keydown', (e) => { if (menu && e.key === 'Escape') closeMenu(); });
+
+if (DOC) openCard();
+else {
+  [repos, cards] = await Promise.all([invoke('repos').catch(() => []), invoke('code_cards').catch(() => [])]);
+  if (REPO) openedHere();
+  drawList();
+  tellState();
+}

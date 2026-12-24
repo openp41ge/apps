@@ -39,8 +39,9 @@ function say(where, ai, list) {
   const all = tab?.documents ?? [], read = all.filter((p) => !p.apart).length, { name, maker } = AIS[ai];
   // (A passage the user picked is sent even from a document kept out: said so.)
   const sent = `${about ? ', and the passage above, are' : ' is'} sent to ${maker}, and can be used in any of this tab’s threads.`;
-  if (!all.length) return where.replaceChildren(`${name} can read PDFs, Markdown, tables and diagrams in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
-  const what = all.every((d) => d.kind === 'pdf') ? 'PDF' : all.every((d) => d.kind === 'table') ? 'table' : all.every((d) => d.kind === 'diagram') ? 'diagram' : all.length === 1 ? 'Markdown' : 'document';
+  if (!all.length) return where.replaceChildren(`${name} can read PDFs, Markdown, tables, diagrams and code in this tab, but there are none yet, and it can’t see web pages. What you write${sent}`);
+  // (A code card's, or one waiting, is its repository's code: read, never run, secrets never read.)
+  const what = all.every((d) => d.kind === 'pdf') ? 'PDF' : all.every((d) => d.kind === 'table') ? 'table' : all.every((d) => d.kind === 'diagram') ? 'diagram' : all.every((d) => d.kind === 'code' || d.kind === 'codes') ? 'code card' : all.length === 1 ? 'Markdown' : 'document';
   const open = el('button', 'link', all.length === 1 ? (read ? `the ${what}` : what) : read === all.length ? `the ${all.length} ${what}s` : read ? `${read} of the ${all.length} ${what}s` : `${all.length} ${what}s`);
   open.type = 'button';
   open.addEventListener('click', () => (list.querySelector('.choose') ? list.replaceChildren() : choose(list)));
@@ -66,9 +67,9 @@ function choose(list) {
 function readings(did) {
   const all = new Map();
   for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer', 'rename'].includes(d.what))) {
-    const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table' || d.kind === 'diagram', read: new Set(), see: new Set(), find: new Set() };
+    const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table' || d.kind === 'diagram' || d.kind === 'codecard', code: d.kind === 'code', files: new Set(), read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
-    if (d.what === 'find') one.find.add(d.text); else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
+    if (d.what === 'open') one.opened = true; else if (d.what === 'find') one.find.add(d.text); else if (one.code) { if (d.file) one.files.add(d.file); } else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
   }
   const ranges = (set) => {
     const runs = [];
@@ -77,6 +78,14 @@ function readings(did) {
   };
   return [...all.values()].map((o) => {
     if (o.note) return `Read “${o.title}”`;
+    // (Code: the files read, the first few by name, and what was searched for.)
+    if (o.code) {
+      const names = [...o.files].map((f) => f.split('/').pop()), files = names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more files` : names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+      const parts = [files ? `read ${files}` : !o.opened && 'looked through the files', o.find.size && `searched for ${[...o.find].map((t) => `“${t}”`).join(', ')}`].filter(Boolean).join(', ');
+      // (Opened, downloading it, as the user asked: said first.)
+      if (o.opened) return `Opened “${o.title}”${parts ? `, and ${parts}` : ''}`;
+      return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
+    }
     const parts = [o.read.size && `read ${ranges(o.read)}`, o.see.size && `looked at ${ranges(o.see)}`, o.find.size && `searched for ${[...o.find].map((t) => `“${t}”`).join(', ')}`].filter(Boolean).join(', ');
     return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
   });
@@ -316,7 +325,7 @@ async function showSuggestion() {
   b.addEventListener('click', () => openSuggestion(to, b));
   row.append(b);
 }
-const KIND_NAMES = { note: 'Markdown', table: 'table', diagram: 'diagram', pdf: 'PDF' };
+const KIND_NAMES = { note: 'Markdown', table: 'table', diagram: 'diagram', code: 'code card', pdf: 'PDF' };
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 // The passage it's about: among its page's words (`among`), to change, until something's asked.
 function showAbout(where, among = null) {

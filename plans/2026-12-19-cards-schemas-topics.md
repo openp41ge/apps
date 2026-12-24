@@ -128,6 +128,62 @@ is in a space, for syncing later: see Spaces.)
   - The same could do for a Markdown card's tables, whose long press now picks a cell's words.
     (proposed)
 
+### Code
+
+A human readable description of some code, in a file or in the order it runs across files (the
+user's idea and design, 2026-12-23, worked out on a wireframe canvas). Built 2026-12-23
+(`src/repo.rs`, `src/code.rs`, `ui/code.js`, `ui/code-lay.js`).
+
+- A code card is of a repository the app has downloaded, at one commit: later commits are forgotten.
+  Tracking a repository's progress belongs to a contract tied to it (step 7), whose test runner the
+  downloads are for. (The user's choice, 2026-12-23.)
+- Downloaded as a bare clone (spaces/local/repos/<id>.git, listed in repos.json), from a web address
+  or a folder on the Mac, with git, never asking for a password. What .gitignore leaves out is never in it;
+  files that may hold secrets (.env files, keys, certificates, credentials) are never read by the AI or
+  shown, and the card says both, and that what the AI reads is sent to its company. (The user's
+  choice, 2026-12-23: "Secrets and ignored files".)
+- The AI opens a repository, as the user asks in a thread (open_repo), never the user in the card
+  (the user's choice, 2026-12-23): opened again if it was downloaded before, unless the latest is asked
+  for, which is got into the same copy (Get Latest; the commits of its code cards held first, in
+  refs/kept/). The empty card, as the user drags it out, lists the repositories and code cards in
+  columns as the other lists (the user's design, 2026-12-23, from the wireframes): by where each came
+  from, stacked as folders (Repositories › GitHub › openp41ge; a folder on this Mac under This Mac),
+  copies of one address as one; then its branches, a branch's commits (newest first, 50 more as it's
+  scrolled to its end), the code cards at a commit. Every column the same width, the row scrolling
+  sideways, every other one tinted; no headings in a column, and where it's from only in the first.
+  With none, it says to ask the AI to open a repository in it, giving its number (#13, from its view),
+  which the AI is told too. The commit chosen in it, or the one the AI opened it at, is the one the AI
+  reads, should it fill the card (new_code, into). The AI reads it with list_code, read_code and
+  search_code; besides what it opens, only the repositories of code cards in the tab, or of one
+  waiting. A repository cleared is listed by the commits of its code cards (each card keeps its
+  commit's first line and when), with Download Again.
+- The AI chooses what a card holds (the user's choice: no switch between them):
+  - a map of one file, all of it, in parts, with the execution flows through it found and each a
+    colour; a part in several striped in all of theirs, a key under the column's head;
+  - or what runs, from where it starts, in parts in order, across files: each part's title says where
+    it came from ("next, from line 284", "further down", "back up", another file), with an arrow, and
+    lines join a part to the next in another column.
+- A column a file, shown as an editor would, scrolling sideways when there are many; new files to the
+  right. Each column switches between Explain and Code (the part's lines with the two either side
+  faded). Each part one block, its title always shown, one colour with its parts alternating in two
+  shades; a larger gap only where the order leaves the file and comes back. Its file's line numbers
+  beside its explanation, one to a row, the first, a ⋮ and the last (never a range on one line), and
+  the explanation one line, centred. A file map down each column's right edge, as VS Code's, which
+  isn't a scroll bar. No bottom row, nor drafts: a card can't be changed, and the AI makes another.
+- Cleared in the background (`src/tidy.rs`, a minute after opening, then every six hours): a
+  repository no kept card needs, in a tab open, among Home's recent tabs or in a topic (a schema's too,
+  once there are schemas), and that the AI hasn't used for a day. Only its copy goes: its entry (where
+  it came from, its commit) and its code cards stay, which still show their parts, and download it again
+  at that commit with Download Again. Settings › Code removes what's cleared for good, cards and all,
+  asked first. (The user's choices, 2026-12-23.)
+- What housekeeping does is written down, to be looked back on: each run (or why it cleared nothing),
+  each repository cleared (where from, its commit, the space it took, when last used, and why), each
+  downloaded again (and which card asked), and what the user removed for good, one line each in the
+  space's `tidy-history.jsonl` (the newest 5,000), shown in Settings › Code › Housekeeping history.
+  Removing for good also takes out what the history says of those removed (where from, commit, card
+  names), the lines staying as of "a repository since removed". (The user's choices, 2026-12-23.)
+- Later (proposed): a thread on a part, and the file map clicked to go to a part.
+
 Later, or not at all: a picture card, and audio and video with SmartStudio's timeline, later
 (proposed). Adverts are left out for now. SmartSpec's overview, a map of everything in it with its
 links drawn, is dropped: the user never really used it.
@@ -285,6 +341,7 @@ its words.
    deleted from its tile on Home, asked first there, with its own documents, its threads and its AI's
    record. Put away, among Home's recent tabs (no folders). Done 2026-12-22.
 6. Diagrams. Done 2026-12-22 (`src/diagram.rs`, `ui/diagram.js`): see Diagram, above.
+   Code, with repositories downloaded. Done 2026-12-23: see Code, above.
 7. Contracts and the test runner, Schema, and Convert to › Schema.
 
 What's left of `2026-12-18-threads.md` (the AI reading web cards, the researcher, acting on web cards)

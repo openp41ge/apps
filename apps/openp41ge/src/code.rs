@@ -1,0 +1,185 @@
+//! A code card (the user's design, 2026-12-23, from the wireframes they approved that day): a
+//! description of code in a repository the user downloaded (repo.rs), at one commit, written by the
+//! AI and kept as one of the library's documents, of kind "code", docs/<id>.code, JSON:
+//!
+//!   { repo, commit, kind, start, flows, parts: [{ file, from, to, title, explain, flows }] }
+//!
+//! Its kind is the AI's choice, not a switch (the user's, 2026-12-23): a **map** of one file, every
+//! part of it in the file's order, each in the flows through the file it's part of (`flows`, their
+//! names, and each part's, by number); or **order**, what runs from a starting point (`start`, in
+//! words), part by part in the order it runs, in one file or across several. A part is a range of a
+//! file's lines, with a title and what it does in a sentence. The card's columns, one a file, and how
+//! a part says where it came from, are worked out by the card (code.js).
+//!
+//! It's read, not changed by hand: the AI makes one, which says what the code was at its commit, and
+//! later commits are forgotten (the user's choice, 2026-12-23).
+use serde_json::{json, Value};
+
+pub const EXT: &str = "code";
+pub const MOST: usize = 1 << 20;
+/// The most parts and flows a card holds.
+const MOST_PARTS: usize = 120;
+const MOST_FLOWS: usize = 8;
+pub const KINDS: [&str; 2] = ["map", "order"];
+
+fn words(v: &Value, key: &str, need: bool, most: usize) -> Result<Option<String>, String> {
+  let s: String = v[key].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+  if s.is_empty() { return if need { Err(format!("{key} is needed")) } else { Ok(None) }; }
+  if s.chars().count() > most { return Err(format!("{key} is {most} characters at most")); }
+  Ok(Some(s))
+}
+
+/// A code card from what the AI gave, checked against the repository at the commit (`lines`: how
+/// many lines a file has there, or why it can't be read).
+pub fn make(given: &Value, repo: &str, commit: &str, lines: &dyn Fn(&str) -> Result<u64, String>) -> Result<Value, String> {
+  let kind = given["kind"].as_str().unwrap_or("");
+  if !KINDS.contains(&kind) { return Err("kind is map (what each part of one file is for) or order (what runs, in order, from a starting point)".into()); }
+  let flows: Vec<String> = match given["flows"].as_array() {
+    None => vec![],
+    Some(all) => all.iter().map(|f| f.as_str().or(f["name"].as_str()).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")).collect(),
+  };
+  if flows.iter().any(|f| f.is_empty() || f.chars().count() > 60) { return Err("each flow is named, in a few words".into()); }
+  if flows.len() > MOST_FLOWS { return Err(format!("{MOST_FLOWS} flows at most: name the main ones")); }
+  if kind == "order" && !flows.is_empty() { return Err("flows are for a map: what runs, in order, is one flow already".into()); }
+  let given_parts = given["parts"].as_array().filter(|p| !p.is_empty()).ok_or("parts is needed: a part at least")?;
+  if given_parts.len() > MOST_PARTS { return Err(format!("{MOST_PARTS} parts at most")); }
+  let mut counted: Vec<(String, u64)> = Vec::new();
+  let mut parts = Vec::new();
+  for (n, p) in given_parts.iter().enumerate() {
+    let say = |e: String| format!("part {}: {e}", n + 1);
+    let file = crate::repo::plain_path(p["file"].as_str().unwrap_or("")).map_err(say)?;
+    let total = match counted.iter().find(|c| c.0 == file) { Some(c) => c.1, None => { let t = lines(&file).map_err(say)?; counted.push((file.clone(), t)); t } };
+    let (from, to) = (p["from"].as_u64().unwrap_or(0), p["to"].as_u64().unwrap_or(0));
+    if from < 1 || to < from { return Err(say("from and to are its first and last lines, from 1".into())); }
+    if to > total { return Err(say(format!("{file} has {total} lines"))); }
+    let title = words(p, "title", true, 80).map_err(say)?.unwrap();
+    let explain = words(p, "explain", true, 240).map_err(say)?.unwrap();
+    let mut its = Vec::new();
+    for f in p["flows"].as_array().into_iter().flatten() {
+      let name = f.as_str().unwrap_or("").trim();
+      let i = flows.iter().position(|x| x.eq_ignore_ascii_case(name)).ok_or_else(|| say(format!("{} isn’t one of the flows", json!(name))))?;
+      if !its.contains(&i) { its.push(i); }
+    }
+    its.sort();
+    parts.push(json!({ "file": file, "from": from, "to": to, "title": title, "explain": explain, "flows": its }));
+  }
+  let start = words(given, "start", kind == "order", 160)?;
+  if kind == "map" {
+    let file = &parts[0]["file"];
+    if parts.iter().any(|p| p["file"] != *file) { return Err("a map is of one file: make a card for each".into()); }
+    parts.sort_by_key(|p| p["from"].as_u64());
+    for w in parts.windows(2) { if w[1]["from"].as_u64() <= w[0]["to"].as_u64() { return Err(format!("parts of a map don’t overlap: lines {} and {} are in two", w[0]["to"], w[1]["from"])); } }
+  }
+  // (With each file's length, for its map, should its repository be cleared: repo.rs.)
+  let totals: serde_json::Map<String, Value> = counted.iter().map(|(f, n)| (f.clone(), json!(n))).collect();
+  Ok(json!({ "repo": repo, "commit": commit, "kind": kind, "start": start, "flows": flows, "parts": parts, "totals": totals }))
+}
+pub fn parse(text: &str) -> Result<Value, String> {
+  let d: Value = serde_json::from_str(text).map_err(|_| "it isn’t a code card")?;
+  if !KINDS.contains(&d["kind"].as_str().unwrap_or("")) || !d["parts"].is_array() { return Err("it isn’t a code card".into()); }
+  Ok(d)
+}
+pub fn to_text(d: &Value) -> Result<String, String> {
+  let text = serde_json::to_string_pretty(d).map_err(|e| e.to_string())?;
+  if text.len() > MOST { return Err("that’s too big to keep".into()); }
+  Ok(text + "\n")
+}
+fn files_of(d: &Value) -> Vec<String> {
+  let mut all: Vec<String> = Vec::new();
+  for p in d["parts"].as_array().into_iter().flatten() { let f = p["file"].as_str().unwrap_or("").to_string(); if !all.contains(&f) { all.push(f); } }
+  all
+}
+/// What it is, in a few words.
+pub fn size(d: &Value) -> String {
+  let n = d["parts"].as_array().map_or(0, Vec::len);
+  let files = files_of(d);
+  if d["kind"] == "map" { format!("a map of {}, {n} parts{}", files.first().map_or("", String::as_str), match d["flows"].as_array().map_or(0, Vec::len) { 0 => String::new(), f => format!(" in {f} flows") }) }
+  else { format!("what runs from {}, {n} parts across {} file{}", d["start"].as_str().unwrap_or("its start"), files.len(), if files.len() == 1 { "" } else { "s" }) }
+}
+/// It, for the AI to read.
+pub fn describe(d: &Value) -> String {
+  let flows: Vec<&str> = d["flows"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+  let mut out = format!("{} (at commit {}).\n", size(d), d["commit"].as_str().unwrap_or("").chars().take(12).collect::<String>());
+  if !flows.is_empty() { out += &format!("Flows: {}.\n", flows.join(", ")); }
+  for (n, p) in d["parts"].as_array().into_iter().flatten().enumerate() {
+    let its: Vec<&str> = p["flows"].as_array().into_iter().flatten().filter_map(|i| flows.get(i.as_u64()? as usize).copied()).collect();
+    out += &format!("{}. {} lines {}–{}: {} — {}{}\n", n + 1, p["file"].as_str().unwrap_or(""), p["from"], p["to"], p["title"].as_str().unwrap_or(""), p["explain"].as_str().unwrap_or(""), if its.is_empty() { String::new() } else { format!(" [{}]", its.join(", ")) });
+  }
+  out
+}
+/// What the AI's told a code card is, as its tool asks for it.
+pub fn told() -> &'static str {
+  "kind: map, what each part of one file is for, every part of the file in its order, the parts not overlapping and, together, covering it, but for what doesn't matter (such as imports); with flows, the main ways the file is run through (such as taking a message, or starting up), each named in a few words, and each part in those it's run in, as many as it is, none if it's only declarations. Or order: what runs, in the order it runs, from a starting point (start, in words, such as a message sent from a thread), part by part, across files as it goes; a part again if it runs again later. Each part is a file's lines from and to, a title of a few words, and explain: what it does, in one plain sentence for a person, not a list of what's in it. Read the code before writing one, and never guess at line numbers: read them."
+}
+
+/// A code card, with the lines of code each part shows (with two either side, faded, as the user
+/// asked, 2026-12-23), the files' lengths, and the repository it's of, for its card (code.js).
+#[tauri::command(async)]
+pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
+  let d = parse(&std::fs::read_to_string(crate::doc_file(&app, &id, EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)?;
+  let (repo, commit) = (d["repo"].as_str().unwrap_or(""), d["commit"].as_str().unwrap_or(""));
+  let about = crate::repo::get(&app, repo);
+  let mut files = serde_json::Map::new();
+  for f in files_of(&d) {
+    // (Cleared, or gone: what it says of its code still shown, its lines not.)
+    let text = match crate::repo::text(&app, repo, commit, &f) { Ok(t) => t, Err(e) => { files.insert(f.clone(), json!({ "total": d["totals"][&f], "problem": e })); continue } };
+    let all: Vec<&str> = text.lines().collect();
+    let mut lines = serde_json::Map::new();
+    for p in d["parts"].as_array().into_iter().flatten().filter(|p| p["file"] == f.as_str()) {
+      let (from, to) = (p["from"].as_u64().unwrap_or(1) as usize, p["to"].as_u64().unwrap_or(1) as usize);
+      // (A long part's first and last lines: code mode shows a gap between.)
+      let shown: Vec<usize> = if to - from < 240 { (from.saturating_sub(2).max(1)..=to + 2).collect() } else { (from.saturating_sub(2).max(1)..from + 120).chain(to - 119..=to + 2).collect() };
+      for n in shown { if let Some(l) = all.get(n - 1) { lines.insert(n.to_string(), json!(l.chars().take(400).collect::<String>())); } }
+    }
+    files.insert(f, json!({ "total": all.len(), "lines": lines }));
+  }
+  Ok(json!({ "code": d, "files": files, "repo": about }))
+}
+
+/// Every code card kept outside a topic, for the empty Code card's list (code.js): each its document,
+/// newest draft, name, when it was made, and the repository and commit it's of, with what that commit
+/// says and when it was (kept in it, so a cleared repository's still listed by them).
+fn cards(app: &tauri::AppHandle) -> Vec<Value> {
+  let Ok(library) = crate::library::library(app.clone()) else { return vec![] };
+  library["documents"].as_array().into_iter().flatten().filter(|d| d["kind"] == "code" && d["topic"].is_null()).filter_map(|d| {
+    let draft = d["variations"][0]["drafts"].as_array()?.last()?["id"].as_str()?.to_string();
+    let c = parse(&std::fs::read_to_string(crate::doc_file(app, &draft, EXT).ok()?).ok()?).ok()?;
+    Some(json!({ "id": d["id"], "draft": draft, "name": d["name"], "added": d["added"], "repo": c["repo"], "commit": c["commit"], "subject": c["subject"], "when": c["when"], "about": size(&c) }))
+  }).collect()
+}
+#[tauri::command(async)]
+pub fn code_cards(app: tauri::AppHandle) -> Value { json!(cards(&app)) }
+/// The commits a repository's code cards are of, held when its latest is got (repo.rs).
+pub fn commits_of(app: &tauri::AppHandle, repo: &str) -> Vec<String> {
+  cards(app).iter().filter(|c| c["repo"] == repo).filter_map(|c| c["commit"].as_str().map(String::from)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  fn lines(f: &str) -> Result<u64, String> { match f { "a.rs" => Ok(100), "b.js" => Ok(40), _ => Err(format!("there’s no file {f} at this commit")) } }
+  fn part(file: &str, from: u64, to: u64) -> Value { json!({ "file": file, "from": from, "to": to, "title": "A part", "explain": "It does a thing." }) }
+  fn in_flows(mut p: Value, flows: Value) -> Value { p["flows"] = flows; p }
+  #[test]
+  fn a_map_is_one_file_in_order() {
+    let m = make(&json!({ "kind": "map", "flows": ["Taking", "Deciding"], "parts": [part("a.rs", 20, 40), in_flows(part("a.rs", 1, 10), json!(["deciding", "Taking"]))] }), "r", "abc1234", &lines).unwrap();
+    assert_eq!(m["parts"][0]["from"], 1);
+    assert_eq!(m["parts"][0]["flows"], json!([0, 1]));
+    assert!(make(&json!({ "kind": "map", "parts": [part("a.rs", 1, 10), part("b.js", 1, 5)] }), "r", "c", &lines).unwrap_err().contains("one file"));
+    assert!(make(&json!({ "kind": "map", "parts": [part("a.rs", 1, 10), part("a.rs", 10, 20)] }), "r", "c", &lines).unwrap_err().contains("overlap"));
+    assert!(make(&json!({ "kind": "map", "flows": ["X"], "parts": [in_flows(part("a.rs", 1, 2), json!(["Y"]))] }), "r", "c", &lines).unwrap_err().contains("isn’t one of the flows"));
+  }
+  #[test]
+  fn an_order_goes_across_files() {
+    let o = make(&json!({ "kind": "order", "start": "a message sent", "parts": [part("b.js", 3, 5), part("a.rs", 50, 60), part("b.js", 30, 40)] }), "r", "c", &lines).unwrap();
+    assert_eq!(o["parts"][1]["file"], "a.rs");
+    assert!(size(&o).contains("across 2 files"));
+    assert!(make(&json!({ "kind": "order", "parts": [part("b.js", 1, 2)] }), "r", "c", &lines).unwrap_err().contains("start"));
+  }
+  #[test]
+  fn lines_are_checked() {
+    assert!(make(&json!({ "kind": "order", "start": "x", "parts": [part("b.js", 30, 41)] }), "r", "c", &lines).unwrap_err().contains("40 lines"));
+    assert!(make(&json!({ "kind": "order", "start": "x", "parts": [part("c.py", 1, 2)] }), "r", "c", &lines).unwrap_err().contains("no file"));
+    assert!(make(&json!({ "kind": "order", "start": "x", "parts": [part(".env", 1, 2)] }), "r", "c", &lines).unwrap_err().contains("secrets"));
+  }
+}
