@@ -85,15 +85,15 @@
   /* A card inline in the thread (the user's choice, 2026-12-25): what's asked of the user and what they
      decided, set apart from the reply's words and the app's. */
   .inline-card { margin: 10px 0 8px; padding: 10px 12px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 13px; }
-  .inline-card .head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .inline-card .head { display: flex; align-items: center; gap: 8px; }
   .inline-card .head b { font-weight: 600; }
   .inline-card .state { margin-left: auto; font-size: 12px; color: var(--muted); }
   .inline-card .state.open { color: light-dark(#8a5a00, #e0b060); }
   .inline-card .state.allowed { color: light-dark(#1d7a3a, #6fcf8a); }
   .inline-card p { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
   .inline-card .unnamed { color: light-dark(#8a5a00, #e0b060); }
-  .inline-card .decide { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
-  .ask-repo .where { display: block; padding: 6px 8px; border-radius: 6px; background: var(--tile); font-size: 12px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  .inline-card .decide { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .ask-repo .where { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; background: var(--tile); font-size: 12px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
   .did { margin-bottom: 4px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
   .note .link { font-size: inherit; }
   .choose label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }

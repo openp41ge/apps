@@ -139,19 +139,18 @@ function offerLine(m, d) {
 // downloaded until the user allows it here. It says exactly where from, and warns when it isn't an
 // address the user gave themselves; once decided, it stays, keeping what was decided and when.
 function repoAskLine(m, d) {
-  const box = el('div', 'inline-card ask-repo'), head = el('div', 'head');
+  const box = el('div', 'inline-card ask-repo'), head = el('div', 'head'), row = el('div', 'decide');
   head.append(el('b', '', 'Download a repository'));
-  const where = el('code', 'where', d.from);
-  box.append(head, where);
-  box.append(el('p', 'into', `Kept with this Mac’s other repositories, for any card to read${d.card ? `, and shown in code card ${d.card}` : ''}.`));
+  box.append(head, el('p', 'into', `Kept with this Mac’s other repositories, for any card to read${d.card ? `, and shown in code card ${d.card}` : ''}.`));
+  row.append(el('code', 'where', d.from));
   if (d.what === 'asked-repo') {
     const at = d.at ? `, ${new Date(d.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
     head.append(el('span', `state ${d.state}`, `${d.state === 'allowed' ? 'Allowed' : 'Refused'}${at}`));
+    box.append(row);
     return box;
   }
   head.append(el('span', 'state open', 'Waiting for you'));
   if (!d.named) box.append(el('p', 'unnamed', 'Not an address you gave: check it’s the one you mean.'));
-  const row = el('div', 'decide');
   const decide = async (allow) => {
     for (const b of row.querySelectorAll('button')) b.disabled = true;
     try { await invoke('thread_repo_decide', { id: thread.id, run: m.run, ask: m.did.indexOf(d), allow }); }
