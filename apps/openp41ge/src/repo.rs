@@ -108,10 +108,13 @@ fn source(from: &str) -> Result<String, String> {
   if let Some((who, path)) = from.split_once(':') { if who.contains('@') && !who.contains('/') && !path.is_empty() { return Ok(from); } }
   Err("Give a repository’s address, such as https://github.com/owner/name, or a folder on this Mac".into())
 }
+/// Where a repository would be downloaded from, checked as a download is, without downloading it.
+pub fn checked(from: &str) -> Result<String, String> { source(from) }
+
 /// Whether `from` is a repository the user named themselves, in their own words (each a message of
 /// theirs): its address or folder, written any of the usual ways (github.com/owner/name, with https://
-/// or .git, or git@host:owner/name, or ~/ for home). The AI opens only those, so it can't be led by
-/// something it read to download from, or send what it read to, a place the user never gave.
+/// or .git, or git@host:owner/name, or ~/ for home). The card asking the user to allow a download
+/// says whether it is, so one they never gave stands out.
 pub fn named_in(from: &str, words: &[&str]) -> bool {
   let Ok(from) = source(from) else { return false };
   let web = !from.starts_with('/');

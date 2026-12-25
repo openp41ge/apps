@@ -165,7 +165,7 @@ impl Desk {
     if tables { all.push(tool("read_table", "A table in the tab: its columns, then its rows, each with its id. A long one may come in parts, and says where to go on from.", json!({ "card": table, "from": { "type": "integer", "minimum": 1, "description": "The row to begin at: 1 for the first" } }))); }
     // (Code's tools are always there, as a repository can be opened while it works.)
     {
-      if !self.deciding { all.push(json!({ "name": "open_repo", "description": "Downloads a git repository the user names, at its newest commit, so you can read its code (or opens it again, if it was downloaded before), and gives its id, such as R2. Only when the user asks to see, understand or explain a repository's code, from where they say it is. With into, an empty code card shows it, waiting for the code card you make. Files that may hold secrets are never read, and what .gitignore leaves out isn't in it.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["from"], "properties": {
+      if !self.deciding { all.push(json!({ "name": "open_repo", "description": "Asks the user to allow downloading a git repository they name, at its newest commit, on a card under your reply (nothing is downloaded until they allow it), or opens one downloaded before again, giving its id, such as R2, so you can read its code. Only when the user asks to see, understand or explain a repository's code, from where they say it is. With into, an empty code card shows it, waiting for the code card you make. Files that may hold secrets are never read, and what .gitignore leaves out isn't in it.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["from"], "properties": {
         "from": { "type": "string", "description": "Where it is, as the user said: a web address, such as https://github.com/owner/name, git@github.com:owner/name.git, or a folder on their Mac, such as /Users/them/code/app" },
         "latest": { "type": "boolean", "description": "true to download it again for its newest commits, when it's been downloaded before; only when the user asks for the latest" } } } })); }
       let repo = json!({ "type": "string", "description": "The repository's id, such as R1" });
@@ -546,15 +546,19 @@ impl Desk {
       again = match again.filter(|r| r["state"] == "ready") { Some(r) => { let id = r["id"].as_str().unwrap_or(""); Some(crate::repo::fetch(app, id, &crate::code::commits_of(app, id)).map_err(|e| format!("its latest couldn’t be got: {e}"))?) } None => None };
     }
     let before = again.is_some();
-    // A new download only from where the user said, in their own words in this conversation (the
-    // user's choice, 2026-12-25): never an address the AI made up, or read somewhere, which could
-    // carry what it's read off this Mac.
+    // A new download only once the user allows it (the user's choice, 2026-12-25): a card under the
+    // reply shows exactly where from, with Allow and Refuse, so the AI can't be led by something it
+    // read to fetch from, or send what it read to, a place the user never agreed to. The card says
+    // whether the user gave that address themselves. (Later: domains, or GitHub and GitLab users and
+    // organisations, the user lets through without asking.)
     if again.is_none() {
+      let from = crate::repo::checked(from)?;
       let thread = crate::threads::read(app, &self.who.thread).unwrap_or_default();
       let words: Vec<&str> = thread["messages"].as_array().into_iter().flatten().filter(|m| m["by"] == "user").filter_map(|m| m["text"].as_str()).collect();
-      if !crate::repo::named_in(from, &words) {
-        return Err("the user hasn’t given that address or folder in this conversation, and a repository is opened only from where they say it is. Nothing was downloaded: ask them where it is".into());
-      }
+      let named = crate::repo::named_in(&from, &words);
+      let shown = card.as_ref().map(|c| format!(", into the empty code card {}", card_number(c))).unwrap_or_default();
+      return Ok((vec![Part::Text(format!("Nothing has been downloaded yet. The user sees a card under your reply asking them to allow downloading {}{shown}: it opens once they do. Say so in a sentence, and that once it's there they can ask again to have it explained. Don't make a code card of it now.", json!(from)))],
+        Some(json!({ "what": "ask-repo", "from": from, "named": named, "into": card.as_ref().map(|c| c.view.clone()), "card": card.as_ref().map(card_number) }))));
     }
     let begun = match again { Some(r) => r, None => crate::repo::begin(app, from)? };
     let id = begun["id"].as_str().unwrap_or("").to_string();

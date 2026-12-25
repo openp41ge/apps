@@ -66,7 +66,7 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer', 'rename'].includes(d.what))) {
+  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer', 'rename', 'ask-repo', 'asked-repo'].includes(d.what))) {
     const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table' || d.kind === 'diagram' || d.kind === 'codecard', code: d.kind === 'code', files: new Set(), read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'open') one.opened = true; else if (d.what === 'find') one.find.add(d.text); else if (one.code) { if (d.file) one.files.add(d.file); } else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
@@ -132,6 +132,30 @@ function offerLine(m, d) {
     keep.disabled = true;
     try { await invoke('thread_offer_take', { id: thread.id, run: m.run, offer: m.did.indexOf(d) }); } catch (error) { keep.disabled = false; box.append(el('span', '', `It couldn’t be kept: ${error}`)); }
   });
+  return box;
+}
+// A repository it asked to download, under its reply (the user's choice, 2026-12-25): nothing is
+// downloaded until the user allows it here. Says exactly where from, and warns when it isn't an
+// address the user gave themselves; once decided, what became of it.
+function repoAskLine(m, d) {
+  const box = el('div', 'did drafted ask-repo');
+  const into = d.card ? `, into ${d.card}` : '';
+  if (d.what === 'asked-repo') {
+    box.append(el('span', '', d.state === 'allowed' ? `Downloading ${d.from}${into}, as you allowed` : `Not downloaded: you refused ${d.from}`));
+    return box;
+  }
+  const where = el('code', '', d.from);
+  box.append(el('span', '', 'Download '), where, el('span', '', `${into}?`));
+  if (!d.named) box.append(el('span', 'unnamed', 'Not an address you gave: check it’s the one you mean.'));
+  const decide = async (allow, button) => {
+    for (const b of box.querySelectorAll('button')) b.disabled = true;
+    try { await invoke('thread_repo_decide', { id: thread.id, run: m.run, ask: m.did.indexOf(d), allow }); }
+    catch (error) { for (const b of box.querySelectorAll('button')) b.disabled = false; box.append(el('span', '', `That couldn’t be done: ${error}`)); }
+  };
+  const refuse = el('button', 'small', 'Refuse'), allow = el('button', 'small go', 'Allow');
+  for (const [b, yes] of [[refuse, false], [allow, true]]) { b.type = 'button'; b.addEventListener('click', () => decide(yes, b)); }
+  allow.title = `Download ${d.from} and open it`;
+  box.append(refuse, allow);
   return box;
 }
 // Suggestions it made, each a thread of its own beside its passage (suggest.rs): a list, with how each
@@ -497,7 +521,8 @@ function show(t) {
     const reply = written(m.text, goTo);
     reply.classList.add('reply');
     if (m.stopped) reply.append(el('p', 'cut', m.text ? 'Stopped there.' : 'Stopped before it wrote anything.'));
-    box.append(...readLines(m.did), reply, ...(m.did ?? []).filter((d) => d.what === 'offer').map((d) => offerLine(m, d)));
+    box.append(...readLines(m.did), reply, ...(m.did ?? []).filter((d) => d.what === 'offer').map((d) => offerLine(m, d)),
+      ...(m.did ?? []).filter((d) => d.what === 'ask-repo' || d.what === 'asked-repo').map((d) => repoAskLine(m, d)));
     if (m.run) box.append(how(m));
     all.push(box);
   });
