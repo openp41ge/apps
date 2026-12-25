@@ -128,13 +128,10 @@
   /* (Filling the card, so a scrollbar, if it needs one, is at the card's edge, not in its middle; the
      words kept to a width that reads well.) */
   #list.column-browser > .column.welcome { flex: 1 1 auto; }
-  /* (The user's choice, 2026-12-25: no "Repositories" heading over it, and the words in the middle of
-     the card, across and down, not left at its side; scrolling, still, if the card's too short.) */
+  /* (The user's choice, 2026-12-25: no "Repositories" heading over it, and the words across the card's
+     whole width, not left at its side; scrolling, still, if the card's too short.) */
   #list .welcome .head { display: none; }
-  #list .welcome .list { display: flex; flex-direction: column; align-items: center; padding: 16px 8px; }
-  #list .welcome .list > li { box-sizing: border-box; width: 100%; max-width: 620px; }
-  #list .welcome .list > li:first-child { margin-top: auto; }
-  #list .welcome .list > li:last-child { margin-bottom: auto; }
+  #list .welcome .list { padding: 16px 8px; }
   #list .welcome .tools:empty { display: none; }
   #list .welcome .list { overflow-y: auto; }
   #list .say { padding: 4px 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
