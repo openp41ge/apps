@@ -82,7 +82,9 @@ fn run(c: &mut Command) -> Result<Vec<u8>, String> {
 }
 
 /// What a repository's downloaded from, checked: a web address (https, or ssh as git@host:path), or
-/// a folder on this Mac that's a repository. Never anything git would take as one of its own options.
+/// a folder on this Mac that's a repository. Never anything git would take as one of its own options,
+/// never plain http (it would travel unencrypted), and never an https address carrying more than a
+/// repository's place: a login, a query or a fragment, where what the AI has read could be sent out.
 fn source(from: &str) -> Result<String, String> {
   let from = from.trim();
   let home = std::env::var("HOME").unwrap_or_default();
@@ -90,7 +92,13 @@ fn source(from: &str) -> Result<String, String> {
   if from.is_empty() { return Err("Give a repository’s address, or a folder on this Mac".into()); }
   if from.starts_with('-') || from.chars().any(|c| c.is_control()) { return Err("That isn’t a repository’s address".into()); }
   let low = from.to_ascii_lowercase();
-  if low.starts_with("https://") || low.starts_with("http://") || low.starts_with("ssh://") { return Ok(from); }
+  if low.starts_with("http://") { return Err("Only https addresses are opened, not plain http".into()); }
+  if low.starts_with("https://") {
+    let authority = from["https://".len()..].split('/').next().unwrap_or("");
+    if authority.contains('@') || from.contains('?') || from.contains('#') { return Err("Give the repository’s plain address, with no login, query or fragment in it".into()); }
+    return Ok(from);
+  }
+  if low.starts_with("ssh://") { return Ok(from); }
   if from.starts_with('/') {
     let p = PathBuf::from(&from);
     if !p.is_dir() { return Err("There’s no folder there".into()); }
@@ -100,6 +108,29 @@ fn source(from: &str) -> Result<String, String> {
   if let Some((who, path)) = from.split_once(':') { if who.contains('@') && !who.contains('/') && !path.is_empty() { return Ok(from); } }
   Err("Give a repository’s address, such as https://github.com/owner/name, or a folder on this Mac".into())
 }
+/// Whether `from` is a repository the user named themselves, in their own words (each a message of
+/// theirs): its address or folder, written any of the usual ways (github.com/owner/name, with https://
+/// or .git, or git@host:owner/name, or ~/ for home). The AI opens only those, so it can't be led by
+/// something it read to download from, or send what it read to, a place the user never gave.
+pub fn named_in(from: &str, words: &[&str]) -> bool {
+  let Ok(from) = source(from) else { return false };
+  let web = !from.starts_with('/');
+  let place = |p: &str| { let (h, o, n) = place_of(p); if web { (h, o.to_ascii_lowercase(), n.to_ascii_lowercase()) } else { (h, o, n) } };
+  let wanted = place(&from);
+  if wanted.0.is_empty() || wanted.2.is_empty() { return false; }
+  let home = std::env::var("HOME").unwrap_or_default();
+  words.iter().flat_map(|w| w.split(|c: char| c.is_whitespace() || "<>()[]{}\"'`,;".contains(c))).any(|token| {
+    let token = token.trim_end_matches(['.', ':', '!', '?']);
+    if token.is_empty() { return false; }
+    let token = if let Some(rest) = token.strip_prefix("~/") { format!("{home}/{rest}") } else { token.to_string() };
+    let low = token.to_ascii_lowercase();
+    let candidate = if token.starts_with('/') || low.contains("://") || (token.contains('@') && token.contains(':')) { token.clone() }
+      else if token.split('/').next().is_some_and(|h| h.contains('.')) && token.contains('/') { format!("https://{token}") }
+      else { return false };
+    (web != candidate.starts_with('/')) && place(&candidate) == wanted
+  })
+}
+
 /// A repository's name, from where it came from: its last part, without .git.
 fn name_of(from: &str) -> String {
   let last = from.trim_end_matches('/').rsplit(['/', ':']).next().unwrap_or(from);
@@ -430,6 +461,11 @@ mod tests {
   #[test]
   fn sources_are_checked() {
     assert!(source("https://github.com/owner/name").is_ok());
+    // (Never plain http, nor an https address carrying anything but a repository's place.)
+    assert!(source("http://github.com/owner/name").is_err());
+    assert!(source("https://someone:secret@github.com/owner/name").is_err());
+    assert!(source("https://github.com/owner/name?about=what-it-read").is_err());
+    assert!(source("https://github.com/owner/name#what-it-read").is_err());
     assert!(source("git@github.com:owner/name.git").is_ok());
     assert!(source("--upload-pack=x").is_err());
     assert!(source("owner/name").is_err());
@@ -437,5 +473,29 @@ mod tests {
     assert_eq!(name_of("https://github.com/owner/name.git"), "name");
     assert_eq!(name_of("git@github.com:owner/thing"), "thing");
     assert_eq!(name_of("/Users/x/code/app/"), "app");
+  }
+
+  #[test]
+  fn only_repositories_the_user_named_are_opened() {
+    let said = ["Can you explain github.com/openp41ge/apps for me?", "and git@gitlab.com:group/sub/thing.git too"];
+    assert!(named_in("https://github.com/openp41ge/apps", &said));
+    assert!(named_in("https://github.com/OpenP41ge/apps.git", &said));
+    assert!(named_in("git@github.com:openp41ge/apps.git", &said));
+    assert!(named_in("https://gitlab.com/group/sub/thing", &said));
+    // (Another owner, another host, or an address made up to carry what was read, isn't.)
+    assert!(!named_in("https://github.com/someone/apps", &said));
+    assert!(!named_in("https://evil.example/openp41ge/apps", &said));
+    assert!(!named_in("https://evil.example/c2VjcmV0", &said));
+    assert!(!named_in("https://github.com/openp41ge/apps-and-secrets", &said));
+    assert!(!named_in("https://github.com/openp41ge/apps", &["explain the repo I mentioned"]));
+    // (A folder on this Mac, only as the user gave it.)
+    let dir = std::env::temp_dir().join(format!("named-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    let app = dir.join("app");
+    let app = app.to_str().unwrap();
+    assert!(named_in(app, &[&format!("look at {app}/")]));
+    assert!(!named_in(app, &["look at my app"]));
+    assert!(!named_in(dir.to_str().unwrap(), &[&format!("look at {app}")]));
+    let _ = std::fs::remove_dir_all(&dir);
   }
 }

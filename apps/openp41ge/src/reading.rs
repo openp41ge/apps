@@ -546,6 +546,16 @@ impl Desk {
       again = match again.filter(|r| r["state"] == "ready") { Some(r) => { let id = r["id"].as_str().unwrap_or(""); Some(crate::repo::fetch(app, id, &crate::code::commits_of(app, id)).map_err(|e| format!("its latest couldn’t be got: {e}"))?) } None => None };
     }
     let before = again.is_some();
+    // A new download only from where the user said, in their own words in this conversation (the
+    // user's choice, 2026-12-25): never an address the AI made up, or read somewhere, which could
+    // carry what it's read off this Mac.
+    if again.is_none() {
+      let thread = crate::threads::read(app, &self.who.thread).unwrap_or_default();
+      let words: Vec<&str> = thread["messages"].as_array().into_iter().flatten().filter(|m| m["by"] == "user").filter_map(|m| m["text"].as_str()).collect();
+      if !crate::repo::named_in(from, &words) {
+        return Err("the user hasn’t given that address or folder in this conversation, and a repository is opened only from where they say it is. Nothing was downloaded: ask them where it is".into());
+      }
+    }
     let begun = match again { Some(r) => r, None => crate::repo::begin(app, from)? };
     let id = begun["id"].as_str().unwrap_or("").to_string();
     // (The card shows it downloading, then ready.)
