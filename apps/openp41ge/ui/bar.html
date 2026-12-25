@@ -2504,7 +2504,7 @@ function tellHead(t, f) {
   const lit = null; // (the lit edge is the overlay's now, over the head too)
   const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit || overlayRects.length > 0, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120, own: isOwn(t, card),
     // (Its top corners, in its own points: it's drawn at the head's scale.)
-    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading };
+    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading, number: `#${card.view.split('-').pop()}` };
   const key = JSON.stringify(state);
   if (told[card.id] === key) return;
   told[card.id] = key;
