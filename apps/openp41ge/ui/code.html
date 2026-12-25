@@ -125,6 +125,9 @@
   #list .arrow { position: absolute; top: 8px; right: 10px; display: flex; color: var(--muted); opacity: 0; transform: translateX(-6px); transition: opacity 0.15s, transform 0.15s; }
   #list .item:hover .arrow, #list .row[aria-pressed="true"] .arrow, #list .row:focus-visible .arrow { opacity: 1; transform: none; }
   #list .row[aria-pressed="true"] .arrow { color: var(--accent); }
+  #list.column-browser > .column.welcome { flex: 0 1 520px; }
+  #list .welcome .tools:empty { display: none; }
+  #list .welcome .list { overflow-y: auto; }
   #list .say { padding: 4px 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
   #list .say.lead { color: var(--text); }
   #list .fine { font-size: 11.5px; color: var(--faint); }

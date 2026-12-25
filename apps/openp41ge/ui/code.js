@@ -493,6 +493,9 @@ function drawList() {
     }
     words(l, 'For another, ask your AI in a thread in this tab to open one in card ', numbered(), '.').classList.add('fine');
   }), stack: false });
+  // (With none yet, what to do instead of a list: room to read it, no empty tools row above it, and
+  // no scrollbar kept beside it.)
+  columns.get('root:').el.classList.toggle('welcome', !all.length);
   if (chosen.site) {
     const here = all.filter((r) => r.site === chosen.site);
     const owners = [...new Set(here.map((r) => r.owner))].sort((a, b) => a.localeCompare(b));
