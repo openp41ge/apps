@@ -447,9 +447,9 @@ pub fn thread_repo_decide(app: AppHandle, webview: Webview, id: String, run: Str
   let decided = if allow {
     let r = match crate::repo::already(&app, &from) { Some(r) => r, None => crate::repo::begin(&app, &from)? };
     if let Some(view) = d["into"].as_str() { let _ = app.emit("fill-card", json!({ "view": view, "kind": "codes", "repo": r["id"], "name": r["name"] })); }
-    json!({ "what": "asked-repo", "from": from, "state": "allowed", "repo": r["id"], "card": d["card"] })
+    json!({ "what": "asked-repo", "from": from, "state": "allowed", "repo": r["id"], "card": d["card"], "at": now() })
   } else {
-    json!({ "what": "asked-repo", "from": from, "state": "refused", "card": d["card"] })
+    json!({ "what": "asked-repo", "from": from, "state": "refused", "card": d["card"], "at": now() })
   };
   threads::change(&app, &id, |t| for m in messages_mut(t).filter(|m| m["run"] == *run && m["by"] != "user") {
     if m["did"][ask]["what"] == "ask-repo" { m["did"][ask] = decided.clone(); }

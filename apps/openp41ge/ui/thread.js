@@ -134,28 +134,34 @@ function offerLine(m, d) {
   });
   return box;
 }
-// A repository it asked to download, under its reply (the user's choice, 2026-12-25): nothing is
-// downloaded until the user allows it here. Says exactly where from, and warns when it isn't an
-// address the user gave themselves; once decided, what became of it.
+// A repository it asked to download, under its reply (the user's choice, 2026-12-25): a card of its
+// own in the thread, apart from the reply's words, as it isn't the AI's to say or the app's. Nothing is
+// downloaded until the user allows it here. It says exactly where from, and warns when it isn't an
+// address the user gave themselves; once decided, it stays, keeping what was decided and when.
 function repoAskLine(m, d) {
-  const box = el('div', 'did drafted ask-repo');
-  const into = d.card ? `, into ${d.card}` : '';
+  const box = el('div', 'inline-card ask-repo'), head = el('div', 'head');
+  head.append(el('b', '', 'Download a repository'));
+  const where = el('code', 'where', d.from);
+  box.append(head, where);
+  if (d.card) box.append(el('p', 'into', `Into the code card ${d.card}`));
   if (d.what === 'asked-repo') {
-    box.append(el('span', '', d.state === 'allowed' ? `Downloading ${d.from}${into}, as you allowed` : `Not downloaded: you refused ${d.from}`));
+    const at = d.at ? `, ${new Date(d.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+    head.append(el('span', `state ${d.state}`, `${d.state === 'allowed' ? 'Allowed' : 'Refused'}${at}`));
     return box;
   }
-  const where = el('code', '', d.from);
-  box.append(el('span', '', 'Download '), where, el('span', '', `${into}?`));
-  if (!d.named) box.append(el('span', 'unnamed', 'Not an address you gave: check it’s the one you mean.'));
-  const decide = async (allow, button) => {
-    for (const b of box.querySelectorAll('button')) b.disabled = true;
+  head.append(el('span', 'state open', 'Waiting for you'));
+  if (!d.named) box.append(el('p', 'unnamed', 'Not an address you gave: check it’s the one you mean.'));
+  const row = el('div', 'decide');
+  const decide = async (allow) => {
+    for (const b of row.querySelectorAll('button')) b.disabled = true;
     try { await invoke('thread_repo_decide', { id: thread.id, run: m.run, ask: m.did.indexOf(d), allow }); }
-    catch (error) { for (const b of box.querySelectorAll('button')) b.disabled = false; box.append(el('span', '', `That couldn’t be done: ${error}`)); }
+    catch (error) { for (const b of row.querySelectorAll('button')) b.disabled = false; box.append(el('p', 'unnamed', `That couldn’t be done: ${error}`)); }
   };
   const refuse = el('button', 'small', 'Refuse'), allow = el('button', 'small go', 'Allow');
-  for (const [b, yes] of [[refuse, false], [allow, true]]) { b.type = 'button'; b.addEventListener('click', () => decide(yes, b)); }
+  for (const [b, yes] of [[refuse, false], [allow, true]]) { b.type = 'button'; b.addEventListener('click', () => decide(yes)); }
   allow.title = `Download ${d.from} and open it`;
-  box.append(refuse, allow);
+  row.append(refuse, allow);
+  box.append(row);
   return box;
 }
 // Suggestions it made, each a thread of its own beside its passage (suggest.rs): a list, with how each
