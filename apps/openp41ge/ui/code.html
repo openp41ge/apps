@@ -109,7 +109,9 @@
   #list .tool-text:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
   #list .tool-text:disabled { opacity: 0.6; }
   #list .tool-text:focus-visible, #list .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  #list .list { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior-y: contain; margin: 0; padding: 0 0 0 8px; list-style: none; }
+  /* (Its top as every column list's, columns.js: room above the first row for the fade, so at rest it
+     fades nothing. Without it the first row sat under the fade: the user saw it, 2026-12-25.) */
+  #list .list { flex: 1; min-height: 0; overflow: hidden scroll; overscroll-behavior-y: contain; margin: -8px 0 0; padding: 12px 0 0 8px; list-style: none; }
   #list .item { position: relative; border-radius: 8px; }
   #list .item + .item { margin-top: 2px; }
   #list .item:hover, #list .item:has(.row[aria-pressed="true"]) { background: var(--hover); }

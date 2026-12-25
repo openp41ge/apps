@@ -274,10 +274,18 @@ listen('repos-changed', ({ payload }) => {
 // tinted (the user's choices, 2026-12-23). A commit chosen is the one the AI reads, should it be asked
 // to fill this card (`code-chosen`, to the window).
 
-// What the user calls this card to their AI, from its view's label (v-13: #13), as the AI's told
-// (reading.rs's card_number). (The user's choice, 2026-12-23: the AI opens a repository in a card,
-// never the user, who's told the card's number to give it.)
-const NUMBER = `#${VIEW.split('-').pop()}`;
+// What the user calls this card to their AI, as the AI's told (reading.rs's card_number): its number,
+// kept with it for good, which the window tells it (bar.html's numberOf; the user's choice,
+// 2026-12-25). (The user's choice, 2026-12-23: the AI opens a repository in a card, never the user,
+// who's told the card's number to give it.) Each place it's shown changes with it.
+let NUMBER = '';
+const numberHere = () => el('span', 'card-number', NUMBER);
+listen('card-number', ({ payload }) => {
+  if (payload?.view !== VIEW || !payload.number || payload.number === NUMBER) return;
+  NUMBER = payload.number;
+  for (const n of document.querySelectorAll('.card-number')) n.textContent = NUMBER;
+});
+emitTo('main', 'card-number-ask', { view: VIEW });
 const list = document.getElementById('list');
 let repos = [], cards = [];
 listen('repos-changed', async ({ payload }) => { repos = await invoke('repos').catch(() => payload ?? []); if (!DOC) drawList(); });
@@ -292,7 +300,8 @@ listen('library-changed', async () => { if (DOC) return; cards = await invoke('c
 // A block of text to copy, with its button top right, which says it's copied for a moment.
 const COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
 const COPIED = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-function copyable(text) {
+// (Its words, and a number in them that may change: copied as they are then.)
+function copyable(...parts) {
   const box = el('div', 'eg'), b = el('button');
   b.type = 'button';
   b.innerHTML = COPY;
@@ -301,16 +310,18 @@ function copyable(text) {
   let back = 0;
   b.addEventListener('click', async (e) => {
     e.stopPropagation();
-    try { await navigator.clipboard.writeText(text); } catch { return; }
+    try { await navigator.clipboard.writeText(pre.textContent); } catch { return; }
     b.innerHTML = COPIED;
     b.title = 'Copied';
     clearTimeout(back);
     back = setTimeout(() => { b.innerHTML = COPY; b.title = 'Copy'; }, 1500);
   });
-  box.append(el('pre', 'mono', text), b);
+  const pre = el('pre', 'mono');
+  pre.append(...parts);
+  box.append(pre, b);
   return box;
 }
-const numbered = () => { const b = el('b', 'number mono', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
+const numbered = () => { const b = el('b', 'number mono card-number', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
 
 const svg = (paths) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const ICONS = {
@@ -481,7 +492,7 @@ function drawList() {
       const say = words(l, 'In a thread in this tab, ask it to open a repository in card ', numbered(), ', from its web address or a folder on this Mac, and what you’d like to understand.');
       say.classList.add('lead');
       const eg = el('li', 'say');
-      eg.append(copyable(`Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`));
+      eg.append(copyable('Open github.com/owner/name in card ', numberHere(), ', and show what runs when someone signs in.'));
       l.append(eg);
       words(l, PRIVACY).classList.add('fine');
       return;
@@ -593,7 +604,7 @@ function commitColumn(one, commit, readable) {
     const box = el('li', 'another');
     const say = el('p');
     say.append('Ask your AI in a thread in this tab, and it fills this card, ', numbered(), `, at ${short(commit)}:`);
-    box.append(el('b', '', one.cards.some((x) => x.commit === commit) ? 'Another of this commit' : 'A code card of this commit'), say, copyable(`In card ${NUMBER}, show what runs when a message is sent.`), el('p', 'fine', PRIVACY));
+    box.append(el('b', '', one.cards.some((x) => x.commit === commit) ? 'Another of this commit' : 'A code card of this commit'), say, copyable('In card ', numberHere(), ', show what runs when a message is sent.'), el('p', 'fine', PRIVACY));
     l.append(box);
   });
 }

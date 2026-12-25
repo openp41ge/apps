@@ -2522,7 +2522,11 @@ function tellHead(t, f) {
   if (told[card.id] === key) return;
   told[card.id] = key;
   window.__TAURI__.event.emitTo(card.head, 'head-state', state);
+  tellNumber(card);
 }
+// Its number, to its own page too, which says it (code.js), and when that page asks.
+const tellNumber = (card) => { if (card.number != null) window.__TAURI__.event.emitTo(card.view, 'card-number', { view: card.view, number: `#${card.number}` }); };
+listen('card-number-ask', ({ payload }) => { const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload?.view); if (card) tellNumber(card); });
 // --- A card's menu (the user's choice, 2026-12-14: its ⋯ button, as Chrome's menu): Keep in
 // front (pinned), and its page's zoom; menu.html, in a window of its own under the button.
 const MENU = { w: 260, h: 160 };
