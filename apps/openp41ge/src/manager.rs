@@ -53,7 +53,9 @@ pub struct Card { pub view: String, pub tab: String, pub kind: String, pub title
   /// The repository a code card waiting to be filled is for (repo.rs), opened in it by the AI.
   #[serde(default)] pub repo: Option<String>,
   /// And the commit in it the user chose in its list, if not the newest (code.js).
-  #[serde(default)] pub commit: Option<String> }
+  #[serde(default)] pub commit: Option<String>,
+  /// Its number, kept with it for good (bar.html's numberOf).
+  #[serde(default)] pub number: Option<u64> }
 static CARDS: Mutex<Vec<Card>> = Mutex::new(Vec::new());
 /// A tab's documents: its PDFs, its Markdown (`note`) and its tables, which its threads can read.
 /// A tab's empty cards: Markdown, table and diagram cards with no document in them yet (their lists),

@@ -47,7 +47,7 @@ fn empty_kind_words(card: &Card) -> &'static str { match crate::manager::empty_o
 pub struct Repo { pub name: String, pub repo: String, pub commit: String, pub called: String }
 /// What the user sees an empty code card called, from its view's label (v-13: #13), to tell their AI
 /// which card to open a repository in (the user's choice, 2026-12-23).
-pub fn card_number(card: &Card) -> String { format!("#{}", card.view.rsplit('-').next().unwrap_or(&card.view)) }
+pub fn card_number(card: &Card) -> String { card.number.map_or_else(|| format!("#{}", card.view.rsplit('-').next().unwrap_or(&card.view)), |n| format!("#{n}")) }
 
 /// Whose work it is: the thread it's for, the AI doing it, and the task.
 pub struct Who { pub thread: String, pub ai: String, pub run: String }
