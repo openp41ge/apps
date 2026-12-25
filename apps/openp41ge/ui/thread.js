@@ -143,7 +143,7 @@ function repoAskLine(m, d) {
   head.append(el('b', '', 'Download a repository'));
   const where = el('code', 'where', d.from);
   box.append(head, where);
-  if (d.card) box.append(el('p', 'into', `Into the code card ${d.card}`));
+  box.append(el('p', 'into', `Kept with this Mac’s other repositories, for any card to read${d.card ? `, and shown in code card ${d.card}` : ''}.`));
   if (d.what === 'asked-repo') {
     const at = d.at ? `, ${new Date(d.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
     head.append(el('span', `state ${d.state}`, `${d.state === 'allowed' ? 'Allowed' : 'Refused'}${at}`));
