@@ -546,8 +546,10 @@ impl Desk {
       again = match again.filter(|r| r["state"] == "ready") { Some(r) => { let id = r["id"].as_str().unwrap_or(""); Some(crate::repo::fetch(app, id, &crate::code::commits_of(app, id)).map_err(|e| format!("its latest couldn’t be got: {e}"))?) } None => None };
     }
     let before = again.is_some();
-    // A new download only once the user allows it (the user's choice, 2026-12-25): a card under the
-    // reply shows exactly where from, with Allow and Refuse, so the AI can't be led by something it
+    // A new download the AI asks for happens only once the user allows it (the user's choice,
+    // 2026-12-25: what an agent attempts needs approval, never what the user does themselves in a code
+    // card, such as downloading one again or getting its latest). A card under the reply shows exactly
+    // where from, with Allow and Refuse, so the AI can't be led by something it
     // read to fetch from, or send what it read to, a place the user never agreed to. The card says
     // whether the user gave that address themselves. (Later: domains, or GitHub and GitLab users and
     // organisations, the user lets through without asking.)
