@@ -3570,6 +3570,15 @@ function beginVariation(card) {
   if (!tab()?.cards.includes(card)) return;
   openNew('thread', f ? [f.x + f.w - FLOATS.thread.w - 2 * GAP, TOP + f.y + f.h - h - 60] : null, { say: words, send: !card.apart });
 }
+// What's asked in an empty code card's box (code.js, the user's choice, 2026-12-25): a thread over its
+// right, as a variation's is, with those words sent to the tab's AI (or waiting, if the tab has none
+// chosen yet).
+listen('thread-from-card', ({ payload }) => {
+  const t = tab(), card = t?.cards.find((c) => c.view === payload?.view);
+  if (!card || !payload.words) return;
+  const f = lastFrames.find((o) => o.card.id === card.id), { h } = FLOATS.thread;
+  openNew('thread', f ? [f.x + f.w - FLOATS.thread.w - 2 * GAP, TOP + f.y + f.h - h - 60] : null, { say: payload.words, send: true });
+});
 // ⌘N (the File menu's New Card…) brings the new cards up, or puts them away; the menus' others open one.
 listen('new-card', ({ payload }) => {
   if (payload?.type) return openNew(payload.type, payload.at);

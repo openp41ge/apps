@@ -131,6 +131,13 @@
   /* (The user's choice, 2026-12-25: no "Repositories" heading over it, and the words across the card's
      whole width, not left at its side; scrolling, still, if the card's too short.) */
   #list .welcome .head { display: none; }
+  #list .ask-ai { display: flex; align-items: flex-end; gap: 8px; margin: 8px 0 0; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--seg); }
+  #list .ask-ai:focus-within { border-color: var(--accent); }
+  #list .ask-ai textarea { flex: 1; min-width: 0; max-height: 200px; margin: 0; padding: 4px 0; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 1.45; -webkit-user-select: text; user-select: text; cursor: text; }
+  #list .ask-ai textarea::placeholder { color: var(--faint); }
+  #list .ask-ai .send { flex: none; height: 28px; padding: 0 12px; border-radius: 7px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  #list .ask-ai .send:disabled { opacity: 0.45; cursor: default; }
+  #list .ask-ai .send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #list .welcome .list { padding: 16px 8px; }
   #list .welcome .tools:empty { display: none; }
   #list .welcome .list { overflow-y: auto; }
