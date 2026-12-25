@@ -310,38 +310,6 @@ function copyable(text) {
   box.append(el('pre', 'mono', text), b);
   return box;
 }
-// A box to ask the AI from, in an empty code card (the user's choice, 2026-12-25): what's written in it
-// starts a thread in this tab, in a thread card beside this one, to the tab's AI (as one typed there
-// would be), with this card's number said if it isn't. Made once, so what's typed outlives a redraw.
-let askBox = null;
-function askAi() {
-  if (askBox) return askBox;
-  const form = el('form', 'ask-ai'), field = el('textarea'), bar = el('div', 'bar'), send = el('button', 'start');
-  field.placeholder = `Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`;
-  field.setAttribute('aria-label', 'Ask your AI');
-  field.spellcheck = true;
-  send.type = 'submit';
-  send.title = 'Start a thread';
-  send.setAttribute('aria-label', 'Start a thread');
-  send.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
-  const fit = () => { field.style.height = 'auto'; field.style.height = `${field.scrollHeight}px`; send.disabled = !field.value.trim(); };
-  field.addEventListener('input', fit);
-  let wide = 0;
-  new ResizeObserver(() => { if (field.clientWidth !== wide) { wide = field.clientWidth; fit(); } }).observe(field);
-  field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const words = field.value.trim();
-    if (!words) return;
-    emitTo('main', 'thread-from-card', { view: VIEW, words: words.includes(NUMBER) ? words : `${words}\n\n(In card ${NUMBER}.)` });
-    field.value = '';
-    fit();
-  });
-  bar.append(send);
-  form.append(field, bar);
-  fit();
-  return (askBox = form);
-}
 const numbered = () => { const b = el('b', 'number mono', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
 
 const svg = (paths) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -510,11 +478,11 @@ function drawList() {
   shown.push({ ...column('root:', 'Repositories', (l) => {
     if (!all.length) {
       words(l, 'Code cards are made by your AI, which explains a repository’s code in parts: a file’s, or what runs, in order, across files.');
-      const say = words(l, 'Ask it to open a repository in card ', numbered(), ', from its web address or a folder on this Mac, and what you’d like to understand. It starts a thread in this tab.');
+      const say = words(l, 'In a thread in this tab, ask it to open a repository in card ', numbered(), ', from its web address or a folder on this Mac, and what you’d like to understand.');
       say.classList.add('lead');
-      const field = el('li', 'say');
-      field.append(askAi());
-      l.append(field);
+      const eg = el('li', 'say');
+      eg.append(copyable(`Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`));
+      l.append(eg);
       words(l, PRIVACY).classList.add('fine');
       return;
     }
