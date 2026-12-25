@@ -316,13 +316,18 @@ function copyable(text) {
 let askBox = null;
 function askAi() {
   if (askBox) return askBox;
-  const form = el('form', 'ask-ai'), field = el('textarea'), send = el('button', 'send', 'Start a thread');
-  field.rows = 2;
+  const form = el('form', 'ask-ai'), field = el('textarea'), bar = el('div', 'bar'), send = el('button', 'start');
   field.placeholder = `Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`;
   field.setAttribute('aria-label', 'Ask your AI');
+  field.spellcheck = true;
   send.type = 'submit';
+  send.title = 'Start a thread';
+  send.setAttribute('aria-label', 'Start a thread');
+  send.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
   const fit = () => { field.style.height = 'auto'; field.style.height = `${field.scrollHeight}px`; send.disabled = !field.value.trim(); };
   field.addEventListener('input', fit);
+  let wide = 0;
+  new ResizeObserver(() => { if (field.clientWidth !== wide) { wide = field.clientWidth; fit(); } }).observe(field);
   field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -332,7 +337,8 @@ function askAi() {
     field.value = '';
     fit();
   });
-  form.append(field, send);
+  bar.append(send);
+  form.append(field, bar);
   fit();
   return (askBox = form);
 }
@@ -509,6 +515,10 @@ function drawList() {
       const field = el('li', 'say');
       field.append(askAi());
       l.append(field);
+      words(l, 'Or, for an AI elsewhere, copy this:').classList.add('fine');
+      const eg = el('li', 'say');
+      eg.append(copyable(`Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`));
+      l.append(eg);
       words(l, PRIVACY).classList.add('fine');
       return;
     }
