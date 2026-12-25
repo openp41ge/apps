@@ -515,10 +515,6 @@ function drawList() {
       const field = el('li', 'say');
       field.append(askAi());
       l.append(field);
-      words(l, 'Or copy this into a thread already open in this tab:').classList.add('fine');
-      const eg = el('li', 'say');
-      eg.append(copyable(`Open github.com/owner/name in card ${NUMBER}, and show what runs when someone signs in.`));
-      l.append(eg);
       words(l, PRIVACY).classList.add('fine');
       return;
     }
