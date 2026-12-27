@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Records and reports · the openp41ge harness</title>
+  <meta name="description" content="What a business is handed of each run: every event to its record tool, and a report when a run stops or fails.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/records.html">
+  <link rel="alternate" type="text/markdown" href="records.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html" aria-current="page">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>Records and reports</h1>
+<p>What a business is handed of each run: every event to its record tool, and a report when a run stops or fails.</p>
+<p>The harness keeps no business's data. Each run's events go to a tool of the business's own, which keeps them wherever, for as long as, and seen by whoever the business decides.</p>
+<h2 id="the-record-tool-record-to">The record tool (<code>record_to</code>)</h2>
+<p>Every agent names a record tool of its set's: <code>record_to: server.tool</code>, a tool whose kind is <code>record</code>. The manager hands it each event of every run, in order, before the run goes on. The model is never offered it.</p>
+<p>It's called with:</p>
+<pre><code class="language-json">{
+  &quot;run&quot;: &quot;20261227T040000Z-a1b2c3&quot;,
+  &quot;set&quot;: &quot;example-shop&quot;,
+  &quot;agent&quot;: &quot;nightly-check&quot;,
+  &quot;seq&quot;: 0,
+  &quot;event&quot;: {&quot;type&quot;: &quot;started&quot;, &quot;at&quot;: &quot;...&quot;, &quot;...&quot;: &quot;...&quot;}
+}</code></pre>
+<ul><li><code>seq</code> counts the run's events from 0. A run's events go over one connection, and one that fails is tried again, three times in all, with the same <code>seq</code>: keep a repeated <code>run</code> and <code>seq</code> once, as the first may have been taken and only its answer lost.</li><li>An event it still can't take stops the run, so no action happens unrecorded.</li><li>What an event holds follows the agent's <code>keep</code>: an agent that reads sensitive data can leave its results, arguments or thinking out of its record.</li></ul>
+<p>Events include <code>started</code> (trigger, model, tools, policies, system prompt), <code>user</code> (the run's opening line), <code>model</code> (what the model said, its thinking and tool calls), <code>tool_call</code> (with its review), <code>tool_result</code>, <code>result_review</code>, <code>connections_review</code>, <code>reply</code> (with its review), <code>refused</code> (a call to a tool it doesn't have), <code>step_limit</code>, <code>stopped</code>, <code>error</code> and <code>ended</code> (status, times and counts).</p>
+<h2 id="the-report-tool-report-to">The report tool (<code>report_to</code>)</h2>
+<p>An agent may also name a report tool of its set's: <code>report_to: server.tool</code>, a tool whose kind is <code>report</code>. It's optional. When one of the agent's runs stops or fails, the manager calls it once, as the run ends, with:</p>
+<pre><code class="language-json">{
+  &quot;run&quot;: &quot;20261227T040000Z-a1b2c3&quot;,
+  &quot;set&quot;: &quot;example-shop&quot;,
+  &quot;agent&quot;: &quot;nightly-check&quot;,
+  &quot;status&quot;: &quot;stopped&quot;,
+  &quot;trigger&quot;: &quot;schedule&quot;,
+  &quot;started&quot;: &quot;...&quot;,
+  &quot;finished&quot;: &quot;...&quot;,
+  &quot;stopped&quot;: {
+    &quot;at&quot;: &quot;...&quot;,
+    &quot;what&quot;: &quot;result&quot;,
+    &quot;tool&quot;: &quot;logs.read_entries&quot;,
+    &quot;policies&quot;: [&quot;openp41ge/injection&quot;]
+  },
+  &quot;error&quot;: null,
+  &quot;link&quot;: &quot;https://&lt;the panel&gt;/#runs/example-shop/20261227T040000Z-a1b2c3&quot;
+}</code></pre>
+<ul><li><code>status</code> is <code>stopped</code> or <code>failed</code>. <code>stopped</code> says at what (<code>tool_call</code>, <code>connections</code>, <code>result</code> or <code>reply</code>), which tool and which policies; <code>error</code> is the failure, cut to 300 characters.</li><li><code>link</code> opens the run in the panel, if the harness knows the panel's address.</li><li>Never what the run read or said. Finished runs aren't reported.</li><li>The business decides who hears and how: email, a chat, a phone. The harness knows nothing of its people or channels.</li><li>A report is tried a few times. One that still can't be made is logged, and changes nothing about the run. A run that fails before its tool servers are ready can't be reported, as the report tool is one of them.</li></ul>
+      <footer>This page as <a href="records.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/records.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

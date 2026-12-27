@@ -1,0 +1,53 @@
+/* The docs' look (openp41ge.dev/docs): the website's palette, a list of pages beside each page.
+   The harness's pages are built from its repo (openp41ge/harness, docs/build.mjs). */
+:root {
+  color-scheme: light;
+  --bg: #f8f8fa; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --border: #d6d6dc;
+  --blue: #2f6fde; --blue-soft: #e3ecfb; --code-bg: #f0f0f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0c0c0e; --card: #18181b; --text: #f2f2f4; --muted: #a1a1a8; --border: #3a3a3f;
+    --blue: #6b9bf2; --blue-soft: #1f2c44; --code-bg: #1b1b1e;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--blue); }
+.top { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center; padding: 12px 20px; background: var(--bg); border-bottom: 1px solid var(--border); font-size: 15px; }
+.top a { color: var(--text); text-decoration: none; }
+.top a:hover { color: var(--blue); }
+.top .brand { font-weight: 700; margin-right: 8px; }
+.top span { color: var(--muted); }
+.layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 40px; max-width: 1100px; margin: 0 auto; padding: 32px 20px 64px; }
+nav ul { list-style: none; margin: 0; padding: 0; position: sticky; top: 76px; }
+nav li a { display: block; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14.5px; }
+nav li a:hover { background: var(--blue-soft); }
+nav li a[aria-current="page"] { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+main { min-width: 0; max-width: 800px; }
+h1 { font-size: 34px; line-height: 1.2; margin: 0 0 16px; }
+h2 { font-size: 23px; margin: 40px 0 12px; padding-top: 8px; }
+h3 { font-size: 18px; margin: 28px 0 8px; }
+p, ul, ol { margin: 12px 0; }
+li { margin: 4px 0; }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); border-radius: 5px; padding: 1px 5px; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.5; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.table { overflow-x: auto; margin: 16px 0; border: 1px solid var(--border); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+th { background: var(--card); font-weight: 600; }
+tr:last-child td { border-bottom: none; }
+blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--border); color: var(--muted); }
+footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 24px 0; }
+.card { display: block; padding: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; color: var(--text); text-decoration: none; }
+.card:hover { border-color: var(--blue); }
+.card h2 { margin: 0 0 6px; padding: 0; font-size: 20px; }
+.card p { margin: 0; color: var(--muted); }
+.soon { color: var(--muted); }
+@media (max-width: 760px) {
+  .layout { grid-template-columns: 1fr; gap: 16px; padding-top: 20px; }
+  nav ul { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+}

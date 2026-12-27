@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The config API and tokens · the openp41ge harness</title>
+  <meta name="description" content="How a business applies its set, sends its secrets, and gets the token it does both with.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/config-api.html">
+  <link rel="alternate" type="text/markdown" href="config-api.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html" aria-current="page">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>The config API and tokens</h1>
+<p>How a business applies its set, sends its secrets, and gets the token it does both with.</p>
+<p>The config API is served at <code>/apis/harness.openp41ge.dev/v1</code> on the panel's address (HTTPS, port 8443), on the harness's local network only: a service outside that network, such as a hosted CI, can't reach it, so a business's push runs from a computer on it. Every call takes a token: <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+<h2 id="tokens">Tokens</h2>
+<p>There are two kinds:</p>
+<ul><li><strong>A set's token</strong> reaches that set alone: applying it, its secrets, reading its manifests and the policies. It's made in the admin panel's <strong>Sets</strong> section, with a note of what it's for, and shown once, as it's made: the harness keeps only its hash, so it can't be shown again. Keep it where the push runs, never in a repo, and revoke it in the panel when it's done with.</li><li><strong>The admin token</strong> can do everything, including making sets and their tokens. It's made by the harness on first start and stays on its host; a deployment's scripts read it over ssh when they need it.</li></ul>
+<p>For a push run from the deployment's own computer, its <code>deploy/grant.sh</code> makes a set's token for that one push and revokes it straight after, so no token is kept at all.</p>
+<p>Wrong tokens are slowed down, as wrong passwords are, and every change is logged without values.</p>
+<h2 id="calls">Calls</h2>
+<div class="table"><table><thead><tr><th>Call</th><th>Who</th><th>What</th></tr></thead><tbody><tr><td><code>PUT /sets/{set}</code></td><td>its token</td><td>Applies all of the set, all or nothing: the manifests are checked as the manager reads them, and its images pulled. <code>?dryRun=true</code> only says what would change; <code>?prune=true</code> lets it remove what isn't sent.</td></tr><tr><td><code>GET /sets/{set}</code></td><td>its token</td><td>The set's manifests, as applied.</td></tr><tr><td><code>GET /sets</code></td><td>any</td><td>The sets the token reaches.</td></tr><tr><td><code>PUT /sets/{set}/secrets/{name}</code></td><td>its token</td><td>A credential, up to 64 KiB, mounted read-only into the set's tool servers. Never returned.</td></tr><tr><td><code>GET /sets/{set}/secrets</code></td><td>its token</td><td>Each credential's name, whether it's set and since when.</td></tr><tr><td><code>DELETE /sets/{set}/secrets/{name}</code></td><td>its token</td><td>Removes one.</td></tr><tr><td><code>POST /sets</code> <code>{&quot;name&quot;}</code>, <code>DELETE /sets/{set}</code></td><td>admin</td><td>Makes or removes a set.</td></tr><tr><td><code>POST /sets/{set}/tokens</code>, <code>GET</code> it, <code>DELETE .../tokens/{id}</code></td><td>admin</td><td>Issues a set's token (shown once), lists or revokes them.</td></tr><tr><td><code>GET /policies</code>, <code>GET /policies/{namespace}/{name}</code></td><td>any</td><td>The policies, and one's text.</td></tr><tr><td><code>PUT /policies/{namespace}/{name}</code>, <code>DELETE</code> it</td><td>admin</td><td>Adds, changes or removes one of the deployment's policies.</td></tr></tbody></table></div>
+<p>A set's own policies aren't sent here: they're <code>Policy</code> manifests in its apply.</p>
+<h2 id="a-push">A push</h2>
+<p>A business's push script sends its secrets, then applies its manifests, given the API's address and a token. The panel uses its own certificate, so pin its public key, or trust it on the computer the push runs from.</p>
+<pre><code class="language-sh">api=https://&lt;the panel's address&gt;:8443/apis/harness.openp41ge.dev/v1
+auth=&quot;Authorization: Bearer $HARNESS_TOKEN&quot;
+
+# Its secrets, from wherever the business keeps them.
+curl -fsS -X PUT -H &quot;$auth&quot; --data-binary @registry-login.json \
+  &quot;$api/sets/example-shop/secrets/registry&quot;
+
+# Check, then apply, all of its manifests at once.
+yaml='Content-Type: application/yaml'
+curl -fsS -X PUT -H &quot;$auth&quot; -H &quot;$yaml&quot; --data-binary @manifests.yaml \
+  &quot;$api/sets/example-shop?dryRun=true&quot;
+curl -fsS -X PUT -H &quot;$auth&quot; -H &quot;$yaml&quot; --data-binary @manifests.yaml \
+  &quot;$api/sets/example-shop&quot;</code></pre>
+<p>The answer says what was added, changed and removed. An apply that would remove something is refused unless it's given <code>?prune=true</code>. Applying a set starts nothing: its agents run when their triggers fire. The harness's own demo, in its repo under <code>demo/</code>, is a complete example.</p>
+      <footer>This page as <a href="config-api.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/config-api.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

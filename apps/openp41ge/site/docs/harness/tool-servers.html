@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Writing a tool server · the openp41ge harness</title>
+  <meta name="description" content="A tool server is a business's own image that gives its agents their tools over MCP: what it must serve, the container it runs in, its credentials and its way out.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/tool-servers.html">
+  <link rel="alternate" type="text/markdown" href="tool-servers.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html" aria-current="page">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>Writing a tool server</h1>
+<p>A tool server is a business's own image that gives its agents their tools over MCP: what it must serve, the container it runs in, its credentials and its way out.</p>
+<h2 id="what-it-serves">What it serves</h2>
+<ul><li><strong>MCP over streamable HTTP</strong> at <code>http://&lt;its host&gt;:8000/mcp</code>. Only the manager talks to it: an agent never reaches a tool server, and the model only sees the tools the manifest lists.</li><li><strong>A healthcheck</strong> on the same port, at the path its manifest gives (such as <code>/health</code>), answered 2xx once it's ready. A run waits for it (60 seconds unless <code>timeout_seconds</code> says otherwise) before the agent starts.</li><li><strong>Each tool listed in its manifest</strong>, with a description the model reads and a valid JSON Schema for its input. Tools it serves but the manifest doesn't list are never offered. Called without its required arguments, a tool must refuse rather than run.</li><li><strong>A record tool</strong> (kind <code>record</code>) that takes <code>{run, set, agent, seq, event}</code> and keeps a repeat of the same <code>run</code> and <code>seq</code> once, and optionally <strong>a report tool</strong> (kind <code>report</code>), told when a run stops or fails (<a href="records.html">Records and reports</a>).</li></ul>
+<p>Tool servers fetch and record. They never call a model, and never act as an agent: a tool returns data, and the agent decides what to do with it.</p>
+<h2 id="its-container">Its container</h2>
+<p>Every tool server runs from the harness's own template, which no config can change:</p>
+<ul><li>a read-only file system with a small writable <code>/tmp</code> (64 MB), running as an unprivileged user (65534), with no capabilities and no new privileges;</li><li>up to 1 GB of memory, 2 CPUs and 128 processes;</li><li>only its set's internal network: no other set's containers, no way out unless it has egress.</li></ul>
+<p>It starts when a run needs it and stops when no live run uses it, so nothing of one run is left in it for the next. What a business keeps between runs goes to its own storage, never the tool server's memory or disk. Two runs using it at once share it.</p>
+<h2 id="its-environment">Its environment</h2>
+<p>It's given its manifest's <code>env</code>, and <code>HARNESS_SET</code> (its set's name), <code>HARNESS_MODEL</code> (the model agents run on) and <code>HARNESS_TOOL_PORT</code> (8000). With egress, <code>HTTPS_PROXY</code> and <code>HTTP_PROXY</code> point at the egress relay.</p>
+<h2 id="credentials">Credentials</h2>
+<p>Its manifest's <code>credentials</code> name secrets of its set, which the business sends through the config API. Each is mounted read-only at <code>/run/secrets/&lt;name&gt;</code>, in that set's tool servers only. A private image's registry login is a credential too (<code>pull_secret</code>), as JSON: <code>{&quot;username&quot;: &quot;...&quot;, &quot;password&quot;: &quot;...&quot;}</code>. Give each credential the least access its job needs: a tool server that reads logs gets a credential that can only read those logs.</p>
+<h2 id="egress">Egress</h2>
+<p>Without <code>egress</code>, a tool server has no way out. With it, it lists the hosts it may reach:</p>
+<pre><code class="language-yaml">egress: [logging.googleapis.com, &quot;api.example.com:8443&quot;, &quot;*.example.org&quot;]</code></pre>
+<p><code>host</code> means port 443, <code>host:port</code> another port, and <code>*.domain</code> any name under one. The tool server reaches them only through the harness's egress relay, an HTTP CONNECT proxy it's pointed at with <code>HTTPS_PROXY</code> (and <code>HTTP_PROXY</code>); most HTTP and gRPC clients follow these, and one that doesn't can't connect at all. On port 443 the TLS handshake must name the same host. The relay never reaches the host's own addresses or a cloud's metadata service, and sees only where each connection goes and how much moves, never what's in it.</p>
+<p>Calls to a tool server with egress run one at a time. After each, what it connected to is reviewed against the call before the agent sees the result: an unexpected host, or more data going out than the call needs, stops the run.</p>
+<h2 id="results">Results</h2>
+<p>What a tool returns is reviewed before the agent reads it, in up to four pieces of 12,000 characters: a longer result stops the run. Return what the job needs, in pages or batches, and never more personal data than the task calls for.</p>
+<h2 id="building-and-naming-its-image">Building and naming its image</h2>
+<p>Build the image in the business's own CI, push it to a registry, and name it in the manifest by digest (<code>name@sha256:&lt;64 hex digits&gt;</code>). The harness pulls it when the set is applied, and refuses the apply if it can't. Check the built image with the <a href="compat-package.html">compatibility package</a> first.</p>
+      <footer>This page as <a href="tool-servers.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/tool-servers.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

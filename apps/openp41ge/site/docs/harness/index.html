@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The openp41ge harness · docs</title>
+  <meta name="description" content="Business agents on your own hardware, with local models: each agent sealed in a container, its every action checked by a reviewer model against policies in plain language, and the run stopped at the first finding.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/">
+  <link rel="alternate" type="text/markdown" href="index.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./" aria-current="page">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>The openp41ge harness</h1>
+<p>Business agents on your own hardware, with local models: each agent sealed in a container, its every action checked by a reviewer model against policies in plain language, and the run stopped at the first finding.</p>
+<p>The harness runs agents for businesses and personal tasks on hardware you control. An agent does one job, written once as its instructions, and runs when its trigger fires (a schedule, or by hand from the admin panel). It reaches the world only through tool servers its business provides, and everything going into it and out of it is reviewed before it happens. The harness keeps no business's data: each run's record goes to a tool of the business's own.</p>
+<p>It's open source (MIT) at <a href="https://github.com/openp41ge/harness">github.com/openp41ge/harness</a>.</p>
+<h2 id="these-docs">These docs</h2>
+<ul><li><a href="how-it-works.html">How it works</a>: what runs where, and what a run is.</li><li><a href="manifests.html">Sets, tool servers and agents</a>: the manifests a business applies.</li><li><a href="reviews.html">Reviews and stops</a>: what's reviewed, and why any finding stops the run.</li><li><a href="policies.html">Policies</a>: the harness's own, a set's own, and how to write one.</li><li><a href="records.html">Records and reports</a>: what a business is handed of each run.</li><li><a href="tool-servers.html">Writing a tool server</a>: MCP, healthchecks, credentials and egress.</li><li><a href="config-api.html">The config API and tokens</a>: applying a set, its secrets and its tokens.</li><li><a href="compat-package.html">The compatibility package</a>: checking manifests and tool servers first.</li><li><a href="running.html">Running a harness</a>: deploying one of your own.</li></ul>
+<p>Each page is also served as Markdown, at the same address ending <code>.md</code>, for tools and AI agents to read. The manifests' JSON Schemas are at <a href="https://openp41ge.dev/harness/schemas/v1/manifest.schema.json">openp41ge.dev/harness/schemas/v1/</a>.</p>
+      <footer>This page as <a href="index.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/index.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

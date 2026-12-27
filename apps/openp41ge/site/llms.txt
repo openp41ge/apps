@@ -1,0 +1,27 @@
+# openp41ge
+
+> openp41ge makes a web browser for the Mac, and the openp41ge harness: business agents on your own hardware, with local models, each sealed in a container, every action reviewed against policies in plain language, and the run stopped at the first finding.
+
+Every harness page below is Markdown; each is also served as HTML at the same address ending .html (index.html for the overview).
+
+## Harness
+
+- [Overview](https://openp41ge.dev/docs/harness/index.md): Business agents on your own hardware, with local models: each agent sealed in a container, its every action checked by a reviewer model against policies in plain language, and the run stopped at the first finding.
+- [How it works](https://openp41ge.dev/docs/harness/how-it-works.md): What runs where, what a run is, and what the harness keeps.
+- [Sets, tool servers and agents](https://openp41ge.dev/docs/harness/manifests.md): The manifests a business applies to a harness: a Set, its Policies, its ToolServers and its Agents.
+- [Reviews and stops](https://openp41ge.dev/docs/harness/reviews.md): Everything going into an agent and out of it is reviewed against policies, and any finding stops the run.
+- [Policies](https://openp41ge.dev/docs/harness/policies.md): What the reviewer checks actions against: the harness's own, a set's own, and how to write one.
+- [Records and reports](https://openp41ge.dev/docs/harness/records.md): What a business is handed of each run: every event to its record tool, and a report when a run stops or fails.
+- [Writing a tool server](https://openp41ge.dev/docs/harness/tool-servers.md): A tool server is a business's own image that gives its agents their tools over MCP: what it must serve, the container it runs in, its credentials and its way out.
+- [The config API and tokens](https://openp41ge.dev/docs/harness/config-api.md): How a business applies its set, sends its secrets, and gets the token it does both with.
+- [The compatibility package](https://openp41ge.dev/docs/harness/compat-package.md): @openp41ge/harness-compat-test-utils checks a business's manifests and tool servers against what a harness accepts, before they reach one.
+- [Running a harness](https://openp41ge.dev/docs/harness/running.md): Deploying a harness of your own: what it needs, its settings, and keeping it running.
+
+## Schemas
+
+- [Manifest JSON Schema](https://openp41ge.dev/harness/schemas/v1/manifest.schema.json): the schema for a harness manifest (Set, Policy, ToolServer, Agent), with the others it refers to beside it.
+
+## Optional
+
+- [Apps](https://openp41ge.dev/docs/apps/): documentation for openp41ge's apps, coming soon.
+- [Source](https://github.com/openp41ge/harness): the harness's source, MIT.

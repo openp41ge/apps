@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Running a harness · the openp41ge harness</title>
+  <meta name="description" content="Deploying a harness of your own: what it needs, its settings, and keeping it running.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/running.html">
+  <link rel="alternate" type="text/markdown" href="running.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html" aria-current="page">Running a harness</a></li></ul></nav>
+    <main>
+<h1>Running a harness</h1>
+<p>Deploying a harness of your own: what it needs, its settings, and keeping it running.</p>
+<p>The harness assumes no particular install and no particular model. One deployment is one host, with its settings and any config of its own kept in a repo of the deployment's own, never in the harness's.</p>
+<h2 id="what-it-needs">What it needs</h2>
+<ul><li><strong>A Linux host with Docker</strong> for the manager, the panel, the egress relay, the reviewer's container, and the agents' and tool servers' containers, which the manager starts.</li><li><strong>A model server</strong> for the agents' model: vLLM, or any OpenAI-compatible server, on the host or elsewhere on its network.</li><li><strong>A reviewer model</strong>, served in a container on the host, that judges an action against a policy in plain language and answers in JSON. Choose one suited to judging policies, such as a safety-tuned model.</li><li><strong>A computer to deploy from</strong>, which can reach the host over ssh, with the harness's repo checked out.</li></ul>
+<h2 id="settings">Settings</h2>
+<p>A deployment's settings file (the harness's <code>deploy/settings.example.env</code> describes each):</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What</th></tr></thead><tbody><tr><td><code>HARNESS_SSH_HOST</code>, <code>HARNESS_HOME</code>, <code>HARNESS_UID</code>, <code>HARNESS_DOCKER_GID</code></td><td>the host, the harness's folder on it, and the user and Docker group it runs as</td></tr><tr><td><code>HARNESS_MODEL_URL</code>, <code>HARNESS_MODEL</code></td><td>the agents' model server and model, which every agent runs on</td></tr><tr><td><code>HARNESS_REVIEWER_CONTAINER</code>, <code>HARNESS_REVIEWER_URL</code>, <code>HARNESS_REVIEWER_MODEL</code></td><td>the reviewer's container, address and model</td></tr><tr><td><code>PANEL_HOSTS</code>, <code>PANEL_ADDRESS</code></td><td>the names and addresses the panel's certificate is for, and the address it listens on</td></tr><tr><td><code>HARNESS_PANEL_URL</code></td><td>the panel's address as people reach it, for links in run reports (optional)</td></tr><tr><td><code>HARNESS_CONFIG_DIR</code></td><td>the deployment's own sets, if any (optional)</td></tr><tr><td><code>HARNESS_POLICY_DIRS</code></td><td>folders of policies to apply: <code>default</code> is the harness's own (optional)</td></tr><tr><td><code>HARNESS_DRAIN_SECONDS</code></td><td>how long a deploy waits for live runs to finish: 1800 unless set</td></tr><tr><td><code>HARNESS_RUN_LOG_DAYS</code></td><td>how many days the run log keeps each run: 30 unless set, 0 for none</td></tr></tbody></table></div>
+<h2 id="deploying">Deploying</h2>
+<pre><code class="language-sh">deploy/deploy.sh &lt;settings file&gt;</code></pre>
+<p>It copies the harness to the host, builds its image, runs its tests in the image (and stops if they fail), drains the manager (live runs finish, nothing new starts), starts the new containers, and applies the policies and the deployment's own sets. If runs are still going when the drain's time runs out, the deploy stops and the harness carries on, unless it's given <code>--force</code>.</p>
+<p>The first time, the panel writes a one-time setup code to its own log (<code>docker logs harness-panel</code>), which sets its password. The panel makes its own certificate: trust it on the computers that use the panel, and pin its key in push scripts.</p>
+<h2 id="businesses">Businesses</h2>
+<p>A deployment doesn't hold businesses' config. Make each business's set in the panel's <strong>Sets</strong> section, and a token for it; the business applies its own set with that token, from its own repo (<a href="config-api.html">The config API and tokens</a>). When its agents go live is the business's call.</p>
+<h2 id="on-the-host">On the host</h2>
+<pre><code>$HARNESS_HOME/app       the harness, copied by each deploy
+$HARNESS_HOME/config    the applied config: a git repo, each apply committed
+$HARNESS_HOME/run       one folder per live run, holding its socket
+$HARNESS_HOME/secrets   &lt;set&gt;/&lt;credential&gt;, for that set's tool servers only
+$HARNESS_HOME/api       the admin token, and the hashes of sets' tokens
+$HARNESS_HOME/state     the manager's own running state, and the run log
+$HARNESS_HOME/panel     the password's hash and the panel's certificate</code></pre>
+<p>If the config is lost, applying each set again puts every agent back.</p>
+      <footer>This page as <a href="running.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/running.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

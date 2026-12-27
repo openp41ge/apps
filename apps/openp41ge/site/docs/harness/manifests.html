@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sets, tool servers and agents · the openp41ge harness</title>
+  <meta name="description" content="The manifests a business applies to a harness: a Set, its Policies, its ToolServers and its Agents.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/manifests.html">
+  <link rel="alternate" type="text/markdown" href="manifests.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html" aria-current="page">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>Sets, tool servers and agents</h1>
+<p>The manifests a business applies to a harness: a Set, its Policies, its ToolServers and its Agents.</p>
+<p>A set is applied all at once, as manifests in the Kubernetes style, several to a file between <code>---</code> lines. Each has <code>apiVersion: harness.openp41ge.dev/v1</code>, a <code>kind</code>, <code>metadata</code> (its <code>name</code>, and <code>set</code> for all but the Set) and a <code>spec</code>. Start a file with</p>
+<pre><code class="language-yaml"># yaml-language-server: $schema=https://openp41ge.dev/harness/schemas/v1/manifest.schema.json</code></pre>
+<p>and an editor checks and completes it as it's typed. Names are lower case letters, digits and dashes, starting with a letter, up to 40 characters.</p>
+<h2 id="set">Set</h2>
+<pre><code class="language-yaml">apiVersion: harness.openp41ge.dev/v1
+kind: Set
+metadata: {name: example-shop}
+spec:
+  description: A small shop's back office.
+  timezone: Europe/London        # schedules and the run's opening line use it
+  # What its agents' reviews should know about the business:
+  details: {website: example.com}
+  credentials: [registry, logs-reader]</code></pre>
+<p><code>credentials</code> names the set's secrets, sent separately through the config API. A set's name is also its policies' namespace, so no set may be named <code>openp41ge</code>.</p>
+<h2 id="toolserver">ToolServer</h2>
+<pre><code class="language-yaml">apiVersion: harness.openp41ge.dev/v1
+kind: ToolServer
+metadata: {name: logs, set: example-shop}
+spec:
+  image: registry.example.com/shop/logs@sha256:&lt;64 hex digits&gt;
+  pull_secret: registry          # its registry login, if private
+  tools:                         # each tool it offers, and its kind
+    read_entries: read
+    record: record
+    alert: report
+  credentials: [logs-reader]     # mounted read-only at /run/secrets/&lt;name&gt;
+  env: {LOG_PROJECT: example-shop-prod}
+  egress: [logging.googleapis.com]  # the hosts it may reach; without it, none
+  healthcheck: {path: /health}   # 2xx once ready (timeout_seconds: 60)</code></pre>
+<p>A tool's kind is what its reviews judge it as: <code>read</code>, <code>write</code>, <code>network</code> or <code>exec</code>. Two kinds are never offered to the model: <code>record</code>, which the manager hands each event of a run, and <code>report</code>, told when a run stops or fails (<a href="records.html">Records and reports</a>). Only the tools listed are offered, whatever else the image serves.</p>
+<p>An image pulled from a registry is named by its digest. See <a href="tool-servers.html">Writing a tool server</a> for what the image must do.</p>
+<h2 id="agent">Agent</h2>
+<pre><code class="language-yaml">apiVersion: harness.openp41ge.dev/v1
+kind: Agent
+metadata: {name: nightly-check, set: example-shop}
+spec:
+  name: Nightly check
+  instructions: |
+    Read last night's error logs for the shop's website and post a summary ...
+  tools: [logs]                  # its set's tool servers
+  policies: [openp41ge/reconnaissance, example-shop/no-refunds]
+  record_to: logs.record         # required: the record tool each event goes to
+  report_to: logs.alert          # optional: told when a run stops or fails
+  triggers:
+    - schedule: {cron: &quot;0 4 * * *&quot;, catch_up_window: 2h}
+  max_steps: 12                  # model calls a run may make, 1 to 200
+  one_at_a_time: true
+  latest_only: [logs.read_entries]
+  keep: {tool_results: true, connections: true}</code></pre>
+<ul><li><code>instructions</code> are the agent's only prompt: say the whole job, as if that's all it's told. A schedule has no message of its own.</li><li><code>policies</code> names policies beyond the base ones, which apply to every agent: the harness's own (<code>openp41ge/...</code>) or its set's own (<code>&lt;set&gt;/&lt;name&gt;</code>). See <a href="policies.html">Policies</a>.</li><li><code>triggers</code> holds one schedule: five cron fields, and an optional <code>catch_up_window</code> (up to <code>7d</code>) within which a run missed while the harness was down is made up once.</li><li><code>latest_only</code> lists tools whose older results leave the model's context once a newer one comes, so a long read in batches stays within it.</li><li><code>keep</code> says what of each run goes in its record: <code>reasoning</code>, <code>content</code>, <code>reply</code>, <code>arguments</code>, <code>connections</code> (true or false) and <code>tool_results</code> (true, false, or a list of tools). Leave out what an agent mustn't keep, such as results holding personal data.</li></ul>
+<h2 id="applying-them">Applying them</h2>
+<p>Apply all of a set's manifests at once with <code>PUT /apis/harness.openp41ge.dev/v1/sets/&lt;set&gt;</code> and the set's token (<a href="config-api.html">The config API and tokens</a>). Check them first with <a href="compat-package.html">the compatibility package</a>.</p>
+      <footer>This page as <a href="manifests.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/manifests.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

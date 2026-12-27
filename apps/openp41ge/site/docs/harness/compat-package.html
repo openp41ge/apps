@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The compatibility package · the openp41ge harness</title>
+  <meta name="description" content="@openp41ge/harness-compat-test-utils checks a business's manifests and tool servers against what a harness accepts, before they reach one.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/compat-package.html">
+  <link rel="alternate" type="text/markdown" href="compat-package.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html" aria-current="page">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>The compatibility package</h1>
+<p><code>@openp41ge/harness-compat-test-utils</code> checks a business's manifests and tool servers against what a harness accepts, before they reach one.</p>
+<p>A harness checks every apply again whatever was checked before, so the package is for finding out sooner, in a business's own CI or on a laptop. Passing it is the gate for bringing a business's manifests in line: no one needs to look at the changes first.</p>
+<pre><code class="language-sh"># Every YAML file in a folder:
+npx @openp41ge/harness-compat-test-utils manifests harness/
+
+# A tool server's image, started as a harness starts it:
+npx @openp41ge/harness-compat-test-utils tool-server harness/shop.yaml \
+    --name logs --image registry.example.com/shop/logs:candidate \
+    --examples harness/logs.examples.yaml</code></pre>
+<p>Installed (<code>npm i -D @openp41ge/harness-compat-test-utils</code>), the command is <code>harness-compat</code>. It exits 0 when everything passes and 1 when anything fails; <code>--json</code> gives the result as JSON. Its major version follows the manifests' <code>apiVersion</code>: 1.x checks <code>harness.openp41ge.dev/v1</code>.</p>
+<h2 id="manifests">Manifests</h2>
+<p><code>harness-compat manifests</code> checks each manifest against the JSON Schemas (also served at <a href="https://openp41ge.dev/harness/schemas/v1/manifest.schema.json">openp41ge.dev/harness/schemas/v1/</a>), then what a schema can't say:</p>
+<ul><li>an agent names only its own set's tool servers;</li><li>policies are namespaced: those in <code>openp41ge/</code> must be the harness's own, and those in the set's namespace one of its own <code>Policy</code> manifests;</li><li><code>record_to</code> names a tool of kind <code>record</code>, and <code>report_to</code>, if given, one of kind <code>report</code>;</li><li>tool servers use only their set's credentials, and an image with a pull secret is named by its digest;</li><li>a schedule is five cron fields, one trigger an agent, a catch-up window at most 7 days;</li><li>each set comes with its Set, and no set is named <code>openp41ge</code>.</li></ul>
+<p>Each problem names its rule. The harness runs the same shared cases against its own checks, so the two agree.</p>
+<h2 id="tool-servers">Tool servers</h2>
+<p><code>harness-compat tool-server</code> starts the image as a harness does (read-only, no privileges, as user 65534, with its manifest's <code>env</code>, its credentials at <code>/run/secrets/&lt;name&gt;</code> from <code>--secret
+&lt;name&gt;=&lt;file&gt;</code>, and its port published on this computer only), or checks one already running with <code>--url</code>. Docker is needed to start an image. It checks:</p>
+<ul><li>its healthcheck answers 2xx within its timeout;</li><li>it offers exactly the tools its manifest declares, each with a description and a valid input schema;</li><li>a tool called without its required arguments refuses;</li><li>its record tool takes an event, the same event again, and the next;</li><li>your examples, if you give them: calls with what their results should hold.</li></ul>
+<pre><code class="language-yaml"># logs.examples.yaml
+examples:
+  - tool: read_entries
+    arguments: {since: &quot;1h&quot;}
+    # also: matches: &lt;regular expression&gt;
+    expect: {error: false, contains: [&quot;entries&quot;]}
+  - tool: read_entries
+    arguments: {since: &quot;forever&quot;}
+    expect: {error: true}</code></pre>
+<p>A result over 48,000 characters is warned about, as a harness stops a run for one.</p>
+<p>What it can't prove is behaviour: that a <code>read</code> tool changes nothing, or that a tool only returns data. A harness's reviews and each tool's kind cover those as it runs.</p>
+<h2 id="from-code">From code</h2>
+<pre><code class="language-js">import { checkTexts, checkToolServer, schemas, RULES }
+  from '@openp41ge/harness-compat-test-utils';
+
+const { problems } = checkTexts([yamlText]);
+const { ok, checks } = await checkToolServer(spec, { image, examples });</code></pre>
+      <footer>This page as <a href="compat-package.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/compat-package.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>

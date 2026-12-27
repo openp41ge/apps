@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How it works · the openp41ge harness</title>
+  <meta name="description" content="What runs where, what a run is, and what the harness keeps.">
+  <link rel="canonical" href="https://openp41ge.dev/docs/harness/how-it-works.html">
+  <link rel="alternate" type="text/markdown" href="how-it-works.md" title="This page as Markdown">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">openp41ge</a> <a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="./">Harness</a></header>
+  <div class="layout">
+    <nav aria-label="The harness's docs"><ul><li><a href="./">Overview</a></li><li><a href="how-it-works.html" aria-current="page">How it works</a></li><li><a href="manifests.html">Sets, tool servers and agents</a></li><li><a href="reviews.html">Reviews and stops</a></li><li><a href="policies.html">Policies</a></li><li><a href="records.html">Records and reports</a></li><li><a href="tool-servers.html">Writing a tool server</a></li><li><a href="config-api.html">The config API and tokens</a></li><li><a href="compat-package.html">The compatibility package</a></li><li><a href="running.html">Running a harness</a></li></ul></nav>
+    <main>
+<h1>How it works</h1>
+<p>What runs where, what a run is, and what the harness keeps.</p>
+<h2 id="what-runs-where">What runs where</h2>
+<p>A harness is a few containers on one Linux host with Docker:</p>
+<ul><li><strong>The manager</strong> starts runs, holds each run's conversation, calls the model, has every action reviewed, and hands each event to the business's record tool. It has no way out of the host of its own: it reaches the agents' model server through a relay fixed to that one address.</li><li><strong>The admin panel</strong> is a web page on the local network (HTTPS, port 8443), signed in with a password. It shows the config, runs, policies and sets, starts an agent by hand, and makes sets and their tokens. It also serves the config API.</li><li><strong>The reviewer</strong> is a model of the deployment's choice that judges each action against each policy that applies. It runs in its own container, which the manager reaches over a review network.</li><li><strong>Agents</strong> run in sealed containers, one per run: no network at all, a read-only file system, no capabilities, small memory and process limits. An agent's container only drives the loop; it talks to the manager over a Unix socket, and the manager does everything else.</li><li><strong>Tool servers</strong> are a business's own images, which give its agents their tools over MCP. They start when a run needs them and stop when no live run uses them.</li><li><strong>The egress relay</strong> is a tool server's only way out, to the hosts its config lists.</li></ul>
+<p>Agents run on one model, named in the deployment's settings (any OpenAI-compatible server, such as vLLM). No agent names a model.</p>
+<h2 id="credential-sets">Credential sets</h2>
+<p>Everything belongs to a credential set: a boundary around one business's (or one person's) tool servers, agents, policies and credentials. A set's token reaches that set alone. An agent's tools come only from its own set's tool servers, and its credentials are mounted only into those.</p>
+<h2 id="a-run">A run</h2>
+<p>Nobody prompts an agent: the harness is for automation. An agent does one thing, said once in its instructions, and runs when its trigger fires.</p>
+<ol><li>Its trigger fires: its schedule (a cron expression, in its set's time zone), a catch-up of a missed run, a restart, or Run now in the panel.</li><li>The manager starts the agent's tool servers that aren't running, and waits for each one's healthcheck.</li><li>It starts the agent's container. The run opens with a line from the harness saying what started it and when.</li><li>The agent's loop asks the manager for the model's next step. The manager calls the model with the conversation and the agent's tools.</li><li>Each tool call is reviewed before it runs. What the tool returns is reviewed before the agent reads it. The agent's reply is reviewed before it's posted.</li><li>Every event goes to the business's record tool before the run goes on.</li><li>The run ends once the agent replies, or stops at the first finding, or fails. The agent's container goes, and tool servers no live run uses stop.</li></ol>
+<p>An agent runs one at a time unless its config says otherwise: a start while one of its runs is live is refused, and a scheduled one is skipped.</p>
+<h2 id="what-the-harness-keeps">What the harness keeps</h2>
+<p>The harness keeps no business's or person's data: no agent's state, no model response, no tool call. It holds a run in memory while it goes on, and briefly after so the panel can show how it ended. Everything a run read and said goes to the business's own record tool.</p>
+<p>It does keep its own running state: its config (a git repo, each apply committed), what's live, when schedules fired, and a run log of each ended run's who, what and when (agent, trigger, times, status, counts, and what stopped it), for 30 days unless the deployment says otherwise.</p>
+<h2 id="deploys-and-restarts">Deploys and restarts</h2>
+<p>A deploy drains the manager first: it starts nothing new, holds schedules that come due, and waits for live runs to finish. When it starts again it catches up: held runs start, runs a crash cut off are recorded as interrupted and start again, and a schedule missed while it was down runs once if it came due within its catch-up window.</p>
+      <footer>This page as <a href="how-it-works.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/how-it-works.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
+    </main>
+  </div>
+</body>
+</html>
