@@ -36,7 +36,7 @@
 <h2 id="results">Results</h2>
 <p>What a tool returns is reviewed before the agent reads it, in up to four pieces of 12,000 characters: a longer result stops the run. Return what the job needs, in pages or batches, and never more personal data than the task calls for.</p>
 <h2 id="building-and-naming-its-image">Building and naming its image</h2>
-<p>Build the image in the business's own CI, push it to a registry, and name it in the manifest by digest (<code>name@sha256:&lt;64 hex digits&gt;</code>). The harness pulls it when the set is applied, and refuses the apply if it can't. Check the built image with the <a href="compat-package.html">compatibility package</a> first.</p>
+<p>Build the image in the business's own CI, push it to a registry, and name it in the manifest by digest (<code>name@sha256:&lt;64 hex digits&gt;</code>). The harness pulls it when the set is applied, and refuses the apply if it can't. Once an apply names a new digest, the old image is removed from the host as soon as no container uses it. Check the built image with the <a href="compat-package.html">compatibility package</a> first.</p>
       <footer>This page as <a href="tool-servers.md">Markdown</a> · <a href="https://github.com/openp41ge/harness/blob/master/docs/tool-servers.md">its source</a> · the harness on <a href="https://github.com/openp41ge/harness">GitHub</a></footer>
     </main>
   </div>
