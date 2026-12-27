@@ -341,6 +341,7 @@ const ICONS = {
   code: svg('<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>'),
   arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   open: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
   latest: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>'),
   down: svg('<path d="M12 4v13M6 11l6 6 6-6M5 20h14"/>'),
 };
@@ -603,17 +604,26 @@ function repoColumns(one, shown) {
   }), stack: false });
 }
 const pick = () => ({ site: chosen.site, owner: chosen.owner, repo: chosen.repo });
-// The code cards at a commit, and how to ask for another (only of a repository on this Mac).
+// The code cards at a commit, the ones made before to look at again, and how to ask for another
+// (only of a repository on this Mac): behind New Code Card at the column's top, open of itself while
+// there are none yet (the user's choice, 2026-12-27: the list is what was made, kept).
+const asking = new Set(); // the commits whose New Code Card is open, or shut when there are none yet
 function commitColumn(one, commit, readable) {
-  return column(`commit:${one.key}/${commit}`, `At ${short(commit)}`, (l) => {
-    for (const c of one.cards.filter((x) => x.commit === commit).sort((a, b) => b.added - a.added)) row(l, { glyph: 'code', title: c.name, meta: c.about ? c.about[0].toUpperCase() + c.about.slice(1) : `Made ${day(c.added)}`, leads: false, act: () => openCode(c), menu: deleteMenu(c) });
-    if (!readable) return;
-    const box = el('li', 'another');
-    const say = el('p');
-    say.append('Ask your AI in a thread in this tab, and it fills this card, ', numbered(), `, at ${short(commit)}:`);
-    box.append(el('b', '', one.cards.some((x) => x.commit === commit) ? 'Another of this commit' : 'A code card of this commit'), say, copyable('In card ', numberHere(), ', show ', blank('what you’d like to understand, such as a file’s parts, or what runs when something happens'), '.'), el('p', 'fine', PRIVACY));
-    l.append(box);
-  });
+  const key = `${one.key}/${commit}`, made = one.cards.filter((x) => x.commit === commit).sort((a, b) => b.added - a.added);
+  const open = readable && (made.length ? asking.has(key) : !asking.has(key));
+  const tools = readable ? [toolButton(open ? 'Hide' : 'New Code Card', open ? 'down' : 'plus', () => { if (asking.has(key)) asking.delete(key); else asking.add(key); drawList(); })] : [];
+  return column(`commit:${key}`, `At ${short(commit)}`, (l) => {
+    if (open) l.append(asked(commit, made.length > 0));
+    for (const c of made) row(l, { glyph: 'code', title: c.name, meta: c.about ? c.about[0].toUpperCase() + c.about.slice(1) : `Made ${day(c.added)}`, leads: false, act: () => openCode(c), menu: deleteMenu(c) });
+    if (!made.length && !open) words(l, 'Nothing’s been made at this commit yet.');
+  }, tools);
+}
+function asked(commit, another) {
+  const box = el('li', 'another');
+  const say = el('p');
+  say.append('Ask your AI in a thread in this tab, and it fills this card, ', numbered(), `, at ${short(commit)}:`);
+  box.append(el('b', '', another ? 'Another of this commit' : 'A code card of this commit'), say, copyable('In card ', numberHere(), ', show ', blank('what you’d like to understand, such as a file’s parts, or what runs when something happens'), '.'), el('p', 'fine', PRIVACY));
+  return box;
 }
 
 // Opened in this card by the AI, or reopened at a commit: its repository, branch and commit chosen.
