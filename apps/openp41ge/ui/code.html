@@ -24,9 +24,11 @@
 
   /* The card: the columns side by side, scrolling sideways when there are more than fit, each new file
    * on the right (the user's choice, 2026-12-23); and down, all together, as what runs goes on. */
-  #cols { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; }
+  /* (Room kept for the scrollbar from the start, so the columns, sized to the width there is, don't
+     overflow once their parts bring it: the user's find, 2026-12-27.) */
+  #cols { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; scrollbar-gutter: stable; }
   #stage { position: relative; display: flex; min-width: 100%; min-height: 100%; zoom: var(--zoom); }
-  .col { flex: 1 0 var(--col-w, 340px); display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--border); background: var(--lane); }
+  .col { box-sizing: border-box; flex: 1 0 var(--col-w, 340px); display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--border); background: var(--lane); }
   .col:last-child { border-right: 0; }
   .col.one { flex-basis: 100%; }
   .top { position: sticky; top: 0; z-index: 3; background: var(--head); border-bottom: 1px solid var(--border); }
