@@ -104,6 +104,9 @@
   #list .column { display: flex; flex-direction: column; min-height: 0; border-radius: 10px 10px 0 0; }
   #list .head { display: flex; align-items: center; gap: 8px; height: auto; padding: 12px 10px 10px 16px; }
   #list h2 { flex: 1; min-width: 0; min-height: 26px; display: flex; align-items: center; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  /* (A covered column's title keeps the wider place to click that columns.js gives it, its words
+     where they were: this page's margin above would leave them 10px in, after an uneven gap.) */
+  #list .column-covered h2 { margin-left: -10px; }
   #list .tools { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 34px; margin-top: -4px; padding: 0 10px 8px 12px; font-size: 12px; color: var(--muted); }
   #list .tool-text { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--hover); color: var(--text); }
   #list .tool-text:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
