@@ -310,7 +310,7 @@ function copyable(...parts) {
   let back = 0;
   b.addEventListener('click', async (e) => {
     e.stopPropagation();
-    try { await navigator.clipboard.writeText(pre.textContent); } catch { return; }
+    try { await navigator.clipboard.writeText(copied(pre)); } catch { return; }
     b.innerHTML = COPIED;
     b.title = 'Copied';
     clearTimeout(back);
@@ -321,9 +321,12 @@ function copyable(...parts) {
   box.append(pre, b);
   return box;
 }
-// A part of an example the user puts their own words in, shown as a blank to fill, its brackets
-// copied with it, so a prompt pasted as it is still reads as one to finish (the user's find,
-// 2026-12-27: the examples' made-up words read as the app's own suggestion).
+// A part of an example the user puts their own words in, shown as a blank to fill (the user's find,
+// 2026-12-27: the examples' made-up words read as the app's own suggestion). Left out of what's
+// copied, with a full stop just after it, so the user types their own straight in, with nothing to
+// delete first (the user's choice, 2026-12-27).
+const copied = (pre) => [...pre.childNodes].map((n) => (n.classList?.contains('blank') ? '\u0000' : n.textContent)).join('')
+  .replace(/\u0000\./g, '\u0000').replace(/ ?\u0000 ?/g, ' ').replace(/ {2,}/g, ' ').trimStart();
 const blank = (words) => { const s = el('span', 'blank', `[${words}]`); s.title = 'Put your own here'; return s; };
 const numbered = () => { const b = el('b', 'number mono card-number', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
 
