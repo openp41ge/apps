@@ -321,6 +321,10 @@ function copyable(...parts) {
   box.append(pre, b);
   return box;
 }
+// A part of an example the user puts their own words in, shown as a blank to fill, its brackets
+// copied with it, so a prompt pasted as it is still reads as one to finish (the user's find,
+// 2026-12-27: the examples' made-up words read as the app's own suggestion).
+const blank = (words) => { const s = el('span', 'blank', `[${words}]`); s.title = 'Put your own here'; return s; };
 const numbered = () => { const b = el('b', 'number mono card-number', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
 
 const svg = (paths) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -492,7 +496,7 @@ function drawList() {
       const say = words(l, 'In a thread in this tab, ask it to open a repository in card ', numbered(), ', from its web address or a folder on this Mac, and what you’d like to understand.');
       say.classList.add('lead');
       const eg = el('li', 'say');
-      eg.append(copyable('Open github.com/owner/name in card ', numberHere(), ', and show what runs when someone signs in.'));
+      eg.append(copyable('Open ', blank('the repository’s address'), ' in card ', numberHere(), ', and show ', blank('what you’d like to understand, such as what runs when someone signs in'), '.'));
       l.append(eg);
       words(l, PRIVACY).classList.add('fine');
       return;
@@ -604,7 +608,7 @@ function commitColumn(one, commit, readable) {
     const box = el('li', 'another');
     const say = el('p');
     say.append('Ask your AI in a thread in this tab, and it fills this card, ', numbered(), `, at ${short(commit)}:`);
-    box.append(el('b', '', one.cards.some((x) => x.commit === commit) ? 'Another of this commit' : 'A code card of this commit'), say, copyable('In card ', numberHere(), ', show what runs when a message is sent.'), el('p', 'fine', PRIVACY));
+    box.append(el('b', '', one.cards.some((x) => x.commit === commit) ? 'Another of this commit' : 'A code card of this commit'), say, copyable('In card ', numberHere(), ', show ', blank('what you’d like to understand, such as a file’s parts, or what runs when something happens'), '.'), el('p', 'fine', PRIVACY));
     l.append(box);
   });
 }
