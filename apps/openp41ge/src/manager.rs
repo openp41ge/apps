@@ -790,7 +790,12 @@ fn decide(app: &AppHandle, tab: &str, stand: &Stand) -> Result<(String, Vec<Deci
   let ai = ai_of(app, tab).ok_or("This tab has no AI chosen.")?;
   let mut given = given(stand, &documents(tab));
   // (In a topic's tab, which: the user's choice, 2026-12-22, the AI told it's in one.)
-  let empty: Vec<&str> = empty_cards(tab).iter().map(|c| match empty_of(c) { "note" => "Markdown", "table" => "table", "code" => if c.repo.is_some() { "code, for a repository opened in it" } else { "code, which the user calls by a number, such as #13, with no repository opened in it yet" }, _ => "diagram" }).collect();
+  // (Each with its number, which the user calls it by: without it, the manager took the example
+  // number its prompt gave for the card's, as the first real test of the code card found, 2026-12-27.)
+  let empty: Vec<String> = empty_cards(tab).iter().map(|c| {
+    let number = crate::reading::card_number(c);
+    match empty_of(c) { "note" => format!("Markdown, card {number}"), "table" => format!("table, card {number}"), "code" => if c.repo.is_some() { format!("code, card {number}, for a repository opened in it") } else { format!("code, card {number}, with no repository opened in it yet") }, _ => format!("diagram, card {number}") }
+  }).collect();
   if !empty.is_empty() { given["empty_cards"] = json!(empty); }
   if crate::topic::is_topic(tab) { given["topic"] = json!({ "name": crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into()), "is": "a tab the user keeps for learning about or preparing for one thing; what's made in it is kept in it. A sub agent can rename it: hand that over as a task when the user asks" }); }
   let given = given.to_string();
