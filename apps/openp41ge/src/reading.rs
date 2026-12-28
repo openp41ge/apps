@@ -587,7 +587,12 @@ impl Desk {
         let when = if before && asked["latest"].as_bool() == Some(true) { "downloaded before, its latest got now" } else if before { "downloaded before, at its newest commit then" } else { "downloaded now" };
         Ok((vec![Part::Text(format!("It’s {name}: {} ({}), {when}, commit {}, {files}. Read it with list_code, read_code and search_code.{shown}", json!(called), r["from"].as_str().unwrap_or(""), commit.chars().take(12).collect::<String>()))], did))
       }
-      _ => Err(format!("it’s still downloading, which is taking a while{}: say so, and that the user can ask again once it’s ready", if card.is_some() { ", and its card shows it" } else { "" })),
+      _ => {
+        // (Still downloading once a reply's waited all it can: the thread's asked to carry on when it's
+        // done, as it is once a download's allowed: the user's choice, 2026-12-28.)
+        carry_on_when_done(app, &self.tab, &self.who.thread, &id, r["from"].as_str().unwrap_or(""));
+        Err(format!("it’s still downloading, which is taking a while{}: say so in a sentence, and that you'll carry on by yourself once it's there, and end your reply", if card.is_some() { ", and its card shows it" } else { "" }))
+      }
     }
   }
   /// Reading and searching a repository, and making a code card of it.
@@ -774,4 +779,23 @@ mod tests {
   }
   #[test]
   fn pages_are_counted() { assert_eq!(pages_in(b"<< /Type /Pages /Count 2 >> << /Type /Page /Parent 1 >> << /Type /Page\n/X"), 2); }
+}
+
+/// A repository still downloading once a reply gave up waiting: once it's done, the thread's asked to
+/// carry on, as if the user had (manager.rs's ask_for), once for each thread and repository.
+fn carry_on_when_done(app: &AppHandle, tab: &str, thread: &str, repo: &str, from: &str) {
+  static WAITING: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+  let key = (thread.to_string(), repo.to_string());
+  { let mut w = WAITING.lock().unwrap_or_else(|e| e.into_inner()); if w.contains(&key) { return; } w.push(key.clone()); }
+  let (app, tab, from) = (app.clone(), tab.to_string(), from.to_string());
+  std::thread::spawn(move || {
+    let r = crate::repo::wait(&app, &key.1, std::time::Duration::from_secs(6 * 3600));
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| k != &key);
+    let words = match r.as_ref().and_then(|r| r["state"].as_str()) {
+      Some("ready") => format!("{from} has finished downloading: carry on with what I asked."),
+      Some("failed") => format!("{from} couldn’t be downloaded: say why."),
+      _ => return,
+    };
+    let _ = crate::manager::ask_for(&app, &tab, &key.0, &words, Value::Null);
+  });
 }

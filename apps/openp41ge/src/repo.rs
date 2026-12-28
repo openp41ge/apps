@@ -170,7 +170,9 @@ pub fn begin(app: &AppHandle, from: &str) -> Result<Value, String> {
     let done = (|| -> Result<(String, String), String> {
       let to = git_dir(&app2, &id2)?;
       fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-      run(git().args(["clone", "--bare", "--quiet", "--"]).arg(&from).arg(&to))?;
+      // (Its newest commit only, the user's choice, 2026-12-28: Next.js's whole history was gigabytes.
+      // Older commits come as a branch's list is scrolled to them: repo_commits.)
+      run(git().args(["clone", "--bare", "--depth", "1", "--quiet", "--"]).arg(&from).arg(&to))?;
       let commit = String::from_utf8_lossy(&run(git().arg("-C").arg(&to).args(["rev-parse", "--verify", "HEAD^{commit}"])).map_err(|_| "It has no commits yet".to_string())?).trim().to_string();
       let branch = run(git().arg("-C").arg(&to).args(["symbolic-ref", "--short", "-q", "HEAD"])).map(|b| String::from_utf8_lossy(&b).trim().to_string()).unwrap_or_default();
       Ok((commit, branch))
@@ -218,9 +220,9 @@ pub fn repo_again(app: AppHandle, id: String, card: Option<String>) -> Result<()
   let done = (|| -> Result<(), String> {
     let to = git_dir(&app, &id)?;
     fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-    run(git().args(["clone", "--bare", "--quiet", "--"]).arg(&from).arg(&to))?;
+    run(git().args(["clone", "--bare", "--depth", "1", "--quiet", "--"]).arg(&from).arg(&to))?;
     let has = |c: &str| run(git().arg("-C").arg(&to).args(["cat-file", "-e"]).arg(format!("{c}^{{commit}}"))).is_ok();
-    if !has(&commit) { let _ = run(git().arg("-C").arg(&to).args(["fetch", "--quiet", "origin", "--"]).arg(&commit)); }
+    if !has(&commit) { let _ = run(git().arg("-C").arg(&to).args(["fetch", "--depth", "1", "--quiet", "origin", "--"]).arg(&commit)); }
     if !has(&commit) { return Err(format!("commit {} is no longer in it", &commit[..7.min(commit.len())])); }
     Ok(())
   })();
@@ -398,7 +400,16 @@ pub fn repo_branches(app: AppHandle, id: String) -> Result<Value, String> {
 pub fn repo_commits(app: AppHandle, id: String, branch: String, skip: u64) -> Result<Value, String> {
   const MOST: u64 = 50;
   let branch = plain_branch(&app, &id, &branch)?;
-  let out = run(git().arg("-C").arg(copy(&app, &id)?).args(["log", "--format=%H%x00%ct%x00%s"]).arg(format!("-n{}", MOST + 1)).arg(format!("--skip={skip}")).arg(format!("refs/heads/{branch}")).arg("--"))?;
+  let d = copy(&app, &id)?;
+  let log = |d: &std::path::Path| run(git().arg("-C").arg(d).args(["log", "--format=%H%x00%ct%x00%s"]).arg(format!("-n{}", MOST + 1)).arg(format!("--skip={skip}")).arg(format!("refs/heads/{branch}")).arg("--"));
+  let mut out = log(&d)?;
+  // (Downloaded with only its newest commits: the older ones scrolled to, got now, as many again.)
+  if d.join("shallow").exists() && (String::from_utf8_lossy(&out).lines().count() as u64) <= MOST {
+    let r = get(&app, &id).ok_or("It’s no longer known on this Mac")?;
+    let from = source(r["from"].as_str().unwrap_or(""))?;
+    let got = run(git().arg("-C").arg(&d).args(["fetch", "--quiet", "--no-tags"]).arg(format!("--deepen={}", MOST + 1)).arg("--").arg(&from).arg(format!("+refs/heads/{branch}:refs/heads/{branch}")));
+    if got.is_ok() { out = log(&d)?; }
+  }
   let mut all: Vec<Value> = String::from_utf8_lossy(&out).lines().filter_map(|l| {
     let f: Vec<&str> = l.splitn(3, '\0').collect();
     (f.len() == 3).then(|| json!({ "commit": f[0], "at": f[1].parse::<u64>().unwrap_or(0) * 1000, "subject": f[2] }))
@@ -426,7 +437,13 @@ pub fn fetch(app: &AppHandle, id: &str, held: &[String]) -> Result<Value, String
   let d = copy(app, id)?;
   let from = source(r["from"].as_str().unwrap_or(""))?;
   for c in held { if plain_commit(c).is_ok() { let _ = run(git().arg("-C").arg(&d).args(["update-ref"]).arg(format!("refs/kept/{c}")).arg(c)); } }
-  run(git().arg("-C").arg(&d).args(["fetch", "--quiet", "--prune", "--no-tags", "--"]).arg(&from).arg("+refs/heads/*:refs/heads/*"))?;
+  // (A copy with only its newest commits: the latest of its own branches, down to what it has, not
+  // every branch's whole history.)
+  let shallow = d.join("shallow").exists();
+  let specs: Vec<String> = if shallow {
+    String::from_utf8_lossy(&run(git().arg("-C").arg(&d).args(["for-each-ref", "--format=%(refname:short)", "refs/heads"]))?).lines().filter(|b| !b.is_empty()).map(|b| format!("+refs/heads/{b}:refs/heads/{b}")).collect()
+  } else { vec!["+refs/heads/*:refs/heads/*".into()] };
+  run(git().arg("-C").arg(&d).args(["fetch", "--quiet", "--no-tags"]).args(if shallow { None } else { Some("--prune") }).arg("--").arg(&from).args(&specs))?;
   let commit = String::from_utf8_lossy(&run(git().arg("-C").arg(&d).args(["rev-parse", "--verify", "HEAD^{commit}"]))?).trim().to_string();
   change(app, id, |r| { r["commit"] = commit.into(); r["fetched"] = now_ms().into(); r["used"] = now_ms().into(); })?;
   get(app, id).ok_or_else(|| "It’s no longer known on this Mac".into())
