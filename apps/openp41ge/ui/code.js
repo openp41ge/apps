@@ -433,10 +433,10 @@ function links() {
     // (Back from a call, the call marked in the next part: the line goes on past its title to just
     // under that call, where it carries on, the user's ask, 2026-12-28.)
     const backAt = els[i + 1].querySelector('.code > .back-block'), landRow = backAt && els[i + 1].querySelector(`.code > div[data-n="${q.from}"]`);
-    // (Down the marked call's left edge on the way, the line its edge, not a mark of its own: the
-    // user's ask, 2026-12-28.)
+    // (Straight down the column's edge, the marked call's block reaching out to it, the line its
+    // edge: the user's asks, 2026-12-28.)
     const land = landRow ? { x: b.col.offsetLeft + CALL_IN, y: topH + tops[i + 1] + landRow.parentElement.offsetTop + landRow.offsetTop + landRow.offsetHeight / 2, top: topH + tops[i + 1] + backAt.parentElement.offsetTop + backAt.offsetTop } : null;
-    const landing = land && `V${land.top}H${land.x}V${land.y}H${land.x + 8}`;
+    const landing = land && `V${land.y}H${land.x}`;
     if (q.file === p.file) {
       // To what's next in the same file: down its column's left edge to the next part's title, or
       // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
