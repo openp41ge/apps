@@ -78,8 +78,41 @@ function setPick(fork, n) {
   const all = kept('code-ways', {});
   all[DOC] = { ...(all[DOC] ?? {}), [fork.key]: n };
   keep('code-ways', all);
+  // Its switch kept where it is on the screen (the user's ask, 2026-12-28): nothing above it moves,
+  // and every way's columns stay, so only the card's size can, and room is kept past its end for as
+  // long as it's needed (see `hold`).
+  const was = document.querySelector(`.way-lane[data-key="${fork.key}"] .way-seg`)?.getBoundingClientRect();
   relay();
-  steady(data.code.parts[fork.at].file, draw, fork.at);
+  draw();
+  const now = document.querySelector(`.way-lane[data-key="${fork.key}"] .way-seg`)?.getBoundingClientRect();
+  if (!was || !now) return;
+  const dx = now.left - was.left, dy = now.top - was.top;
+  hold = { w: Math.max(sizer.offsetWidth, cols.scrollLeft + dx + cols.clientWidth), h: Math.max(sizer.offsetHeight, cols.scrollTop + dy + cols.clientHeight) };
+  sizer.style.width = `${hold.w}px`;
+  sizer.style.height = `${hold.h}px`;
+  cols.scrollLeft += dx;
+  cols.scrollTop += dy;
+}
+// Room past the card's end kept by a switch changed, so it needn't move; given up as it's scrolled
+// away from, never scrolled into: the user's ask, 2026-12-28.
+let hold = null;
+function letGo() {
+  if (!hold) return;
+  const w = Math.max(stage.offsetWidth * zoom, Math.min(hold.w, cols.scrollLeft + cols.clientWidth));
+  const h = Math.max(stage.offsetHeight * zoom, Math.min(hold.h, cols.scrollTop + cols.clientHeight));
+  hold = w > stage.offsetWidth * zoom + 0.5 || h > stage.offsetHeight * zoom + 0.5 ? { w, h } : null;
+  sizer.style.width = `${w}px`;
+  sizer.style.height = `${h}px`;
+}
+// Every file of every way, in the order they're come to (a way's files where its fork is): their
+// columns stay as a way's picked, those it doesn't go through faded (the user's ask, 2026-12-28).
+function everyFile() {
+  const out = [];
+  for (const p of base?.parts ?? data.code.parts) {
+    out.push(p.file);
+    for (const o of p.fork?.others ?? []) for (const q of o.parts) out.push(q.file);
+  }
+  return [...new Set(out)];
 }
 // A fork's switch: each way's name, in its colour, the one picked pressed.
 function waySwitch(fork) {
@@ -374,7 +407,7 @@ function mark() {
 }
 
 function draw() {
-  const { code } = data, files = filesOf(code), one = files.length === 1, mode = modes();
+  const { code } = data, files = everyFile(), one = files.length === 1, mode = modes(), going = new Set(filesOf(code));
   // (A map's is the whole file, in its order, so it's the scroll bar; an order's only what runs,
   // jumping about its files, so it has a scroll bar of its own: the user's choice, 2026-12-28.)
   // (First, as whether it has its own changes the width there is for the columns.)
@@ -385,6 +418,7 @@ function draw() {
     const col = el('section', `col${one ? ' one' : ''}`), main = el('div', 'main'), parts = el('div', 'parts'), map = el('div', 'fmap');
     col.setAttribute('aria-label', file);
     col.classList.toggle('wrapped', !!wraps()[file]);
+    col.classList.toggle('aside', !going.has(file));
     col.style.setProperty('--edge', FILE_COLOURS[i % FILE_COLOURS.length]);
     main.append(parts, map);
     const grip = el('i', 'grip');
@@ -400,7 +434,9 @@ function draw() {
   // it, which hung over its edge.
   for (const c of columns) {
     c.col.style.setProperty('--col-w', `${naturalWidth(c.file)}px`);
-    const most = Math.max(0, ...(data.forks ?? []).filter((f) => code.parts[f.at].file === c.file).map(switchWidth));
+    // (By every switch it could show, whichever ways are picked, so it's the same width each way.)
+    const forks = (base?.parts ?? []).filter((p) => p.file === c.file && p.fork?.others?.length).map((p) => ({ key: '', picked: 0, names: [p.fork.taken, ...p.fork.others.map((o) => o.when)] }));
+    const most = Math.max(0, ...forks.map(switchWidth));
     c.col.style.minWidth = most ? `${Math.max(MIN_COL, most + 2 * SWITCH_IN)}px` : '';
   }
   const alt = shades(code.parts);
@@ -449,6 +485,7 @@ function draw() {
     let end = top + FORK_GAP;
     for (let k = f.from; k <= f.to; k++) end = Math.max(end, tops[k] + els[k].offsetHeight);
     const lane = el('div', 'way-lane');
+    lane.dataset.key = f.key;
     lane.style.setProperty('--at', `${top}px`);
     lane.style.setProperty('--long', `${end - top}px`);
     // (Inside another fork's way: kept in sight under that one's switch, not on it.)
@@ -779,6 +816,7 @@ function showView() {
 }
 // (Straight away: a scroll event comes at most once a frame already.)
 cols.addEventListener('scroll', showView, { passive: true });
+cols.addEventListener('scroll', letGo, { passive: true });
 
 // The stage, scaled by the zoom: what's scrolled sized as it's seen, filling the card at least; and
 // the columns' heads and maps kept in sight as it's scrolled, as sticky would.
@@ -804,8 +842,8 @@ function fitSizer() {
   // wider than the card and a pinch couldn't keep its point, the user found, 2026-12-28. They fill
   // it at their usual size already, and zoom no further out than that.)
   stage.style.minHeight = `${cols.clientHeight / zoom}px`;
-  sizer.style.width = `${stage.offsetWidth * zoom}px`;
-  sizer.style.height = `${stage.offsetHeight * zoom}px`;
+  sizer.style.width = `${Math.max(stage.offsetWidth * zoom, hold?.w ?? 0)}px`;
+  sizer.style.height = `${Math.max(stage.offsetHeight * zoom, hold?.h ?? 0)}px`;
   // (The maps as tall as what's seen of the card, to its bottom edge.)
   sizer.style.setProperty('--view-h', `${cols.clientHeight}px`);
   placePins();
@@ -820,10 +858,10 @@ function pinUp(columns) {
     top.replaceWith(room);
     c.room = el('div', 'fmap-room');
     c.map.replaceWith(c.room);
-    c.pin = el('div', 'pincol');
+    c.pin = el('div', `pincol${c.col.classList.contains('aside') ? ' aside' : ''}`);
     c.pin.append(top);
     pins.append(c.pin);
-    c.mapPin = el('div', 'pincol');
+    c.mapPin = el('div', `pincol${c.col.classList.contains('aside') ? ' aside' : ''}`);
     c.mapPin.append(c.map);
     mapPins.append(c.mapPin);
   }

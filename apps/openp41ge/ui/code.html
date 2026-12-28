@@ -100,7 +100,10 @@
   .part.in-way.alt { background: color-mix(in srgb, var(--way) 9%, var(--shade-1)); }
   .part.on { background: var(--shade-on); box-shadow: inset 3px 0 0 var(--edge); }
   /* A fork's switch, kept in sight while its ways' parts are (sticky, in its lane). */
-  .way-lane { position: absolute; z-index: 4; left: calc(var(--left, 0px) * var(--zoom)); top: calc(var(--top-h, 0px) * var(--zoom) + var(--at) * var(--zoom)); height: calc(var(--long) * var(--zoom)); pointer-events: none; }
+  /* A file the ways picked don't go through: still there, faded, so nothing moves as ways change. */
+  .col.aside, .pincol.aside { opacity: 0.35; transition: opacity 0.2s; }
+  .way-lane { width: max-content; position: absolute; z-index: 4; left: calc(var(--left, 0px) * var(--zoom)); top: calc(var(--top-h, 0px) * var(--zoom) + var(--at) * var(--zoom)); height: calc(var(--long) * var(--zoom)); pointer-events: none; }
+  .way-lane .way-seg button { white-space: nowrap; }
   .way-lane .way-seg { display: inline-flex; background: var(--bg); position: sticky; top: calc(var(--top-h, 0px) * var(--zoom) + 6px + var(--depth, 0) * 26px * var(--zoom)); margin: calc(9px * var(--zoom)) 0 0 calc(var(--in, 78px) * var(--zoom)); transform: scale(var(--zoom)); transform-origin: 0 0; pointer-events: auto; box-shadow: 0 2px 10px rgb(0 0 0 / 0.25); }
   .way-seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--way) 30%, var(--seg-on)); color: var(--text); }
   .way-seg button::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--way); vertical-align: 1px; }
