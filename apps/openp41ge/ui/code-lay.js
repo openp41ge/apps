@@ -21,23 +21,28 @@ export const WAY_COLOURS = ['#3fb8a4', '#e0a040', '#e46a9a', '#a98bf5'];
 export function waysOf(parts, { vias = [], sigs = [], firsts = [], alts = {} } = {}, picks = {}) {
   const out = { parts: [], vias: [], sigs: [], firsts: [], keys: [], ways: [], forks: [] };
   const push = (p, via, sig, first, key, way) => { out.parts.push(p); out.vias.push(via ?? null); out.sigs.push(sig ?? null); out.firsts.push(first ?? p.from); out.keys.push(key); out.ways.push(way); };
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
-    push(p, vias[i], sigs[i], firsts[i], `#${i}`, null);
-    if (!p.fork?.others?.length) continue;
-    const names = [p.fork.taken, ...p.fork.others.map((o) => o.when)];
-    const picked = Math.min(Math.max(0, picks[`#${i}`] ?? 0), names.length - 1);
-    const fork = { at: out.parts.length - 1, key: `#${i}`, names, picked, from: out.parts.length };
-    const count = Math.min(p.fork.count ?? 1, parts.length - i - 1);
-    if (picked === 0) for (let k = i + 1; k <= i + count; k++) push(parts[k], vias[k], sigs[k], firsts[k], `#${k}`, { fork: fork.key, n: 0 });
-    else {
-      const o = p.fork.others[picked - 1], a = alts[i]?.[picked - 1] ?? {};
-      o.parts.forEach((q, m) => push(q, q.via, a.sigs?.[m], a.firsts?.[m], `#${i}.${picked}.${m}`, { fork: fork.key, n: picked }));
+  // (The order's parts from..=to, a fork's way taken inside another's as well: the innermost way a
+  // part's in is its colour.)
+  const run = (from, to, way, depth = 0) => {
+    for (let i = from; i <= to; i++) {
+      const p = parts[i];
+      push(p, vias[i], sigs[i], firsts[i], `#${i}`, way);
+      if (!p.fork?.others?.length) continue;
+      const names = [p.fork.taken, ...p.fork.others.map((o) => o.when)];
+      const picked = Math.min(Math.max(0, picks[`#${i}`] ?? 0), names.length - 1);
+      const fork = { at: out.parts.length - 1, key: `#${i}`, names, picked, from: out.parts.length, depth };
+      const count = Math.min(p.fork.count ?? 1, to - i);
+      out.forks.push(fork);
+      if (picked === 0) run(i + 1, i + count, { fork: fork.key, n: 0 }, depth + 1);
+      else {
+        const o = p.fork.others[picked - 1], a = alts[i]?.[picked - 1] ?? {};
+        o.parts.forEach((q, m) => push(q, q.via, a.sigs?.[m], a.firsts?.[m], `#${i}.${picked}.${m}`, { fork: fork.key, n: picked }));
+      }
+      fork.to = out.parts.length - 1;
+      i += count;
     }
-    fork.to = out.parts.length - 1;
-    out.forks.push(fork);
-    i += count;
-  }
+  };
+  run(0, parts.length - 1, null);
   return out;
 }
 

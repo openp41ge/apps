@@ -24,6 +24,11 @@ pub const MOST: usize = 1 << 20;
 const MOST_PARTS: usize = 120;
 const MOST_FLOWS: usize = 8;
 pub const KINDS: [&str; 2] = ["map", "order"];
+/// What a card's made to: what the AI's asked for and its card checked against, one more each time
+/// that changes, kept on each card (`format`, with `app`, the version that made it), so a card made
+/// before can say it may be missing what's come since (the user's ask, 2026-12-28). 1: none said;
+/// 2: forks, and other ways followed or said why not.
+pub const FORMAT: u64 = 2;
 
 fn words(v: &Value, key: &str, need: bool, most: usize) -> Result<Option<String>, String> {
   let s: String = v[key].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
@@ -144,7 +149,7 @@ pub fn make(given: &Value, repo: &str, commit: &str, text_of: &dyn Fn(&str) -> R
   // (With each file's length, for its map, should its repository be cleared: repo.rs.)
   let totals: serde_json::Map<String, Value> = counted.iter().map(|(f, n)| (f.clone(), json!(n))).collect();
   let skipped: Vec<Value> = given["skipped"].as_array().into_iter().flatten().filter_map(|s| Some(json!({ "file": crate::repo::plain_path(s["file"].as_str()?).ok()?, "line": s["line"].as_u64()?, "why": words(s, "why", false, 160).ok().flatten() }))).collect();
-  let mut card = json!({ "repo": repo, "commit": commit, "kind": kind, "start": start, "flows": flows, "parts": parts, "totals": totals });
+  let mut card = json!({ "repo": repo, "commit": commit, "kind": kind, "start": start, "flows": flows, "parts": parts, "totals": totals, "format": FORMAT });
   if !skipped.is_empty() { card["skipped"] = json!(skipped); }
   Ok(card)
 }
@@ -269,7 +274,7 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
       if let Some((tokens, _)) = syntax_of(f, text, &wanted) { if let Some(t) = tokens.as_object() { for (k, v) in t { file["tokens"][k] = v.clone(); } } }
     }
   }
-  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias, "sigs": sigs, "firsts": firsts, "alts": alts }))
+  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias, "sigs": sigs, "firsts": firsts, "alts": alts, "format": FORMAT }))
 }
 
 /// How many characters of a line are shown.

@@ -658,6 +658,8 @@ impl Desk {
         let mut d = crate::code::make(&asked["card"], &r.repo, &r.commit, &|f| crate::repo::text(app, &r.repo, &r.commit, f))?;
         // (Its commit's first line and when, to list it by should the repository be cleared.)
         if let Some((subject, when)) = crate::repo::about(app, &r.repo, &r.commit) { d["subject"] = subject.into(); d["when"] = when.into(); }
+        // (The version making it, for a notice should it be from before what's come since.)
+        d["app"] = json!(app.package_info().version.to_string());
         let (doc, called) = crate::library::new_code(app, asked["name"].as_str().unwrap_or(""), &crate::code::to_text(&d)?, self.topic())?;
         self.link_passage(app, &doc, &called);
         let mut shown = self.fill(app, asked, "code", &doc, &called);

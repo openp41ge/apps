@@ -68,7 +68,7 @@ test('a fork shows the way picked, its parts in place of the others', () => {
   const alts = { 1: [{ sigs: [[1, 1]], firsts: [7] }] };
   const own = waysOf(parts, { vias, alts });
   assert.deepEqual(own.parts.map((x) => x.from), [11, 1, 4, 13]);
-  assert.deepEqual(own.forks, [{ at: 1, key: '#1', names: ['it’s found', 'it isn’t'], picked: 0, from: 2, to: 2 }]);
+  assert.deepEqual(own.forks, [{ at: 1, key: '#1', names: ['it’s found', 'it isn’t'], picked: 0, from: 2, to: 2, depth: 0 }]);
   assert.deepEqual(own.ways, [null, null, { fork: '#1', n: 0 }, null]);
   const other = waysOf(parts, { vias, alts }, { '#1': 1 });
   assert.deepEqual(other.parts.map((x) => x.from), [11, 1, 7, 13]);
@@ -79,4 +79,16 @@ test('a fork shows the way picked, its parts in place of the others', () => {
   assert.equal(cameFrom(parts[1], parts[2], '', other.vias[2]).note, 'when it isn’t');
   // (A gap of its own for a fork's switch.)
   assert.deepEqual(stack([p(1, 1), p(5, 5)], [10, 10], 14, [], [false, 30]).tops, [0, 40]);
+});
+
+test("a fork inside another fork's way is shown too, the innermost way its parts' colour", () => {
+  const p = (from, extra = {}) => ({ file: 'a.js', from, to: from, title: `${from}`, explain: '', flows: [], ...extra });
+  const inner = { line: 3, taken: 'b', count: 1, others: [{ when: 'not b', parts: [p(30)] }] };
+  const parts = [p(1, { fork: { line: 1, taken: 'a', count: 3, others: [{ when: 'not a', parts: [p(20)] }] } }), p(2), p(3, { fork: inner }), p(4), p(5)];
+  const own = waysOf(parts);
+  assert.deepEqual(own.parts.map((x) => x.from), [1, 2, 3, 4, 5]);
+  assert.deepEqual(own.forks.map((f) => [f.key, f.from, f.to, f.depth]), [['#0', 1, 3, 0], ['#2', 3, 3, 1]]);
+  assert.deepEqual(own.ways.map((w) => w?.fork ?? null), [null, '#0', '#0', '#2', null]);
+  assert.deepEqual(waysOf(parts, {}, { '#2': 1 }).parts.map((x) => x.from), [1, 2, 3, 30, 5]);
+  assert.deepEqual(waysOf(parts, {}, { '#0': 1 }).parts.map((x) => x.from), [1, 20, 5]);
 });

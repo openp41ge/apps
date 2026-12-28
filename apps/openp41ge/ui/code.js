@@ -395,9 +395,14 @@ function draw() {
     stage.append(col);
     return { file, col, parts, map, colour: FILE_COLOURS[i % FILE_COLOURS.length] };
   });
-  // The columns at least as wide as a file's needs, more if there's room; past that, sideways.
-  // (By the card's width at its usual size, not zoomed: zoomed out, more columns are in sight.)
-  stage.style.setProperty('--col-w', `${Math.max(340, Math.floor(cols.clientWidth / files.length))}px`);
+  // Each column as wide as most of its lines need, not one width for all (the user's ask,
+  // 2026-12-28), more if there's room, past that sideways; and never narrower than a fork's switch in
+  // it, which hung over its edge.
+  for (const c of columns) {
+    c.col.style.setProperty('--col-w', `${naturalWidth(c.file)}px`);
+    const most = Math.max(0, ...(data.forks ?? []).filter((f) => code.parts[f.at].file === c.file).map(switchWidth));
+    c.col.style.minWidth = most ? `${Math.max(MIN_COL, SWITCH_IN + most + 34)}px` : '';
+  }
   const alt = shades(code.parts);
   const els = code.parts.map((p, i) => {
     const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, modeOf(i, p.file, mode));
@@ -448,6 +453,8 @@ function draw() {
     const lane = el('div', 'way-lane');
     lane.style.setProperty('--at', `${top}px`);
     lane.style.setProperty('--long', `${end - top}px`);
+    // (Inside another fork's way: kept in sight under that one's switch, not on it.)
+    lane.style.setProperty('--depth', f.depth ?? 0);
     lane.append(waySwitch(f));
     sizer.append(lane);
     lanes.push({ el: lane, col: c.col });
@@ -577,7 +584,29 @@ function links() {
 // column, or with Shift held every one at once, the card scrolling sideways as far as they need;
 // never under the width a column starts at. A double click puts it back (with Shift, all of them).
 // Kept for each card.
-const MIN_COL = 340;
+const MIN_COL = 340, SWITCH_IN = 78;
+// How wide a column needs to be for most of its lines (four in five) to show whole: its lines the
+// card has, by how many characters, in the code's own font, with its numbers and map beside them.
+let charW = 0;
+function naturalWidth(file) {
+  const f = data.files[file];
+  const lens = Object.values(f?.lines ?? {}).map((l) => l.replace(/\t/g, '  ').trimEnd().length).filter((n) => n > 0).sort((a, b) => a - b);
+  if (!lens.length) return MIN_COL;
+  if (!charW) { const c = document.createElement('canvas').getContext('2d'); c.font = '11.5px ui-monospace, Menlo, monospace'; charW = c.measureText('0'.repeat(100)).width / 100; }
+  const most = lens[Math.floor(lens.length * 0.8)];
+  return Math.min(1000, Math.max(MIN_COL, Math.ceil(78 + most * charW + 12 + 20)));
+}
+// A fork's switch's width, laid out once out of sight.
+function switchWidth(f) {
+  // (In a lane, as it's drawn, its type and buttons styled as there.)
+  const lane = el('div', 'way-lane'), s = waySwitch(f);
+  lane.style.cssText = 'visibility: hidden; height: auto; width: max-content;';
+  lane.append(s);
+  sizer.append(lane);
+  const w = s.offsetWidth;
+  lane.remove();
+  return w;
+}
 let linking = false;
 const WIDTHS = `code-widths:${DOC}`;
 let widths = DOC ? kept(WIDTHS, {}) : {};
@@ -593,7 +622,7 @@ stage.addEventListener('pointerdown', (e) => {
   document.documentElement.classList.add('resizing');
   let w = start.w, each = false;
   const move = (m) => {
-    w = Math.max(MIN_COL, Math.round(start.w + (m.clientX - start.x) / zoom));
+    w = Math.max(MIN_COL, parseFloat(col.style.minWidth) || 0, Math.round(start.w + (m.clientX - start.x) / zoom));
     each = m.shiftKey;
     for (const c of all) if (c === col || each) setWidth(c, w);
     // (The lines between parts follow, as the columns move.)
@@ -921,6 +950,7 @@ async function openCard() {
     document.getElementById('zooms').hidden = false;
     draw();
     drawCleared();
+    drawOld();
     tellState();
     cols.focus({ preventScroll: true });
   } catch (error) {
@@ -934,6 +964,23 @@ async function openCard() {
 // still shown, and its code can be downloaded again, at the commit it's of (the user's choice,
 // 2026-12-23: what's cleared automatically is only the data).
 const gone = document.getElementById('gone');
+// Made before what the card's asked for last changed (src/code.rs's FORMAT): it may be missing what's
+// been fixed or added since, said, until it's shut for that card (the user's ask, 2026-12-28).
+function drawOld() {
+  // (None said: 2 if it has what 2 brought, forks or branches left out, as a card made just before
+  // cards were marked had.)
+  const c = data?.code, made = c?.format ?? (c?.skipped || base?.parts?.some((p) => p.fork) ? 2 : 1);
+  const box = document.getElementById('old'), shut = kept('code-old-shut', {})[DOC];
+  box.hidden = !(made < (data?.format ?? 1)) || shut === made;
+  if (box.hidden) return;
+  const by = data.code.app ? `openp41ge ${data.code.app}` : 'an older openp41ge';
+  const x = el('button', 'shut');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Close this notice');
+  x.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+  x.addEventListener('click', () => { keep('code-old-shut', { ...kept('code-old-shut', {}), [DOC]: made }); box.hidden = true; });
+  box.replaceChildren(el('span', '', `Made with ${by}, before code cards could show where what runs branches: it may be missing what’s been fixed or added since. Ask your AI to make it again.`), x);
+}
 function drawCleared(r = data?.repo) {
   const cleared = r && r.state !== 'ready';
   gone.hidden = !cleared;
