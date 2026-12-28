@@ -211,13 +211,11 @@ function partEl(p, i, file, mode) {
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
       if (!r.gap && r.n === via?.line && callTo) markCall(row, via.calls);
       if (left && r.n === back[0]) markCall(row, back[2]);
-      // (Under it, on a line of its own, what it is: the user's ask, 2026-12-28.)
-      if (left && r.n === back[1]) {
-        box.append(row);
+      // (Over it, on a line of its own, what it is: the user's asks, 2026-12-28.)
+      if (left && r.n === back[0]) {
         const says = el('div', 'back back-says');
         says.append(el('span', 'n', ''), el('span', 't', `${back[2]}() returns here, and carries on below ↓`));
         box.append(says);
-        continue;
       }
       box.append(row);
     }
