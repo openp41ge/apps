@@ -538,7 +538,7 @@ fn is_code(card: &Card) -> bool { card.kind == "code" }
 fn code_of(app: &AppHandle, card: &Card) -> Result<Value, String> { crate::code::parse(&std::fs::read_to_string(crate::doc_file(app, card.doc.as_deref().unwrap_or(""), crate::code::EXT)?).map_err(|_| "it’s no longer kept")?) }
 impl Desk {
   /// Whether it can read code.
-  fn repo(&self, name: &str) -> Option<Repo> { self.repos.borrow().iter().find(|r| r.name == name.trim()).cloned() }
+  pub fn repo(&self, name: &str) -> Option<Repo> { self.repos.borrow().iter().find(|r| r.name == name.trim()).cloned() }
   /// An empty card, by the id it's given (E1), or for a code card, by what the user sees it called
   /// (#13, or 13).
   fn empty_named(&self, name: &str) -> Option<(&str, &Card)> {

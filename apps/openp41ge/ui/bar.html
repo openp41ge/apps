@@ -1559,10 +1559,27 @@ async function openAddress({ url, card: view }) {
 listen('card-made', async ({ payload }) => {
   const t = tabs.find((o) => o.key === payload.tab);
   if (!t || t.page || t.cards.some((c) => c.doc === payload.doc)) return;
+  // (A code card being written, shown as its parts come, becomes the card made of it, where it is:
+  // the user's ask, 2026-12-28.)
+  const drafting = payload.kind === 'code' && !payload.drafting && t.cards.find((c) => c.kind === 'code' && c.doc?.startsWith('draft:'));
+  if (drafting) {
+    const what = codeCard(payload.doc, payload.name);
+    Object.assign(drafting, { doc: what.doc, title: what.title, url: what.url });
+    invoke('view_go', { label: drafting.view, url: new URL(what.url, location.href).href }).catch((error) => say(`go failed ${error}`));
+    render();
+    saveSession();
+    return;
+  }
   // (In a tab not showing, it's there when the user goes to it; what they're looking at stays focused.)
   const was = focusedCard, fresh = await addCard(t, cardOfKind(payload.kind)(payload.doc, payload.name));
   if (t === tab()) cardFront(t, fresh); else focusedCard = was;
   saveSession();
+});
+// One still being written when its thread's done: none was made of it after all, or it went into
+// another card. Taken away.
+listen('code-draft-done', ({ payload }) => {
+  const t = tabs.find((o) => o.key === payload.tab), card = t?.cards.find((c) => c.doc === `draft:${payload.task}`);
+  if (card) { removeCard(t, card); saveSession(); }
 });
 // A thread card says which thread it shows, once it has one, and is named after it.
 listen('thread-card', ({ payload }) => {

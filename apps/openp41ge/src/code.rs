@@ -221,6 +221,67 @@ pub fn told() -> &'static str {
 #[tauri::command(async)]
 pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
   let d = parse(&std::fs::read_to_string(crate::doc_file(&app, &id, EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)?;
+  shown(&app, d)
+}
+
+// A card still being written, as its parts come in (the user's ask, 2026-12-28): what's come of it
+// so far, by the task writing it. Not checked yet, nor kept: gone once it's made, or isn't.
+static DRAFTS: std::sync::Mutex<Option<std::collections::HashMap<String, Value>>> = std::sync::Mutex::new(None);
+pub fn draft_set(task: &str, d: Value) { DRAFTS.lock().unwrap().get_or_insert_with(Default::default).insert(task.into(), d); }
+pub fn draft_drop(task: &str) -> bool { DRAFTS.lock().unwrap().get_or_insert_with(Default::default).remove(task).is_some() }
+#[tauri::command]
+pub fn code_draft(app: tauri::AppHandle, task: String) -> Result<Value, String> {
+  let Some(mut d) = DRAFTS.lock().unwrap().get_or_insert_with(Default::default).get(&task).cloned() else { return Err("it’s no longer being written".into()) };
+  // (How each part's reached, worked out from the code, as it isn't checked yet.)
+  if let Some(parts) = d["parts"].as_array_mut() { for p in parts { p["via"] = Value::Null; } }
+  let mut out = shown(&app, d)?;
+  out["draft"] = json!(true);
+  Ok(out)
+}
+
+/// The parts written so far of a card being given to new_code (its input, a piece at a time): its
+/// kind and start, and every part there all of, in order.
+pub fn so_far(input: &str) -> Option<Value> {
+  let key = |k: &str| { let pat = format!("\"{k}\""); let mut from = 0; while let Some(i) = input[from..].find(&pat) { let at = from + i; if !input[..at].ends_with('\\') { return Some(at + pat.len()); } from = at + 1; } None };
+  let string = |k: &str| key(k).and_then(|at| { let r = input[at..].trim_start().strip_prefix(':')?.trim_start(); serde_json::Deserializer::from_str(r).into_iter::<String>().next()?.ok() });
+  let at = key("parts")?;
+  let r = &input[at..];
+  let open = r.find('[')? + 1;
+  let (mut parts, mut depth, mut quoted, mut escaped, mut start) = (vec![], 0, false, false, None);
+  for (i, c) in r[open..].char_indices() {
+    if quoted { if escaped { escaped = false } else if c == '\\' { escaped = true } else if c == '"' { quoted = false } continue; }
+    match c {
+      '"' => quoted = true,
+      '{' | '[' => { if depth == 0 { start = Some(open + i); } depth += 1; }
+      '}' | ']' => {
+        if depth == 0 { break; }
+        depth -= 1;
+        if depth == 0 { if let Some(s) = start.take() { if let Ok(p) = serde_json::from_str::<Value>(&r[s..=open + i]) { if p["file"].is_string() { parts.push(p); } } } }
+      }
+      _ => {}
+    }
+  }
+  Some(json!({ "kind": string("kind").unwrap_or_else(|| "order".into()), "start": string("start"), "parts": parts }))
+}
+
+/// A string field of a tool's input so far, once all of it's there (the first of that name).
+pub fn field(input: &str, k: &str) -> Option<String> {
+  let pat = format!("\"{k}\"");
+  let mut from = 0;
+  while let Some(i) = input[from..].find(&pat) {
+    let at = from + i;
+    if !input[..at].ends_with('\\') {
+      let r = input[at + pat.len()..].trim_start().strip_prefix(':')?.trim_start();
+      return serde_json::Deserializer::from_str(r).into_iter::<String>().next()?.ok();
+    }
+    from = at + 1;
+  }
+  None
+}
+
+/// What a card shows: its code's lines (coloured), how each part's reached, and what each is in.
+fn shown(app: &tauri::AppHandle, d: Value) -> Result<Value, String> {
+  let app = app.clone();
   let (repo, commit) = (d["repo"].as_str().unwrap_or(""), d["commit"].as_str().unwrap_or(""));
   let about = crate::repo::get(&app, repo);
   let mut files = serde_json::Map::new();
@@ -326,6 +387,16 @@ pub fn commits_of(app: &tauri::AppHandle, repo: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  fn a_card_being_written_is_read_as_far_as_it_goes() {
+    let input = r#"{"name":"x","repo":"r","card":{"kind":"order","start":"a \"go\"","parts":[{"file":"a.js","from":1,"to":2,"title":"One {","explain":"x"},{"file":"a.js","from":3,"to":4,"title":"Two","explain":"y","fork":{"others":[{"parts":[{"file":"b.js"}]}]}},{"file":"a.js","fr"#;
+    let d = super::so_far(input).unwrap();
+    assert_eq!(d["start"], "a \"go\"");
+    assert_eq!(d["parts"].as_array().unwrap().len(), 2);
+    assert_eq!(d["parts"][1]["title"], "Two");
+    assert!(super::so_far(r#"{"name":"x","repo":"r","card":{"kind":"map"#).is_none());
+  }
+
   use super::*;
   fn lines(f: &str) -> Result<String, String> { match f { "a.rs" => Ok("x\n".repeat(100)), "b.js" => Ok("x\n".repeat(40)), _ => Err(format!("there’s no file {f} at this commit")) } }
   fn part(file: &str, from: u64, to: u64) -> Value { json!({ "file": file, "from": from, "to": to, "title": "A part", "explain": "It does a thing." }) }

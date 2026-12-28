@@ -996,10 +996,29 @@ listen('card-ask', ({ payload }) => {
   invoke('card_answer', { id: payload.id, said: { problem: 'suggestions aren’t for code cards' } });
 });
 
+// Still being written by the AI: drawn again as each part comes in, kept where it's looked at, and
+// said in its head (the user's ask, 2026-12-28). Its parts aren't checked until it's made.
+const DRAFT = DOC?.startsWith('draft:') ? DOC.slice(6) : null;
+let drafted = 0;
+if (DRAFT) listen('code-draft', ({ payload }) => {
+  if (payload?.task !== DRAFT || !data) return;
+  cancelAnimationFrame(drafted);
+  drafted = requestAnimationFrame(async () => {
+    try {
+      const was = { x: cols.scrollLeft, y: cols.scrollTop };
+      data = await invoke('code_draft', { task: DRAFT });
+      base = { parts: data.code.parts, vias: data.vias, sigs: data.sigs, firsts: data.firsts, alts: data.alts ?? {} };
+      relay();
+      draw();
+      cols.scrollLeft = was.x;
+      cols.scrollTop = was.y;
+    } catch {}
+  });
+});
 async function openCard() {
   cols.hidden = false;
   try {
-    data = await invoke('code_read', { id: DOC });
+    data = DRAFT ? await invoke('code_draft', { task: DRAFT }) : await invoke('code_read', { id: DOC });
     base = { parts: data.code.parts, vias: data.vias, sigs: data.sigs, firsts: data.firsts, alts: data.alts ?? {} };
     relay();
     zoom = kept('pdf-places', {})[DOC]?.zoom;
@@ -1032,7 +1051,8 @@ function drawOld() {
   // cards were marked had.)
   const made = c?.format ?? (c?.skipped || base?.parts?.some((p) => p.fork) ? 2 : 1);
   const by = c?.app ? `openp41ge ${c.app}` : 'an older openp41ge';
-  const notice = DOC && made < (data?.format ?? 1) ? { label: 'Older card', tip: `Made with ${by}, before code cards could show where what runs branches: it may be missing what’s been fixed or added since. Ask your AI to make it again.` } : null;
+  const notice = DRAFT ? { label: 'Being written', tip: 'Your AI is still writing this card. Its parts are shown as they come, and checked against the code once it’s done, so they may still change.' }
+    : DOC && made < (data?.format ?? 1) ? { label: 'Older card', tip: `Made with ${by}, before code cards could show where what runs branches: it may be missing what’s been fixed or added since. Ask your AI to make it again.` } : null;
   const key = JSON.stringify(notice);
   if (key === oldSaid) return;
   oldSaid = key;

@@ -232,7 +232,11 @@ const CODEX_OFF: &[&str] = &["shell_tool", "unified_exec", "unified_exec_tty", "
 /// What's asked of an AI's program: by which task, of which AI, told what of itself, then what's
 /// asked; the form its answer must take, if it must; how long it may say nothing; and who hears each
 /// piece as it's written.
-pub struct Ask<'a> { pub task: &'a str, pub ai: &'a str, pub about: &'a str, pub prompt: &'a str, pub form: Option<&'a Value>, pub quiet: Duration, pub piece: &'a dyn Fn(&str), pub hands: Option<&'a Hands<'a>> }
+pub struct Ask<'a> { pub task: &'a str, pub ai: &'a str, pub about: &'a str, pub prompt: &'a str, pub form: Option<&'a Value>, pub quiet: Duration, pub piece: &'a dyn Fn(&str), pub hands: Option<&'a Hands<'a>>, pub doing: &'a dyn Fn(Doing) }
+/// What it's doing as it goes, said as it happens (the user's ask, 2026-12-28: not only "thinking"
+/// for minutes): a tool of ours begun, what's come of what it's given so far (its input, a piece at
+/// a time: a card's parts, as they're written), and that tool done.
+pub enum Doing<'a> { Using(&'a str, &'a str), Used }
 /// Tools of ours it may use (each a name, a description and its inputSchema), and what does them.
 pub struct Hands<'a> { pub tools: Vec<Value>, pub call: &'a dyn Fn(&str, &Value) -> Result<Vec<Part>, String> }
 /// What a tool gives back: words, or a picture (a JPEG, as base64).
@@ -362,6 +366,8 @@ fn claude(child: &mut Child, what: &Ask, heard: &Heard, piece: &dyn Fn(&str)) ->
   } else { to.write_all(what.prompt.as_bytes()).map_err(|_| String::new())?; std::mem::drop(to); }
   let given = |t: &Value| what.hands.is_some_and(|h| t.as_str().and_then(|t| t.strip_prefix(OURS)).is_some_and(|t| h.tools.iter().any(|o| o["name"] == t)));
   let mut wrote = false;
+  // (Our tools' calls being written, by their place in the message: name and input so far.)
+  let mut using: std::collections::HashMap<u64, (String, String)> = std::collections::HashMap::new();
   for m in said(child, heard)? {
     match m["type"].as_str() {
       Some("system") if m["subtype"] == "init" => {
@@ -373,6 +379,12 @@ fn claude(child: &mut Child, what: &Ask, heard: &Heard, piece: &dyn Fn(&str)) ->
         // (What it writes between using tools: paragraphs.)
         if wrote && m["event"]["type"] == "content_block_start" && m["event"]["content_block"]["type"] == "text" { piece("\n\n"); }
         if let Some(text) = m["event"]["delta"]["text"].as_str() { wrote = true; piece(text) }
+        let (e, at) = (&m["event"], m["event"]["index"].as_u64().unwrap_or(0));
+        if e["type"] == "content_block_start" && e["content_block"]["type"] == "tool_use" {
+          if let Some(name) = e["content_block"]["name"].as_str().and_then(|n| n.strip_prefix(OURS)) { using.insert(at, (name.to_string(), String::new())); (what.doing)(Doing::Using(name, "")); }
+        }
+        if let (Some(more), Some((name, so_far))) = (e["delta"]["partial_json"].as_str(), using.get_mut(&at)) { so_far.push_str(more); (what.doing)(Doing::Using(name, so_far)); }
+        if e["type"] == "content_block_stop" { using.remove(&at); }
       }
       Some("control_request") => {
         let (Some(to), Some(hands)) = (open.as_mut(), what.hands) else { return Err(String::new()) };
@@ -380,6 +392,7 @@ fn claude(child: &mut Child, what: &Ask, heard: &Heard, piece: &dyn Fn(&str)) ->
         let reply = if asked["subtype"] == "mcp_message" && asked["server_name"] == "openp41ge" { json!({ "subtype": "success", "request_id": id, "response": { "mcp_response": tool_server(hands, &asked["message"]) } }) }
           else { json!({ "subtype": "error", "request_id": id, "error": "not allowed" }) };
         writeln!(to, "{}", json!({ "type": "control_response", "response": reply })).and_then(|_| to.flush()).map_err(|_| String::new())?;
+        if asked["message"]["method"] == "tools/call" { (what.doing)(Doing::Used); }
         *heard.lock().unwrap() = Instant::now();
       }
       Some("result") => {

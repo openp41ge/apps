@@ -807,7 +807,7 @@ fn decide(app: &AppHandle, tab: &str, stand: &Stand) -> Result<(String, Vec<Deci
   loop {
     let (id, began, at) = (new_id("w"), Instant::now(), now());
     let prompt = match &refused { None => given.clone(), Some(why) => format!("{given}\n\nYour last answer couldn't be carried out: {why}. Decide again.") };
-    let said = threads::ask(app, &Ask { task: &id, ai: &ai, about: MANAGER, prompt: &prompt, form: Some(&form()), quiet: Duration::from_secs(45), piece: &|_| {}, hands: None });
+    let said = threads::ask(app, &Ask { task: &id, ai: &ai, about: MANAGER, prompt: &prompt, form: Some(&form()), quiet: Duration::from_secs(45), piece: &|_| {}, hands: None, doing: &|_| {} });
     let answer: Value = serde_json::from_str(&said.text).unwrap_or_default();
     let checked = match said.problem { Some(p) => Err((p, false)), None => check(stand, &answer).map_err(|e| (e, true)) };
     let why: Vec<Value> = stand.due.iter().map(|(t, m, why)| { let at = stand.at((*t, *m)); json!({ "thread": at.0, "message": at.1, "because": why }) }).collect();
@@ -970,7 +970,55 @@ fn work(app: &AppHandle, tab: &str, job: Job) {
   // (Each piece with where it goes, as a card counts: one drawn again meanwhile has some already.)
   let from = std::cell::Cell::new(0);
   let piece = |words: &str| { let at = from.replace(from.get() + words.encode_utf16().count()); let _ = app.emit("thread-piece", json!({ "id": job.thread, "task": job.id, "from": at, "text": words })); };
-  let said = threads::ask(app, &Ask { task: &job.id, ai: &job.ai, about: &about, prompt: &prompt, form: None, quiet: minutes(5), piece: &piece, hands: if hands.tools.is_empty() { None } else { Some(&hands) } });
+  // What it's doing meanwhile, said in the thread as it goes, and a code card shown as it's written,
+  // its parts as they come (the user's asks, 2026-12-28).
+  let (said_last, parts_shown, draft_opened) = (std::cell::RefCell::new(String::new()), std::cell::Cell::new(0usize), std::cell::Cell::new(false));
+  let doing = |what: threads::Doing| {
+    let words = match what {
+      threads::Doing::Used => String::new(),
+      threads::Doing::Using(name, so_far) => {
+        let field = |k: &str| crate::code::field(so_far, k);
+        let short = |f: String| f.rsplit('/').next().unwrap_or(&f).to_string();
+        match name {
+          "read_code" => field("file").map_or("Reading the code".into(), |f| format!("Reading {}", short(f))),
+          "search_code" => field("words").map_or("Searching the code".into(), |w| format!("Looking for “{w}”")),
+          "list_code" => "Looking through its files".into(),
+          "open_repo" => "Opening the repository".into(),
+          "new_code" => {
+            // (Begun again, after one that wasn't right: shown afresh as it comes.)
+            if so_far.is_empty() { parts_shown.set(0); }
+            let d = crate::code::so_far(so_far);
+            let parts = d.as_ref().and_then(|d| d["parts"].as_array()).cloned().unwrap_or_default();
+            if parts.len() > parts_shown.get() {
+              parts_shown.set(parts.len());
+              if let Some(r) = field("repo").and_then(|n| desk.repo(&n)) {
+                let mut card = d.clone().unwrap_or_default();
+                card["repo"] = json!(r.repo);
+                card["commit"] = json!(r.commit);
+                crate::code::draft_set(&job.id, card);
+                if draft_opened.replace(true) { let _ = app.emit("code-draft", json!({ "task": job.id })); }
+                else { let _ = app.emit("card-made", json!({ "tab": tab, "kind": "code", "doc": format!("draft:{}", job.id), "name": field("name").unwrap_or_else(|| "Code".into()), "drafting": true })); }
+              }
+            }
+            let last = parts.last().and_then(|p| p["title"].as_str()).map(|t| format!(", the last “{t}”")).unwrap_or_default();
+            match parts.len() { 0 => "Writing the card".into(), 1 => format!("Writing the card: a part so far{last}"), n => format!("Writing the card: {n} parts so far{last}") }
+          }
+          "new_markdown" | "rewrite_markdown" | "change_markdown" => "Writing the Markdown".into(),
+          "new_table" | "change_table" => "Writing the table".into(),
+          "new_diagram" | "change_diagram" => "Drawing the diagram".into(),
+          "write_draft" => "Writing the draft".into(),
+          _ => "Working on it".into(),
+        }
+      }
+    };
+    if *said_last.borrow() == words { return; }
+    *said_last.borrow_mut() = words.clone();
+    let _ = app.emit("thread-doing", json!({ "id": job.thread, "task": job.id, "words": words }));
+  };
+  let said = threads::ask(app, &Ask { task: &job.id, ai: &job.ai, about: &about, prompt: &prompt, form: None, quiet: minutes(5), piece: &piece, hands: if hands.tools.is_empty() { None } else { Some(&hands) }, doing: &doing });
+  let _ = app.emit("thread-doing", json!({ "id": job.thread, "task": job.id, "words": "" }));
+  // (A card still being written once it's done: none was made of it, or it went into another card.)
+  if crate::code::draft_drop(&job.id) { let _ = app.emit("code-draft-done", json!({ "tab": tab, "task": job.id })); }
   let did = did.take();
   WORKING.lock().unwrap().retain(|w| w.1 != job.id);
   record(app, tab, json!({ "kind": "task", "id": job.id, "by": job.by, "at": at, "took": began.elapsed().as_millis() as u64, "ai": job.ai, "thread": job.thread, "messages": job.messages, "about": about, "given": prompt, "did": did, "reply": said.text, "stopped": said.stopped, "problem": said.problem, "threads": job.whose }));

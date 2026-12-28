@@ -514,7 +514,7 @@ function show(t) {
       writing.set(m.run, one);
       one.el = written(one.text, goTo);
       one.box = el('div');
-      one.box.append(...readLines(m.did), one.el, working(`${AIS[m.by].name} is ${one.text ? 'writing' : 'thinking'}…`));
+      one.box.append(...readLines(m.did), one.el, working(doingWords.get(m.run) ?? `${AIS[m.by].name} is ${one.text ? 'writing' : 'thinking'}…`));
       all.push(one.box);
       return;
     }
@@ -540,19 +540,29 @@ let drawing = 0;
 function drawWriting() {
   drawing = 0;
   const stay = atEnd();
-  for (const one of writing.values()) {
+  for (const [task, one] of writing) {
     if (!one.fresh) continue;
     one.fresh = false;
     const now = written(one.text, goTo);
     one.el.replaceWith(now);
     one.el = now;
-    one.box.lastChild.lastChild.textContent = `${AIS[tab?.ai ?? thread.ai].name} is writing…`;
+    one.box.lastChild.lastChild.textContent = doingWords.get(task) ?? `${AIS[tab?.ai ?? thread.ai].name} is writing…`;
   }
   if (stay) talk.scrollTop = talk.scrollHeight;
 }
 // A link in a reply, its address shown beside it: opened in a web card, if the user presses it.
 const goTo = (url) => emitTo('main', 'address-open', { url, card: null });
 
+// What it's doing as it goes, said on its working line (the user's ask, 2026-12-28): reading a file,
+// writing a card and how far it's got, and so on; nothing said, as before.
+const doingWords = new Map();
+listen('thread-doing', ({ payload }) => {
+  if (payload.words) doingWords.set(payload.task, `${payload.words}…`); else doingWords.delete(payload.task);
+  const one = payload.id === thread?.id && writing.get(payload.task);
+  if (!one?.box) return;
+  const line = one.box.lastChild?.lastChild;
+  if (line) line.textContent = doingWords.get(payload.task) ?? `${AIS[tab?.ai ?? thread.ai].name} is ${one.text ? 'writing' : 'thinking'}…`;
+});
 listen('thread-piece', ({ payload }) => {
   const one = payload.id === thread?.id && writing.get(payload.task);
   if (!one || payload.from > one.text.length) return;
