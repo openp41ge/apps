@@ -361,7 +361,9 @@ function fillColour() {
   edgeColour();
   return getComputedStyle(edgeProbe).backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
 }
-const toFront = (t, id) => { t.order = [...t.order.filter((o) => o !== id), id]; pinsOnTop(t); };
+// (A pinned card brought to the front, by a click on it too, goes to the top of the pinned stack, as
+// though pinned just now: the user's ask, 2026-12-28, as one pinned couldn't be put over another.)
+const toFront = (t, id) => { const c = cardOf(id); if (c?.pinned) c.pinned = Date.now(); t.order = [...t.order.filter((o) => o !== id), id]; pinsOnTop(t); };
 // Pinned cards (the user's choice, 2026-12-14: a pin beside a card's close button) are always in
 // front of the rest, whichever is focused, as a stack of their own: the one pinned last on top.
 // Unpinned and pinned again, a card goes to the top of the stack. (`pinned` is when it was pinned.)
