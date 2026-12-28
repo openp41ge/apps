@@ -446,14 +446,10 @@ function draw() {
     // (In one way of a fork: tinted its colour.)
     const way = data.ways?.[i];
     if (way) { part.classList.add('in-way'); part.style.setProperty('--way', WAY_COLOURS[way.n % WAY_COLOURS.length]); }
-    if (!i || code.parts[i - 1].file !== p.file) part.classList.add('first');
-    if (i === code.parts.length - 1 || code.parts[i + 1].file !== p.file) part.classList.add('last');
     c.parts.append(part);
     number(part, p);
     return part;
   });
-  // (No line at the very top of a column, under its head.)
-  for (const c of columns) c.parts.firstElementChild?.classList.add('lead');
   callBlocks();
   // (A part reached by a call shown in the one before: its title level with that call.)
   const titleMid = 13;

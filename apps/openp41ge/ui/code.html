@@ -110,8 +110,9 @@
   /* The part kept in place as its column changed, glowing a moment (code.js's steady). */
   .part.kept-place { animation: kept-place 1.1s ease-out; }
   @keyframes kept-place { from { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 999px color-mix(in srgb, var(--accent) 14%, transparent); } to { box-shadow: inset 3px 0 0 transparent, inset 0 0 0 999px transparent; } }
-  .part.first { border-top: 1px solid var(--border); } .part.last { border-bottom: 1px solid var(--border); }
-  .part.lead { border-top: 0; }
+  /* (No border along a part's top or bottom: every part stands apart from the next now, and they
+     came and went with where a file's run began and ended, each a pixel more, the user's find,
+     2026-12-28.) */
   .band { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; }
   /* Its title and switch on one row, where it came from on the next (the user's choice, 2026-12-28:
    * the title not cut short for it). */
