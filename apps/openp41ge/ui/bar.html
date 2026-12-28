@@ -984,7 +984,10 @@ function placeViews(t, { frames }) {
     // Once its small card starts to show (fading in under it), its page and head take nothing: a
     // press anywhere on it is the small card's, which drags it.
     const hits = f.alpha < 1 || f.pulling || spread ? [] : cutAway(own, front.map((o) => (o.sizable ? { x: o.x - GRIP_OUT, y: TOP + o.y - GRIP_OUT, w: o.w + 2 * GRIP_OUT, h: o.h + 2 * GRIP_OUT } : { x: o.x, y: TOP + o.y, w: o.w, h: o.h })));
-    places.push({ ...page, label: f.card.view, shown: !f.template, zoom: f.s, laid: f.laid ? [f.laid.w, f.laid.h] : null, alpha: f.alpha, front: restack,
+    // (A shadow where it's over a card behind it: the user's ask, 2026-12-28.)
+    const over = (o) => o.x < f.x + f.w && f.x < o.x + o.w && o.y < f.y + f.h && f.y < o.y + o.h;
+    const shadow = !f.template && !spread && frames.slice(0, i).some((o) => !o.template && over(o));
+    places.push({ ...page, label: f.card.view, shown: !f.template, shadow, zoom: f.s, laid: f.laid ? [f.laid.w, f.laid.h] : null, alpha: f.alpha, front: restack,
       shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
       head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template || spread ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
     tellHead(t, f);

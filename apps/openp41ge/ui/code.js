@@ -401,7 +401,7 @@ function draw() {
   for (const c of columns) {
     c.col.style.setProperty('--col-w', `${naturalWidth(c.file)}px`);
     const most = Math.max(0, ...(data.forks ?? []).filter((f) => code.parts[f.at].file === c.file).map(switchWidth));
-    c.col.style.minWidth = most ? `${Math.max(MIN_COL, SWITCH_IN + most + 34)}px` : '';
+    c.col.style.minWidth = most ? `${Math.max(MIN_COL, most + 2 * SWITCH_IN)}px` : '';
   }
   const alt = shades(code.parts);
   const els = code.parts.map((p, i) => {
@@ -584,7 +584,7 @@ function links() {
 // column, or with Shift held every one at once, the card scrolling sideways as far as they need;
 // never under the width a column starts at. A double click puts it back (with Shift, all of them).
 // Kept for each card.
-const MIN_COL = 340, SWITCH_IN = 78;
+const MIN_COL = 340, SWITCH_IN = 24; // (the least room either side of a switch)
 // How wide a column needs to be for most of its lines (four in five) to show whole: its lines the
 // card has, by how many characters, in the code's own font, with its numbers and map beside them.
 let charW = 0;
@@ -828,7 +828,13 @@ function pinUp(columns) {
 let lanes = [];
 function placePins() {
   for (const c of mapped) for (const p of [c.pin, c.mapPin]) if (p) { p.style.left = `${c.col.offsetLeft}px`; p.style.width = `${c.col.clientWidth}px`; }
-  for (const l of lanes) l.el.style.setProperty('--left', `${l.col.offsetLeft}px`);
+  // (Centred in its column, the user's choice, 2026-12-28: by the column's width and its own, both
+  // at the card's usual size.)
+  for (const l of lanes) {
+    l.el.style.setProperty('--left', `${l.col.offsetLeft}px`);
+    const seg = l.el.firstElementChild;
+    l.el.style.setProperty('--in', `${Math.max(0, (l.col.offsetWidth - seg.offsetWidth) / 2)}px`);
+  }
 }
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;

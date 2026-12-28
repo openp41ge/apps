@@ -1077,7 +1077,8 @@ fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>, windo
     // The colour of its page's edge, the head's border colour (0–255 each).
     let edge = place.get("edge").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
     let fill = place.get("fill").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
-    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, round_top, grow, edge, fill, laid };
+    let shadow = place.get("shadow").and_then(|s| s.as_bool()).unwrap_or(false);
+    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, round_top, grow, edge, fill, laid, shadow };
     match holder::page_of(&label) {
       Some(page) => known.push((page, p)),
       None => {
@@ -1285,14 +1286,16 @@ mod holder {
     }
   );
 
-  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub round_top: f64, pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)> }
+  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub round_top: f64, pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)>, pub shadow: bool }
 
   // Each page sits in two views of ours: a holder, what of it shows (clipped, masked, placed and
   // faded), and in that a scaler, the page's card, whose bounds are the page's own size while its
   // frame is the card's: so the page is drawn scaled, as a picture is, and never told of a new size
   // (no layout again as a card shrinks or grows). By the page's address: the size it was last laid
   // out at, and the mask last set.
-  struct Held { laid: (f64, f64), mask: String, head: usize, head_laid: (f64, f64), edge: usize, fill: usize }
+  struct Held { laid: (f64, f64), mask: String, head: usize, head_laid: (f64, f64), edge: usize, fill: usize, shadow: usize }
+  /// How far a card's shadow reaches past it.
+  const SHADOW: f64 = 28.0;
   static HELD: Mutex<Option<HashMap<usize, Held>>> = Mutex::new(None);
 
   pub fn place(page: *mut c_void, p: Place) {
@@ -1338,7 +1341,18 @@ mod holder {
         fill.setWantsLayer(true);
         holder.addSubview_positioned_relativeTo(&fill, NSWindowOrderingMode::Below, Some(&scaler));
         let fill_ptr = &*fill as *const NSView as usize;
-        held.insert(page as usize, Held { laid: (p.w, p.h), mask: String::new(), head: &*head as *const NSView as usize, head_laid: (0.0, 0.0), edge: edge_ptr, fill: fill_ptr });
+        // Its shadow, on the cards behind it where it's over them (the user's ask, 2026-12-28): a
+        // view of its own just under the holder, which clips, moved with it as the cards restack.
+        // Takes no clicks.
+        let shadow: Retained<Edge> = msg_send![Edge::alloc(mtm), initWithFrame: frame];
+        let shadow: Retained<NSView> = Retained::into_super(shadow);
+        shadow.setWantsLayer(true);
+        shadow.setClipsToBounds(true);
+        shadow.setHidden(true);
+        parent.addSubview_positioned_relativeTo(&shadow, NSWindowOrderingMode::Below, Some(&holder));
+        let shadow_ptr = &*shadow as *const NSView as usize;
+        std::mem::forget(shadow); // (kept by the window's view, taken away with the holder)
+        held.insert(page as usize, Held { laid: (p.w, p.h), mask: String::new(), head: &*head as *const NSView as usize, head_laid: (0.0, 0.0), edge: edge_ptr, fill: fill_ptr, shadow: shadow_ptr });
         HITS.lock().unwrap().get_or_insert_with(HashMap::new).insert(&*holder as *const NSView as usize, Hits { label: p.label.clone(), shows: None });
         PAGES.lock().unwrap().get_or_insert_with(HashMap::new).insert(p.label.clone(), page as usize);
         (holder, scaler)
@@ -1481,10 +1495,48 @@ mod holder {
           objc2_quartz_core::CATransaction::commit();
         }
       }
+      let shadow: &NSView = &*(state.shadow as *const NSView);
       if p.front {
         let last = window_view.subviews().lastObject();
         if last.map_or(true, |v| !std::ptr::eq(&*v, &*holder)) {
+          window_view.addSubview_positioned_relativeTo(shadow, NSWindowOrderingMode::Above, None);
           window_view.addSubview_positioned_relativeTo(&holder, NSWindowOrderingMode::Above, None);
+        }
+      }
+      // The shadow: round the whole card (head and page), cut to the clip as the card is.
+      {
+        let card = (p.x, p.y - p.top, p.w, p.h + p.top);
+        let (mut sx, mut sy, mut sw, mut sh) = (card.0 - SHADOW, card.1 - SHADOW, card.2 + 2.0 * SHADOW, card.3 + 2.0 * SHADOW);
+        if let Some((cx, cy, cw, ch)) = p.clip {
+          let (x1, y1, x2, y2) = (sx.max(cx), sy.max(cy), (sx + sw).min(cx + cw), (sy + sh).min(cy + ch));
+          sx = x1; sy = y1; sw = (x2 - x1).max(0.0); sh = (y2 - y1).max(0.0);
+        }
+        let on = p.shadow && !holder.isHidden() && sw >= 1.0 && sh >= 1.0;
+        shadow.setHidden(!on);
+        if on {
+          shadow.setFrame(NSRect::new(NSPoint::new(sx, flip(sy, sh)), NSSize::new(sw, sh)));
+          shadow.setAlphaValue(p.alpha.clamp(0.0, 1.0));
+          // (On a layer of its own in the view's: a layer cut to its bounds draws no shadow.)
+          let layer = shadow.layer().map(|top| match top.sublayers().and_then(|l| l.firstObject()) {
+            Some(l) => l,
+            None => { let l = objc2_quartz_core::CALayer::new(); top.addSublayer(&l); l }
+          });
+          if let Some(layer) = layer {
+            objc2_quartz_core::CATransaction::begin();
+            objc2_quartz_core::CATransaction::setDisableActions(true);
+            layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(sw, sh)));
+            // (The layer's origin its bottom left.)
+            let r = p.round_top.max(p.round.0).max(p.round.1).min(card.2 / 2.0).min(card.3 / 2.0);
+            let rect = objc2_core_foundation::CGRect::new(objc2_core_foundation::CGPoint::new(card.0 - sx, (sy + sh) - (card.1 + card.3)), objc2_core_foundation::CGSize::new(card.2, card.3));
+            let path = objc2_core_graphics::CGPath::with_rounded_rect(rect, r, r, std::ptr::null());
+            layer.setShadowPath(Some(&path));
+            layer.setShadowColor(Some(&objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0)));
+            // (Strong: black on a dark card behind barely shows.)
+            layer.setShadowOpacity(0.85);
+            layer.setShadowRadius(16.0);
+            layer.setShadowOffset(NSSize::new(0.0, -6.0));
+            objc2_quartz_core::CATransaction::commit();
+          }
         }
       }
     }
@@ -1629,8 +1681,12 @@ mod holder {
   // Takes the holder away with its page, before the page closes.
   pub fn remove(page: *mut c_void) {
     let mut held = HELD.lock().unwrap();
-    if held.get_or_insert_with(HashMap::new).remove(&(page as usize)).is_none() { return };
+    let Some(gone) = held.get_or_insert_with(HashMap::new).remove(&(page as usize)) else { return };
     unsafe {
+      // (Its shadow too, kept by the window's view.)
+      let shadow = gone.shadow as *mut NSView;
+      (*shadow).removeFromSuperview();
+      drop(Retained::from_raw(shadow));
       let web: &NSView = &*(page as *const NSView);
       if let Some(holder) = web.superview().and_then(|scaler| scaler.superview()) {
         HITS.lock().unwrap().get_or_insert_with(HashMap::new).remove(&(&*holder as *const NSView as usize));
