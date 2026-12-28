@@ -169,7 +169,18 @@ function partEl(p, i, file, mode) {
     // Over several lines, it's folded to its first when it was in sight in a part before (going back
     // into a function, far down it), whole the first time; a button on its first line folds or
     // unfolds it, kept for each part (the user's ask, 2026-12-28).
-    const sig = data.sigs?.[i];
+    // (Running on further down from the part before, in the same function: no signature again, just
+    // how many lines were skipped, the user's ask, 2026-12-28.)
+    const before = code.parts[i - 1], onDown = data.vias?.[i] === 'next' && before?.file === file && before.to < p.from;
+    const sig = onDown ? null : data.sigs?.[i];
+    if (onDown) {
+      const skipped = Math.max(1, p.from - 2) - (before.to + 2) - 1;
+      if (skipped > 0) {
+        const row = el('div', 'skip');
+        row.append(el('span', 'n', '⋮'), el('span', 't', `${skipped} line${skipped === 1 ? '' : 's'} skipped`));
+        box.append(row);
+      }
+    }
     if (sig) {
       const many = sig[1] > sig[0], open = !many || (sigsOpen()[`#${i}`] ?? !sigSeen(i, sig, file));
       for (let n = sig[0]; n <= (open ? sig[1] : sig[0]); n++) {

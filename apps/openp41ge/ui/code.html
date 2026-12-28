@@ -131,6 +131,9 @@
   .code .n { flex: none; width: 78px; box-sizing: border-box; padding-right: 14px; text-align: right; color: var(--faint); }
   .code .t { white-space: pre; overflow: hidden; text-overflow: ellipsis; padding-right: 12px; -webkit-user-select: text; user-select: text; cursor: text; }
   .code .gap .n { height: 10px; line-height: 10px; }
+  /* Where a part runs on further down than the one before: how many lines it skipped (code.js's partEl). */
+  .code .skip .n { color: var(--faint); }
+  .code .skip .t { color: var(--faint); font-style: italic; -webkit-user-select: none; user-select: none; cursor: default; }
   /* The line calling the next part (code.js's vias), and the name it calls. */
   /* A call, all its lines, one block behind them (code.js's callBlocks): each row tinted, they
    * overlapped at their edges, lines between them (the user's find, 2026-12-28). */
