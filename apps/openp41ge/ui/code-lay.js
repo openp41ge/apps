@@ -138,3 +138,14 @@ export function yOfLine(spans, line) {
   }
   return best ?? 0;
 }
+
+// The sentence of an explanation a place in it is in (a long press there starts a thread on it).
+// (A full stop only before a space or the end: not next.ts's.)
+const SENTENCES = /[^]*?(?:[.!?]+["')\]]*(?=\s|$)|$)\s*/g;
+export function sentenceAt(text, at) {
+  for (const m of text.matchAll(SENTENCES)) {
+    const start = m.index, end = start + m[0].trimEnd().length;
+    if (at < start + m[0].length) return { start: start + (m[0].length - m[0].trimStart().length), end };
+  }
+  return { start: 0, end: text.length };
+}

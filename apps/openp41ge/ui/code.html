@@ -183,6 +183,7 @@
   .wrapped .code div:not(.gap) { height: auto; min-height: 18px; align-items: flex-start; }
   /* What a thread being started is about (code.js's markAsked): its lines, or the name. */
   .code > div.asked { background: color-mix(in srgb, #2882ff 18%, transparent); }
+  ::highlight(asked) { background-color: rgb(40 130 255 / 0.34); } /* (WebKit draws no color-mix in a highlight) */
   .code .t > .asked-name { background: color-mix(in srgb, #2882ff 34%, transparent); border-radius: 3px; outline: 1px solid #2882ff; }
   .wrapped .code .t { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
   /* Its colours, by what each token is (the syntax crate's kinds: lib.rs's Kind::name). */

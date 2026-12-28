@@ -360,7 +360,7 @@ function showAbout(where, among = null) {
   if (!about) return where.replaceChildren();
   const pages = about.parts.map((p) => p.page), head = el('header');
   const span = (p) => (p.from === p.to ? `line ${p.from}` : `lines ${p.from}–${p.to}`);
-  const go = Object.assign(el('button', 'where', about.kind === 'code' ? `${about.parts[0].file.split('/').pop()}, ${about.parts[0].token ? `${about.parts[0].token.text}, line ${about.parts[0].token.line}` : span(about.parts[0])}` : about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button' });
+  const go = Object.assign(el('button', 'where', about.kind === 'code' && about.parts[0].said ? `${about.parts[0].file.split('/').pop()}, “${about.parts[0].said.title}”` : about.kind === 'code' ? `${about.parts[0].file.split('/').pop()}, ${about.parts[0].token ? `${about.parts[0].token.text}, line ${about.parts[0].token.line}` : span(about.parts[0])}` : about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button' });
   go.addEventListener('click', () => inPdf(go, false));
   head.append(el('b', '', 'About'), go);
   // Cells of a table, among the rows round them (cells.js).
@@ -369,6 +369,16 @@ function showAbout(where, among = null) {
     return where.replaceChildren(head, cellsCard(among.cells, about.parts, (cells) => {
       about.parts = cells.map(({ row, column }) => ({ row, column, text: cellWords(among.cells, row, column) }));
       ask.placeholder = cells.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…';
+      emit('passage-moved', { view: from, parts: about.parts });
+    }));
+  }
+  // Words of a code card's explanation of a part, among the rest of it, by its pins (the user's
+  // choice, 2026-12-28: kept to that part's explanation).
+  if (among?.said) {
+    head.append(el('span', 'hint', 'Drag the pins to change it'));
+    const [part] = about.parts;
+    return where.replaceChildren(head, quoteCard({ text: among.said.text, breaks: [], start: part.said.start, end: part.said.end }, (start, end) => {
+      part.said = { ...part.said, start, end, text: among.said.text.slice(start, end) };
       emit('passage-moved', { view: from, parts: about.parts });
     }));
   }
@@ -427,7 +437,7 @@ function takeLeft() {
   ({ about, from } = left);
   document.body.classList.add('asking');
   showAbout($('about'), left.among);
-  ask.placeholder = about.kind === 'code' ? (about.parts[0]?.token ? `Ask about ${about.parts[0].token.text}…` : 'Ask about this code…') : about.kind === 'table' ? (about.parts.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…') : 'Ask about this passage…';
+  ask.placeholder = about.kind === 'code' && about.parts[0]?.said ? 'Ask about this…' : about.kind === 'code' ? (about.parts[0]?.token ? `Ask about ${about.parts[0].token.text}…` : 'Ask about this code…') : about.kind === 'table' ? (about.parts.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…') : 'Ask about this passage…';
   showAi();
   ask.focus({ preventScroll: true });
   return true;

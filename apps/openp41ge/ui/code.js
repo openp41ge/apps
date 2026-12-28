@@ -5,7 +5,7 @@
 // 2026-12-23: a card is tied to a repository at one commit, and later commits are forgotten.)
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
-import { FILE_COLOURS, FLOW_COLOURS, WAY_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, shades, stack, waysOf, yOfLine } from './code-lay.js';
+import { FILE_COLOURS, FLOW_COLOURS, WAY_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, sentenceAt, shades, stack, waysOf, yOfLine } from './code-lay.js';
 import { pinches } from './zoom.js';
 import { longPress } from './press.js';
 
@@ -725,7 +725,14 @@ document.addEventListener('selectionchange', () => { showSame(sameAt()); drawPic
 // that name; elsewhere on a line, its statement; on a part's explanation or title, the whole part.
 // Its card (code-ref.js) picks whole statements, a level at a time, from there.
 const NOT_NAMES = new Set(['com', 'str', 'esc', 'pun', 'op', 'num', 're']);
-function pressedAt(target) {
+// On a file's head, the whole file; on a part's explanation, its words, from the sentence pressed
+// (the user's choice, 2026-12-28: changed by a passage's pins, within that part's explanation).
+function pressedAt(target, x, y) {
+  const pin = target?.closest?.('.pincol');
+  if (pin?.dataset.file && target.closest('.top') && !DRAFT) {
+    const file = pin.dataset.file, total = data.files[file]?.total;
+    return total ? { file, from: 1, to: total, token: null, on: target.closest('.top').getBoundingClientRect() } : null;
+  }
   const part = target?.closest?.('.part'), file = part?.closest('.col')?.getAttribute('aria-label');
   const p = part && data?.code.parts[+part.dataset.n];
   if (!p || !file || DRAFT) return null;
@@ -741,13 +748,27 @@ function pressedAt(target) {
     return { file, from: n, to: n, token, on: (tok ?? line).getBoundingClientRect() };
   }
   if (target.closest('.code')) return null; // (a gap, or a fold)
+  const words = target.closest('.explain .words');
+  if (words && p.explain) {
+    const r = document.caretRangeFromPoint?.(x, y);
+    const at = r && words.contains(r.startContainer) ? r.startOffset : 0;
+    const { start, end } = sentenceAt(p.explain, at);
+    return { file, from: p.from, to: p.to, token: null, said: { title: p.title, start, end, text: p.explain.slice(start, end) }, explain: p.explain, on: words.getBoundingClientRect() };
+  }
   return { file, from: p.from, to: p.to, token: null, on: part.getBoundingClientRect() };
 }
 function askAbout(at) {
-  const { file, from, to, token, on } = at, lines = data.files[file]?.lines ?? {};
+  const { file, from, to, token, said, on } = at, lines = data.files[file]?.lines ?? {};
   lastPress = at;
-  const text = Array.from({ length: to - from + 1 }, (_, k) => lines[from + k] ?? '').join('\n');
-  pressed = [{ file, from, to, token }];
+  // (The whole file's lines aren't here: its thread's card reads them, as it does for the levels.)
+  const text = to - from > 400 ? '' : Array.from({ length: to - from + 1 }, (_, k) => lines[from + k] ?? '').join('\n');
+  pressed = [{ file, from, to, token, said }];
+  if (said) {
+    markAsked();
+    return emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on: { left: on.left, right: on.right, top: on.top, bottom: on.bottom }, thread: null,
+      take: { from: VIEW, about: { doc: DOC, kind: 'code', title: data.code.title ?? 'Code', repo: data.code.repo ?? REPO, commit: data.code.commit ?? COMMIT, parts: [{ file, from, to, text, said }] },
+        among: { said: { text: at.explain } } } });
+  }
   markAsked();
   emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on: { left: on.left, right: on.right, top: on.top, bottom: on.bottom }, thread: null,
     take: { from: VIEW, about: { doc: DOC, kind: 'code', title: data.code.title ?? 'Code', repo: data.code.repo ?? REPO, commit: data.code.commit ?? COMMIT, parts: [{ file, from, to, text, ...(token && { token }) }] },
@@ -757,14 +778,27 @@ if (DOC) longPress({
   view: VIEW, on: cols,
   can: (down) => !down.target.closest?.('button, .way-lane, .fmap, a'),
   highlighted: () => null,
-  guess: (x, y, target) => pressedAt(target),
+  guess: (x, y, target) => pressedAt(target, x, y),
   picked: (at) => askAbout(at),
 });
 // What a thread being started is about (`pressed`), marked in the card: its lines, and the name if it's about one.
 let pressed = null;
 function markAsked() {
   for (const e of stage.querySelectorAll('.asked, .asked-name')) e.classList.remove('asked', 'asked-name', 'asked-first', 'asked-last');
+  CSS.highlights?.delete('asked');
   for (const a of pressed ?? []) {
+    // (Words of an explanation: marked in it, as a passage is.)
+    if (a.said) {
+      const i = data.code.parts.findIndex((p) => p.file === a.file && p.from === a.from && p.to === a.to);
+      const words = stage.querySelector(`.part[data-n="${i}"] .explain .words`)?.firstChild;
+      if (words && window.Highlight) {
+        const r = document.createRange();
+        r.setStart(words, Math.min(a.said.start, words.length));
+        r.setEnd(words, Math.min(a.said.end, words.length));
+        CSS.highlights.set('asked', new Highlight(r));
+      }
+      continue;
+    }
     const col = [...stage.querySelectorAll('.col')].find((c) => c.getAttribute('aria-label') === a.file);
     for (const row of col?.querySelectorAll('.code > div[data-n]') ?? []) {
       const n = +row.dataset.n;
@@ -966,6 +1000,7 @@ function pinUp(columns) {
     c.room = el('div', 'fmap-room');
     c.map.replaceWith(c.room);
     c.pin = el('div', `pincol${c.col.classList.contains('aside') ? ' aside' : ''}`);
+    c.pin.dataset.file = c.file;
     c.pin.append(top);
     pins.append(c.pin);
     c.mapPin = el('div', `pincol${c.col.classList.contains('aside') ? ' aside' : ''}`);

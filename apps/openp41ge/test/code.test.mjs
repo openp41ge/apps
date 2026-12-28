@@ -109,3 +109,10 @@ test('code is picked a statement at a time, at the level that holds it', () => {
   assert.deepEqual(partsOf(loop, new Set([1, 0]), lines, 'f.ts'), [{ file: 'f.ts', from: 3, to: 6, text: 'x\nif\ngo\n}' }]);
   assert.deepEqual(shownLines(top[1]).map((s) => s.n ?? 'fold'), [2, 'fold', 8]);
 });
+test('a long press on an explanation starts at its sentence', async () => {
+  const { sentenceAt } = await import('../ui/code-lay.js');
+  const text = 'Asks next.ts for it. Then waits!  Last one';
+  assert.deepEqual(sentenceAt(text, 3), { start: 0, end: 20 });
+  assert.deepEqual(sentenceAt(text, 22), { start: 21, end: 32 });
+  assert.deepEqual(sentenceAt(text, 40), { start: 34, end: 42 });
+});
