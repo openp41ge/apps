@@ -30,23 +30,10 @@ const PRIVACY = 'What your AI reads of it is sent to its company. Files that may
 let data = null, picked = -1, zoom = 1;
 // Each column's map, its file's length and its parts' spans, to show and move the view (maps()).
 let mapped = [];
-// Each part's Explain or Code (the user's choice, 2026-12-28: a switch on each part, and the
-// column's setting all of its parts), kept for the card on this Mac: by file, a column's, and by
-// `#n`, a part's own.
+// Each part's Explain or Code (the user's choice, 2026-12-28: a switch on each part, none on the
+// column), kept for the card on this Mac: by `#n`, a part's own (by file, a column's, from before).
 const modes = () => kept('code-modes', {})[DOC] ?? {};
 const modeOf = (n, file, m = modes()) => m[`#${n}`] ?? m[file] ?? 'explain';
-// A column's: every part of its file the same, or null when they differ.
-function columnMode(file) {
-  const m = modes(), all = new Set(data.code.parts.map((p, n) => p.file === file && modeOf(n, file, m)).filter(Boolean));
-  return all.size === 1 ? [...all][0] : all.size ? null : m[file] ?? 'explain';
-}
-function setMode(file, mode) {
-  const all = kept('code-modes', {}), m = { ...(all[DOC] ?? {}), [file]: mode };
-  data.code.parts.forEach((p, n) => { if (p.file === file) delete m[`#${n}`]; });
-  all[DOC] = m;
-  keep('code-modes', all);
-  steady(file, draw);
-}
 function setPartMode(n, file, mode) {
   const all = kept('code-modes', {});
   all[DOC] = { ...(all[DOC] ?? {}), [`#${n}`]: mode };
@@ -55,7 +42,7 @@ function setPartMode(n, file, mode) {
 }
 // An Explain | Code switch: `now`, which is pressed (neither, if null).
 function modeSwitch(now, label, pick, small) {
-  const seg = el('span', small ? 'seg small' : 'seg');
+  const seg = el('span', small ? 'seg part-seg' : 'seg');
   for (const [m, name] of [['explain', 'Explain'], ['code', 'Code']]) {
     const b = el('button', '', name);
     b.type = 'button';
@@ -107,7 +94,7 @@ function setWrap(file, on) {
 }
 
 function head(file, i, one) {
-  const { code } = data, f = data.files[file] ?? {}, mode = columnMode(file);
+  const { code } = data, f = data.files[file] ?? {};
   const top = el('div', 'top'), h = el('div', 'head');
   const dot = el('i', 'dot');
   dot.style.background = FILE_COLOURS[i % FILE_COLOURS.length];
@@ -116,7 +103,6 @@ function head(file, i, one) {
   path.append(...(slash >= 0 ? [el('span', '', file.slice(0, slash + 1))] : []), el('b', '', file.slice(slash + 1)));
   const n = code.parts.filter((p) => p.file === file).length;
   const sub = el('span', 'sub', [f.total != null && `${f.total} lines`, code.kind === 'map' ? `${n} parts${code.flows.length ? `, ${code.flows.length} flows through it` : ''}` : one ? 'in the order it runs' : null].filter(Boolean).join(' · '));
-  const seg = modeSwitch(mode, `${file}: explain or show the code, every part`, (m) => setMode(file, m));
   // (Beside it, in Code only: its long lines wrapped.)
   const wrap = el('button', 'wrap-lines', 'Wrap');
   wrap.type = 'button';
@@ -124,7 +110,7 @@ function head(file, i, one) {
   wrap.setAttribute('aria-pressed', !!wraps()[file]);
   wrap.setAttribute('aria-label', `${file}: wrap long lines`);
   wrap.addEventListener('click', () => setWrap(file, !wraps()[file]));
-  h.append(dot, path, sub, wrap, seg);
+  h.append(dot, path, sub, wrap);
   top.append(h);
   // A map's flows, each its colour; a part in several striped in all of theirs (the user's, 2026-12-23).
   if (code.kind === 'map' && code.flows.length) {
