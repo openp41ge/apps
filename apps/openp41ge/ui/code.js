@@ -38,6 +38,14 @@ function setMode(file, mode) {
   keep('code-modes', all);
   draw();
 }
+// Each column's long lines wrapped, or cut short at its edge (the user's ask, 2026-12-28), kept too.
+const wraps = () => kept('code-wraps', {})[DOC] ?? {};
+function setWrap(file, on) {
+  const all = kept('code-wraps', {});
+  all[DOC] = { ...(all[DOC] ?? {}), [file]: on };
+  keep('code-wraps', all);
+  draw();
+}
 
 function head(file, i, one) {
   const { code } = data, f = data.files[file] ?? {}, mode = modes()[file] ?? 'explain';
@@ -47,7 +55,6 @@ function head(file, i, one) {
   const path = el('span', 'path mono'), slash = file.lastIndexOf('/');
   // (Shown from its end, as the name's what matters: the folders give way first.)
   path.append(...(slash >= 0 ? [el('span', '', file.slice(0, slash + 1))] : []), el('b', '', file.slice(slash + 1)));
-  path.title = file;
   const n = code.parts.filter((p) => p.file === file).length;
   const sub = el('span', 'sub', [f.total != null && `${f.total} lines`, code.kind === 'map' ? `${n} parts${code.flows.length ? `, ${code.flows.length} flows through it` : ''}` : one ? 'in the order it runs' : null].filter(Boolean).join(' · '));
   const seg = el('span', 'seg');
@@ -60,7 +67,14 @@ function head(file, i, one) {
   }
   seg.setAttribute('role', 'group');
   seg.setAttribute('aria-label', `${file}: explain or show the code`);
-  h.append(dot, path, sub, seg);
+  // (Beside it, in Code only: its long lines wrapped.)
+  const wrap = el('button', 'wrap-lines', 'Wrap');
+  wrap.type = 'button';
+  wrap.hidden = mode !== 'code';
+  wrap.setAttribute('aria-pressed', !!wraps()[file]);
+  wrap.setAttribute('aria-label', `${file}: wrap long lines`);
+  wrap.addEventListener('click', () => setWrap(file, !wraps()[file]));
+  h.append(dot, path, sub, wrap, seg);
   top.append(h);
   // A map's flows, each its colour; a part in several striped in all of theirs (the user's, 2026-12-23).
   if (code.kind === 'map' && code.flows.length) {
@@ -86,7 +100,7 @@ function partEl(p, i, file, mode) {
     if (from.way) way.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[from.way]}"/></svg>`;
     title.append(el('em', '', from.note));
   }
-  if (colours.length) { const dots = el('span', 'flows'); for (const c of colours) { const d = el('i'); d.style.background = c; dots.append(d); } dots.title = p.flows.map((f) => code.flows[f]).join(', '); title.append(dots); }
+  if (colours.length) { const dots = el('span', 'flows'); for (const c of colours) { const d = el('i'); d.style.background = c; dots.append(d); } dots.setAttribute('aria-label', `In ${p.flows.map((f) => code.flows[f]).join(', ')}`); title.append(dots); }
   part.append(title);
   const f = data.files[file] ?? {};
   if (mode === 'code' && f.lines) {
@@ -157,6 +171,7 @@ function draw() {
   const columns = files.map((file, i) => {
     const col = el('section', `col${one ? ' one' : ''}`), main = el('div', 'main'), parts = el('div', 'parts'), map = el('div', 'fmap');
     col.setAttribute('aria-label', file);
+    col.classList.toggle('wrapped', !!wraps()[file]);
     col.style.setProperty('--edge', FILE_COLOURS[i % FILE_COLOURS.length]);
     main.append(parts, map);
     const grip = el('i', 'grip');
@@ -196,7 +211,6 @@ function draw() {
       m.style.top = `${(100 * (p.from - 1)) / total}%`;
       m.style.height = `${(100 * (p.to - p.from + 1)) / total}%`;
       m.style.background = code.kind === 'map' ? paint(p.flows.map((f) => FLOW_COLOURS[f % FLOW_COLOURS.length]), 4) ?? 'var(--none)' : c.colour;
-      m.title = `${p.title}: lines ${p.from} to ${p.to}`;
       c.map.append(m);
     });
     c.total = total;
@@ -401,7 +415,7 @@ function drawCleared(r = data?.repo) {
   if (!cleared) return;
   const again = el('button', 'small go', r.state === 'downloading' ? 'Downloading…' : 'Download Again');
   again.type = 'button';
-  again.title = `Download ${r.name} again from ${r.from}, at ${short(r.commit)}`;
+  again.setAttribute('aria-label', `Download ${r.name} again from ${r.from}, at ${short(r.commit)}`);
   again.addEventListener('click', async () => {
     if (r.state === 'downloading') return;
     try { await invoke('repo_again', { id: r.id, card: DOC }); } catch (error) { ask('It couldn’t be downloaded again', `${error}`); }
@@ -460,16 +474,15 @@ function copyable(...parts) {
   const box = el('div', 'eg'), b = el('button');
   b.type = 'button';
   b.innerHTML = COPY;
-  b.title = 'Copy';
   b.setAttribute('aria-label', 'Copy');
   let back = 0;
   b.addEventListener('click', async (e) => {
     e.stopPropagation();
     try { await navigator.clipboard.writeText(copied(pre)); } catch { return; }
     b.innerHTML = COPIED;
-    b.title = 'Copied';
+    b.setAttribute('aria-label', 'Copied');
     clearTimeout(back);
-    back = setTimeout(() => { b.innerHTML = COPY; b.title = 'Copy'; }, 1500);
+    back = setTimeout(() => { b.innerHTML = COPY; b.setAttribute('aria-label', 'Copy'); }, 1500);
   });
   const pre = el('pre', 'mono');
   pre.append(...parts);
@@ -482,8 +495,8 @@ function copyable(...parts) {
 // delete first (the user's choice, 2026-12-27).
 const copied = (pre) => [...pre.childNodes].map((n) => (n.classList?.contains('blank') ? '\u0000' : n.textContent)).join('')
   .replace(/\u0000\./g, '\u0000').replace(/ ?\u0000 ?/g, ' ').replace(/ {2,}/g, ' ').trimStart();
-const blank = (words) => { const s = el('span', 'blank', `[${words}]`); s.title = 'Put your own here'; return s; };
-const numbered = () => { const b = el('b', 'number mono card-number', NUMBER); b.title = 'This card’s number, for your AI'; return b; };
+const blank = (words) => { const s = el('span', 'blank', `[${words}]`); return s; };
+const numbered = () => { const b = el('b', 'number mono card-number', NUMBER); b.setAttribute('aria-label', 'This card’s number, for your AI'); return b; };
 
 const svg = (paths) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const ICONS = {
@@ -600,7 +613,7 @@ function column(key, title, fill, tools = []) {
     c.el.append(c.head, c.tools, c.list);
     columns.set(key, c);
   }
-  c.title.textContent = c.title.title = title;
+  c.title.textContent = title;
   c.el.setAttribute('aria-label', title);
   c.tools.replaceChildren(...tools);
   const at = c.list.scrollTop;
@@ -621,7 +634,6 @@ function row(listEl, { glyph, title, pill, meta, pressed = false, leads = true, 
   const arrow = icon(leads ? 'arrow' : 'open');
   arrow.classList.add('arrow');
   r.append(arrow);
-  r.title = title;
   r.dataset.leads = leads;
   r.setAttribute('aria-pressed', pressed);
   r.addEventListener('click', act);
