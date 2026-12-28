@@ -352,7 +352,7 @@ stage.addEventListener('pointerdown', (e) => {
     each = m.shiftKey;
     for (const c of all) if (c === col || each) setWidth(c, w);
     // (The lines between parts follow, as the columns move.)
-    if (!linking) { linking = true; requestAnimationFrame(() => { linking = false; links(); }); }
+    if (!linking) { linking = true; requestAnimationFrame(() => { linking = false; fitSizer(); links(); }); }
     // (Those let go of with Shift, back to what they were.)
     if (!each) for (const c of all) if (c !== col) c.style.flex = widths[c.getAttribute('aria-label')] ? `0 0 ${widths[c.getAttribute('aria-label')]}px` : '';
   };
@@ -504,7 +504,16 @@ cols.addEventListener('scroll', () => { pin(); showView(); }, { passive: true })
 
 // The stage, scaled by the zoom: what's scrolled sized as it's seen, filling the card at least; and
 // the columns' heads and maps kept in sight as it's scrolled, as sticky would.
+// The furthest out it zooms: every column across the card, none of it empty beside them (the user's
+// choice, 2026-12-28), or 100% when they're already narrower than it.
+function widest() {
+  let w = 0;
+  for (const c of stage.children) if (c.id !== 'links') w = Math.max(w, c.offsetLeft + c.offsetWidth);
+  return Math.min(1, w ? cols.clientWidth / w : 1);
+}
 function fitSizer() {
+  const least = widest();
+  if (zoom < least - 1e-4) { zoom = least; document.documentElement.style.setProperty('--zoom', zoom); tellState(); }
   stage.style.minWidth = `${cols.clientWidth / zoom}px`;
   stage.style.minHeight = `${cols.clientHeight / zoom}px`;
   sizer.style.width = `${stage.offsetWidth * zoom}px`;
@@ -550,7 +559,7 @@ function tellState() { emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: 1,
 let keeping = 0;
 function setZoom(to, at) {
   const r = cols.getBoundingClientRect(), p = at ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  const z = Math.min(STEPS.at(-1), Math.max(STEPS[0], to));
+  const z = Math.min(STEPS.at(-1), Math.max(widest(), to));
   if (Math.abs(z - zoom) < 1e-4) return;
   // (The point under it, in the card's own units, kept where it is.)
   const x = (cols.scrollLeft + p.x - r.left) / zoom, y = (cols.scrollTop + p.y - r.top) / zoom;
@@ -564,10 +573,10 @@ function setZoom(to, at) {
   clearTimeout(keeping);
   keeping = setTimeout(() => { const places = kept('pdf-places', {}); keep('pdf-places', Object.fromEntries(Object.entries({ ...places, [DOC]: { zoom, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 100))); }, 300);
 }
-const fit = () => setZoom(cols.clientWidth / stage.offsetWidth, { x: cols.getBoundingClientRect().left, y: cols.getBoundingClientRect().top });
+const fit = () => setZoom(widest(), { x: cols.getBoundingClientRect().left, y: cols.getBoundingClientRect().top });
 function act(action) {
   if (action === 'zoom-in') setZoom(STEPS.find((z) => z > zoom + 1e-3) ?? zoom);
-  else if (action === 'zoom-out') setZoom(STEPS.findLast((z) => z < zoom - 1e-3) ?? zoom);
+  else if (action === 'zoom-out') setZoom(STEPS.findLast((z) => z < zoom - 1e-3) ?? widest());
   else if (action === 'zoom-reset') setZoom(1);
   else if (action === 'zoom-fit') fit();
 }
