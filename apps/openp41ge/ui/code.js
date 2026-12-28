@@ -423,6 +423,9 @@ function links() {
       // no line of it, which looked like a call: the user's find, 2026-12-28. Execution always runs
       // on down the column, the code moved down for it, never back up: theirs too.)
       const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? (data.vias?.[i + 1]?.returns ? lastMid : null);
+      // (Code running on into code further down, no line: the code reads on, its skip marked, and a
+      // line from no line of it looked wrong, the user's find, 2026-12-28.)
+      if (at == null && into == null) return;
       const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${xg} ${topH + tops[i] + els[i].offsetHeight}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
