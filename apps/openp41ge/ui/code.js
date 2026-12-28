@@ -306,10 +306,9 @@ function links() {
   svg.id = 'links';
   svg.setAttribute('width', stage.scrollWidth);
   svg.setAttribute('height', height + topH + 24);
-  // Each its own line, an arrowhead where it arrives, and dashes moving along it the way it runs (the
-  // user's ask, 2026-12-28), still where motion's reduced.
-  svg.innerHTML = '<defs><marker id="arrive" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z"/></marker></defs>';
-  const line = (d) => { for (const [k, c] of [['under', 'under'], ['runs', 'runs']]) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('class', c); if (k === 'under') p.setAttribute('marker-end', 'url(#arrive)'); svg.append(p); } };
+  // Each its own line, with dashes moving along it the way it runs (the user's ask, 2026-12-28; no
+  // arrowheads, which bent badly on tight corners: their choice, the same day).
+  const line = (d) => { for (const c of ['under', 'runs']) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('class', c); svg.append(p); } };
   code.parts.forEach((p, i) => {
     const q = code.parts[i + 1];
     if (!q || q.file === p.file) return;
@@ -319,10 +318,10 @@ function links() {
     if (from) {
       const yv = topH + tops[i] + from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
       const xs = right ? a.col.offsetLeft + a.map.offsetLeft - 6 : a.col.offsetLeft + 6;
-      line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb - 8}` : `M${xs} ${yv}H${xb}V${y1 + 2}`);
+      line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
       const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
-      line(`M${x0} ${y0}V${ym}H${xb}V${y1 + 2}`);
+      line(`M${x0} ${y0}V${ym}H${xb}V${y1}`);
     }
   });
   stage.append(svg);
