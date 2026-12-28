@@ -8,6 +8,39 @@ export const FLOW_COLOURS = ['#4a86ee', '#a98bf5', '#4fbf7a', '#e46a9a', '#e0a04
 // The files, a column each, in the order they're first come to: a new one opens on the right.
 export const filesOf = (card) => [...new Set(card.parts.map((p) => p.file))];
 
+// Each way a fork can go, its own colour, for its switch and its parts (the user's ask, 2026-12-28):
+// the way the order goes first.
+export const WAY_COLOURS = ['#3fb8a4', '#e0a040', '#e46a9a', '#a98bf5'];
+
+// What runs, the ways picked at each fork (src/code.rs's fork: the parts after a fork's part are
+// the way it's taken, `count` of them; its others, the other ways, each its own parts): the parts in
+// order, as the card draws them, with each one's via, signature, first line that runs, key (what's
+// kept for it: `#n` for the order's own n, `#n.w.m` for a way's), and the way it's in. `picks`, by
+// the fork part's key, which way (0 the order's own). `forks`, for each fork shown: its part, its
+// ways' names, which is picked, and the parts in it.
+export function waysOf(parts, { vias = [], sigs = [], firsts = [], alts = {} } = {}, picks = {}) {
+  const out = { parts: [], vias: [], sigs: [], firsts: [], keys: [], ways: [], forks: [] };
+  const push = (p, via, sig, first, key, way) => { out.parts.push(p); out.vias.push(via ?? null); out.sigs.push(sig ?? null); out.firsts.push(first ?? p.from); out.keys.push(key); out.ways.push(way); };
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    push(p, vias[i], sigs[i], firsts[i], `#${i}`, null);
+    if (!p.fork?.others?.length) continue;
+    const names = [p.fork.taken, ...p.fork.others.map((o) => o.when)];
+    const picked = Math.min(Math.max(0, picks[`#${i}`] ?? 0), names.length - 1);
+    const fork = { at: out.parts.length - 1, key: `#${i}`, names, picked, from: out.parts.length };
+    const count = Math.min(p.fork.count ?? 1, parts.length - i - 1);
+    if (picked === 0) for (let k = i + 1; k <= i + count; k++) push(parts[k], vias[k], sigs[k], firsts[k], `#${k}`, { fork: fork.key, n: 0 });
+    else {
+      const o = p.fork.others[picked - 1], a = alts[i]?.[picked - 1] ?? {};
+      o.parts.forEach((q, m) => push(q, q.via, a.sigs?.[m], a.firsts?.[m], `#${i}.${picked}.${m}`, { fork: fork.key, n: picked }));
+    }
+    fork.to = out.parts.length - 1;
+    out.forks.push(fork);
+    i += count;
+  }
+  return out;
+}
+
 // A part's line numbers beside an explanation `rows` lines long: every line when they fit, one to a
 // row; else the first, a short ⋮ and the last, never a range on one line (the user's, 2026-12-23).
 export function gutter(from, to, rows) {
@@ -29,6 +62,7 @@ export function cameFrom(prev, part, start, via) {
   if (via?.calls) return { way, note: `${via.into ?? via.calls}(), called on ${other ? `${short(prev.file)} line` : 'line'} ${via.line}` };
   if (via?.returns) return { way, note: `${other ? `back in ${short(part.file)}, ` : 'back, '}after ${via.returns}() returns` };
   if (via?.callback) return { way, note: `run later, by ${via.callback}` };
+  if (via?.branch) return { way, note: `when ${via.branch}` };
   if (other) return { way, note: `then in ${short(part.file)}` };
   if (part.from === prev.to + 1) return { way, note: `next, from line ${prev.to}` };
   return { way, note: part.from > prev.to ? 'further down' : 'back up' };
@@ -47,12 +81,13 @@ export function paint(colours, width = 6) {
 // `pulls`: for a part reached by a call shown in the part before, how far down that part the call is
 // (its title put level with it, so the line between goes straight across: the user's choice,
 // 2026-12-28), as far up as its own column leaves room for, and never above the part before.
-// `spaced`: parts given the gap after the one before in their own file too (a call's line drawn in it).
+// `spaced`: parts given the gap after the one before in their own file too (a call's line drawn in
+// it), or, a number, a gap that wide (a fork's switch in it).
 export function stack(parts, heights, gap, pulls = [], spaced = []) {
   const tops = [], ends = {};
   let at = 0, height = 0;
   parts.forEach((p, i) => {
-    let top = at + (i && (parts[i - 1].file !== p.file || spaced[i]) ? gap : 0);
+    let top = at + (i && (parts[i - 1].file !== p.file || spaced[i]) ? (typeof spaced[i] === 'number' ? spaced[i] : gap) : 0);
     if (pulls[i] != null && i) top = Math.max(tops[i - 1] + pulls[i], tops[i - 1]);
     top = Math.max(top, ends[p.file] ?? 0);
     tops.push(top);

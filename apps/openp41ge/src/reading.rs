@@ -177,6 +177,17 @@ impl Desk {
               { "type": "string", "enum": ["returns", "next"] },
               { "type": "object", "additionalProperties": false, "required": ["line", "calls"], "properties": { "line": { "type": "integer", "minimum": 1 }, "calls": { "type": "string", "description": "The name called, as written" } } },
               { "type": "object", "additionalProperties": false, "required": ["callback"], "properties": { "callback": { "type": "string", "description": "What was set up, as written in the parts before" } } } ] });
+      let fork = json!({ "type": "object", "additionalProperties": false, "required": ["line", "taken", "count", "others"], "description": "For order: where what runs can go more than one way, on this part's last line (an if, switch, match or try), and the ways it goes. The parts after this one are one way; others are the rest", "properties": {
+        "line": { "type": "integer", "minimum": 1, "description": "Where it branches" },
+        "taken": { "type": "string", "description": "When it goes the way of the parts after this one, in a few words, such as: a next.config file is found" },
+        "count": { "type": "integer", "minimum": 1, "description": "How many of the parts after this one are that way, before the ways meet again" },
+        "others": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["when", "parts"], "properties": {
+          "when": { "type": "string", "description": "When it goes this way, in a few words, such as: there's no config file" },
+          "parts": { "type": "array", "description": "This way's parts, as the order's are, the first reached by the branch, the rest each with its via", "items": { "type": "object", "additionalProperties": false, "required": ["file", "from", "to", "title", "explain"], "properties": {
+            "file": { "type": "string" }, "from": { "type": "integer", "minimum": 1 }, "to": { "type": "integer", "minimum": 1 },
+            "title": { "type": "string" }, "explain": { "type": "string" }, "via": via } } } } } } } });
+      let skipped = json!({ "type": "array", "description": "For order: other ways it could go that the card leaves out, as checking it finds them, each with why", "items": { "type": "object", "additionalProperties": false, "required": ["file", "line", "why"], "properties": {
+        "file": { "type": "string" }, "line": { "type": "integer", "minimum": 1 }, "why": { "type": "string", "description": "Why it's left out, in a few words, such as: only on an error" } } } });
       if !self.deciding { all.push(json!({ "name": "new_code", "description": format!("Makes a new code card, kept {}, describing code in a repository for a person to understand. Only when they asked to understand some code, or a card would show it better than words in your reply. {}", self.kept_in("others"), crate::code::told()), "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name", "repo", "card"], "properties": {
         "name": { "type": "string", "description": "What it's called, in a few words, such as: Sending a message, or manager.rs" },
         "repo": repo,
@@ -188,7 +199,9 @@ impl Desk {
             "file": { "type": "string" }, "from": { "type": "integer", "minimum": 1 }, "to": { "type": "integer", "minimum": 1 },
             "title": { "type": "string", "description": "A few words" }, "explain": { "type": "string", "description": "What it does, in one plain sentence" },
             "flows": { "type": "array", "items": { "type": "string" }, "description": "For a map: the flows it's run in, by name" },
-            "via": via } } } } } } } })); }
+            "via": via,
+            "fork": fork } } },
+          "skipped": skipped } } } } })); }
     }
     if self.documents.iter().any(|d| is_code(&d.1)) { all.push(tool("read_code_card", "A code card in the tab: what it says each part of the code is, and where.", json!({ "card": { "type": "string", "description": "The code card's id, such as C1" } }))); }
     if diagrams { all.push(tool("read_diagram", "A diagram in the tab: its kind, what its fields are, and it, as JSON, every item with its id.", json!({ "card": diagram }))); }

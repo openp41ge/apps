@@ -2,7 +2,7 @@
 // flows' colours, where each part goes, and the code it shows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cameFrom, codeRows, filesOf, gutter, paint, shades, stack } from '../ui/code-lay.js';
+import { cameFrom, codeRows, filesOf, gutter, paint, shades, stack, waysOf } from '../ui/code-lay.js';
 
 test('line numbers are one to a row, never a range on one', () => {
   assert.deepEqual(gutter(33, 37, 2), ['33', '⋮', '37']);
@@ -58,4 +58,25 @@ test('the file map lights the parts in view, and finds where a line is drawn', a
   assert.equal(yOfLine(spans, 12), 100); // nearer the first part's end
   assert.equal(yOfLine(spans, 19), 120); // nearer the second's start
   assert.equal(yOfLine([], 3), 0);
+});
+
+test('a fork shows the way picked, its parts in place of the others', () => {
+  const p = (from, to, extra = {}) => ({ file: 'a.js', from, to, title: `${from}`, explain: '', flows: [], ...extra });
+  const others = [{ when: 'it isn’t', parts: [p(7, 8, { via: { branch: 'it isn’t', line: 3 } })] }];
+  const parts = [p(11, 12), p(1, 3, { fork: { line: 3, taken: 'it’s found', count: 1, others } }), p(4, 5), p(13, 13)];
+  const vias = [null, { line: 12, calls: 'load' }, { branch: 'it’s found', line: 3 }, { returns: 'load' }];
+  const alts = { 1: [{ sigs: [[1, 1]], firsts: [7] }] };
+  const own = waysOf(parts, { vias, alts });
+  assert.deepEqual(own.parts.map((x) => x.from), [11, 1, 4, 13]);
+  assert.deepEqual(own.forks, [{ at: 1, key: '#1', names: ['it’s found', 'it isn’t'], picked: 0, from: 2, to: 2 }]);
+  assert.deepEqual(own.ways, [null, null, { fork: '#1', n: 0 }, null]);
+  const other = waysOf(parts, { vias, alts }, { '#1': 1 });
+  assert.deepEqual(other.parts.map((x) => x.from), [11, 1, 7, 13]);
+  assert.deepEqual(other.keys, ['#0', '#1', '#1.1.0', '#3']);
+  assert.deepEqual(other.vias[2], { branch: 'it isn’t', line: 3 });
+  assert.deepEqual(other.vias[3], { returns: 'load' });
+  assert.deepEqual(other.sigs[2], [1, 1]);
+  assert.equal(cameFrom(parts[1], parts[2], '', other.vias[2]).note, 'when it isn’t');
+  // (A gap of its own for a fork's switch.)
+  assert.deepEqual(stack([p(1, 1), p(5, 5)], [10, 10], 14, [], [false, 30]).tops, [0, 40]);
 });

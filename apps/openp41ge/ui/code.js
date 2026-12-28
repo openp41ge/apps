@@ -5,7 +5,7 @@
 // 2026-12-23: a card is tied to a repository at one commit, and later commits are forgotten.)
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
-import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, shades, stack, yOfLine } from './code-lay.js';
+import { FILE_COLOURS, FLOW_COLOURS, WAY_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, shades, stack, waysOf, yOfLine } from './code-lay.js';
 import { pinches } from './zoom.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -19,7 +19,7 @@ const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(va
 const short = (commit) => (commit ?? '').slice(0, 7);
 const day = (ms) => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', ...(new Date(ms).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 const ARROWS = { down: 'M12 5v14M7 14l5 5 5-5', up: 'M12 19V5M7 10l5-5 5 5', start: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10' };
-const ROW = 18, GAP = 14;
+const ROW = 18, GAP = 14, FORK_GAP = 40;
 
 // What's said of reading code, wherever a repository's chosen (the user's choice, 2026-12-23: a leak
 // that can't be ruled out is said).
@@ -32,11 +32,13 @@ let data = null, picked = -1, zoom = 1;
 let mapped = [];
 // Each part's Explain or Code (the user's choice, 2026-12-28: a switch on each part, none on the
 // column), kept for the card on this Mac: by `#n`, a part's own (by file, a column's, from before).
+// (A part's key: `#n`, as the card has it, or a fork's other way's: code-lay.js's waysOf.)
+const keyOf = (n) => data?.keys?.[n] ?? `#${n}`;
 const modes = () => kept('code-modes', {})[DOC] ?? {};
-const modeOf = (n, file, m = modes()) => m[`#${n}`] ?? m[file] ?? 'explain';
+const modeOf = (n, file, m = modes()) => m[keyOf(n)] ?? m[file] ?? 'explain';
 function setPartMode(n, file, mode) {
   const all = kept('code-modes', {});
-  all[DOC] = { ...(all[DOC] ?? {}), [`#${n}`]: mode };
+  all[DOC] = { ...(all[DOC] ?? {}), [keyOf(n)]: mode };
   keep('code-modes', all);
   steady(file, draw, n);
 }
@@ -44,7 +46,7 @@ function setPartMode(n, file, mode) {
 const sigsOpen = () => kept('code-sigs', {})[DOC] ?? {};
 function setSigOpen(n, file, open) {
   const all = kept('code-sigs', {});
-  all[DOC] = { ...(all[DOC] ?? {}), [`#${n}`]: open };
+  all[DOC] = { ...(all[DOC] ?? {}), [keyOf(n)]: open };
   keep('code-sigs', all);
   steady(file, draw, n);
 }
@@ -61,6 +63,38 @@ function foldButton(open, set) {
   b.innerHTML = open ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg>' : '…';
   b.addEventListener('click', (e) => { e.stopPropagation(); set(!open); });
   return b;
+}
+// Which way each fork goes (the user's ask, 2026-12-28: a switch at each, coloured as its ways'
+// parts are, kept for the card), and what runs that way, as the card draws it (data's parts, vias,
+// sigs and firsts; `base`, the card's own).
+let base = null;
+const picks = () => kept('code-ways', {})[DOC] ?? {};
+function relay() {
+  const w = waysOf(base.parts, base, picks());
+  data.code = { ...data.code, parts: w.parts };
+  Object.assign(data, { vias: w.vias, sigs: w.sigs, firsts: w.firsts, keys: w.keys, ways: w.ways, forks: w.forks });
+}
+function setPick(fork, n) {
+  const all = kept('code-ways', {});
+  all[DOC] = { ...(all[DOC] ?? {}), [fork.key]: n };
+  keep('code-ways', all);
+  relay();
+  steady(data.code.parts[fork.at].file, draw, fork.at);
+}
+// A fork's switch: each way's name, in its colour, the one picked pressed.
+function waySwitch(fork) {
+  const seg = el('span', 'seg way-seg');
+  fork.names.forEach((name, n) => {
+    const b = el('button', '', name);
+    b.type = 'button';
+    b.style.setProperty('--way', WAY_COLOURS[n % WAY_COLOURS.length]);
+    b.setAttribute('aria-pressed', n === fork.picked);
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (n !== fork.picked) setPick(fork, n); });
+    seg.append(b);
+  });
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Which way it goes from here');
+  return seg;
 }
 // An Explain | Code switch: `now`, which is pressed (neither, if null).
 function modeSwitch(now, label, pick, small) {
@@ -182,7 +216,7 @@ function partEl(p, i, file, mode) {
       }
     }
     if (sig) {
-      const many = sig[1] > sig[0], open = !many || (sigsOpen()[`#${i}`] ?? !sigSeen(i, sig, file));
+      const many = sig[1] > sig[0], open = !many || (sigsOpen()[keyOf(i)] ?? !sigSeen(i, sig, file));
       for (let n = sig[0]; n <= (open ? sig[1] : sig[0]); n++) {
         const row = el('div', 'sig');
         row.append(el('span', 'n', n), coloured(f.lines[n] ?? '', f.tokens?.[n]));
@@ -195,7 +229,8 @@ function partEl(p, i, file, mode) {
     }
     // (The call to the next part, all its lines when it runs over several: marked, and the line to
     // that part leaves from their middle, the user's choice, 2026-12-28.)
-    const via = data.vias?.[i + 1], callTo = via?.line ? callEnd(f, via.line, via.calls) : null;
+    // (Or where it branches, for a fork: that line.)
+    const via = data.vias?.[i + 1], callTo = via?.branch ? via.line : via?.line ? callEnd(f, via.line, via.calls) : null;
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
     // (Back from a call: the call it comes back from, just above it, marked as where it was left, the
     // user's ask, 2026-12-28; shown, if it's a few lines up, however far.)
@@ -224,7 +259,7 @@ function partEl(p, i, file, mode) {
       if (!r.gap) row.dataset.n = r.n;
       if (callTo && !r.gap && r.n >= via.line && r.n <= callTo) row.classList.add('via');
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
-      if (!r.gap && r.n === via?.line && callTo) markCall(row, via.calls);
+      if (!r.gap && r.n === via?.line && callTo && via.calls) markCall(row, via.calls);
       if (left && r.n === back[0]) markCall(row, back[2]);
       // (What it is, said on hovering it, in a tip of our own, never a title: the user's ask,
       // 2026-12-28, the words over and under it gone.)
@@ -367,6 +402,9 @@ function draw() {
   const els = code.parts.map((p, i) => {
     const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, modeOf(i, p.file, mode));
     if (alt[i]) part.classList.add('alt');
+    // (In one way of a fork: tinted its colour.)
+    const way = data.ways?.[i];
+    if (way) { part.classList.add('in-way'); part.style.setProperty('--way', WAY_COLOURS[way.n % WAY_COLOURS.length]); }
     if (!i || code.parts[i - 1].file !== p.file) part.classList.add('first');
     if (i === code.parts.length - 1 || code.parts[i + 1].file !== p.file) part.classList.add('last');
     c.parts.append(part);
@@ -394,8 +432,26 @@ function draw() {
   // 2026-12-28.)
   const plain = (e) => !e.querySelector('.code');
   const spaced = code.parts.map((p, i) => { const o = code.parts[i - 1]; return !!(o && o.file === p.file && p.from !== o.to + 1 && (plain(els[i - 1]) || plain(els[i]))); });
+  // (Under a fork, room for its switch.)
+  for (const f of data.forks ?? []) if (f.from < code.parts.length) spaced[f.from] = FORK_GAP;
   const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls, spaced);
   els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
+  // Each fork's switch, under where it branches, kept in sight as its ways' parts are scrolled by
+  // (the user's ask, 2026-12-28): sticky, in a lane as long as they are, out of the zoomed stage
+  // (where nothing sticks: in #sizer, as the pinned heads are), placed in zoomed units.
+  for (const l of lanes) l.el.remove();
+  lanes = [];
+  for (const f of data.forks ?? []) {
+    const c = columns.find((x) => x.file === code.parts[f.at].file), top = tops[f.at] + els[f.at].offsetHeight;
+    let end = top + FORK_GAP;
+    for (let k = f.from; k <= f.to; k++) end = Math.max(end, tops[k] + els[k].offsetHeight);
+    const lane = el('div', 'way-lane');
+    lane.style.setProperty('--at', `${top}px`);
+    lane.style.setProperty('--long', `${end - top}px`);
+    lane.append(waySwitch(f));
+    sizer.append(lane);
+    lanes.push({ el: lane, col: c.col });
+  }
   for (const c of columns) c.parts.style.height = `${height + 24}px`;
   const topH = columns[0].col.querySelector('.top').offsetHeight;
   sizer.style.setProperty('--top-h', `${topH}px`);
@@ -740,8 +796,10 @@ function pinUp(columns) {
   }
   placePins();
 }
+let lanes = [];
 function placePins() {
   for (const c of mapped) for (const p of [c.pin, c.mapPin]) if (p) { p.style.left = `${c.col.offsetLeft}px`; p.style.width = `${c.col.clientWidth}px`; }
+  for (const l of lanes) l.el.style.setProperty('--left', `${l.col.offsetLeft}px`);
 }
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;
@@ -855,6 +913,8 @@ async function openCard() {
   cols.hidden = false;
   try {
     data = await invoke('code_read', { id: DOC });
+    base = { parts: data.code.parts, vias: data.vias, sigs: data.sigs, firsts: data.firsts, alts: data.alts ?? {} };
+    relay();
     zoom = kept('pdf-places', {})[DOC]?.zoom;
     if (!(zoom > 0.01)) zoom = 1;
     document.documentElement.style.setProperty('--zoom', zoom);

@@ -61,10 +61,13 @@ impl<'a> File<'a> {
   /// The last line of what's declared on a line: its block's closing brace (by tokens, so none in a
   /// string or comment counts), or, with none, while the lines after are indented further.
   pub fn body_end(&self, line: usize) -> usize {
-    let (mut depth, mut paren, mut opened) = (0, 0i32, false);
+    let (mut depth, mut paren, mut opened, mut inside) = (0, 0i32, false, 0);
     for t in self.tokens_from(line) {
       if !opened && self.line_of(t.start) > line + 80 { break; }
       if !matches!(t.kind, Kind::Punctuation | Kind::Operator) { continue; }
+      // (A string's `${…}`: its } closes that, not a block. It ended a function early, the user's
+      // find, 2026-12-28, so an else in it wasn't seen.)
+      match self.word(t) { "${" | "#{" => { inside += 1; continue } "}" if inside > 0 => { inside -= 1; continue } _ => {} }
       match self.word(t) {
         "(" | "[" if !opened => paren += 1,
         ")" | "]" if !opened => paren -= 1,
@@ -99,6 +102,21 @@ impl<'a> File<'a> {
     line
   }
 
+  /// Where the if (or try) an else (or catch) on line `n` belongs to starts: back through the arms
+  /// before it, each a block ending on the line the next one starts.
+  pub fn chain_start(&self, n: usize) -> Option<usize> {
+    let mut at = n;
+    loop {
+      let s = (at.saturating_sub(600).max(1)..at).rev().find(|&k| self.line(k).contains('{') && self.body_end(k) == at)?;
+      let t = self.line(s).trim_start().trim_start_matches('}').trim_start();
+      if t.starts_with("else") || t.starts_with("catch") { at = s; } else { return Some(s); }
+    }
+  }
+  /// The nearest line above `n` starting with `word` whose block holds it (a case's switch).
+  pub fn holder(&self, n: usize, word: &str) -> Option<usize> {
+    (n.saturating_sub(600).max(1)..n).rev().find(|&k| self.line(k).trim_start().starts_with(word) && self.body_end(k) >= n)
+  }
+
   /// The last line of the statement a line starts: on until a line ends with every bracket closed
   /// and nothing to go on with (a trailing operator, or a next line that starts with one).
   pub fn statement_end(&self, line: usize) -> usize {
@@ -116,7 +134,7 @@ impl<'a> File<'a> {
         last = l;
       }
       if t.kind != Kind::Comment { tail = w; }
-      match w { "(" | "[" | "{" => depth += 1, ")" | "]" | "}" => depth -= 1, _ => {} }
+      match w { "(" | "[" | "{" | "${" | "#{" => depth += 1, ")" | "]" | "}" => depth -= 1, _ => {} }
     }
     last
   }
@@ -228,6 +246,21 @@ pub fn check(parts: &[Value], files: &HashMap<String, File>) -> Result<Vec<Value
         out.push(json!({ "returns": name }));
       }
       Some(other) => return Err(say(format!("via {} isn’t one: {{\"line\", \"calls\"}}, \"returns\", \"next\" or {{\"callback\"}}", json!(other)))),
+      None if via["branch"].is_string() => {
+        // (One way of a fork: on in the same function, after where it branches, from a part ending
+        // there: the user's ask, 2026-12-28.)
+        let line = via["line"].as_u64().unwrap_or(0) as usize;
+        let when = via["branch"].as_str().unwrap_or("");
+        if fa != fb { return Err(say(format!("a branch goes on in the same file as where it branches ({} line {line})", short(fa)))); }
+        let text = ca.line(line);
+        if !BRANCHING.iter().any(|w| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|x| x == *w)) {
+          return Err(say(format!("line {line} of {} doesn’t branch (`{}`): a fork's line is its if, switch, match or try", short(fa), text.trim())));
+        }
+        let head = ca.signature_end(line).max(line);
+        if to_a > head { return Err(format!("part {i} ({} lines {from_a}–{to_a}) goes on past where it branches on line {line}: end it at line {head}, and start each way's parts after it", short(fa))); }
+        if from_b <= line || ca.enclosing(from_b).map(|e| e.0) != ca.enclosing(line).map(|e| e.0) { return Err(say(format!("the way {} goes on after line {line}, inside the same function", json!(when)))); }
+        out.push(json!({ "branch": when, "line": line }));
+      }
       None if via["callback"].is_string() => {
         let name = via["callback"].as_str().unwrap_or("").trim();
         let seen = parts[..i].iter().any(|p| { let (f, t) = range(p); files.get(file(p)).is_some_and(|c| (f..=t).any(|n| c.line(n).contains(name))) });
@@ -258,6 +291,50 @@ pub fn check(parts: &[Value], files: &HashMap<String, File>) -> Result<Vec<Value
   Ok(out)
 }
 
+/// The words a line branches with.
+const BRANCHING: &[&str] = &["if", "else", "elif", "switch", "case", "match", "try", "catch", "except", "when", "select", "guard", "unless"];
+
+/// The other ways what runs could go, in the functions the parts run through, that no part follows:
+/// an else, a case, a catch, whose lines no part has and which call something or end differently
+/// (return, throw), each with its file, line, last line, its text and what it does.
+pub fn unfollowed(parts: &[&Value], files: &HashMap<String, File>) -> Vec<(String, usize, usize, String, String)> {
+  let mut out: Vec<(String, usize, usize, String, String)> = Vec::new();
+  let mut seen: Vec<(String, usize)> = Vec::new();
+  for p in parts {
+    let (f, (from, _)) = (file(p), range(p));
+    let Some(c) = files.get(f) else { continue };
+    let Some((decl, _)) = c.enclosing(from).or_else(|| decl_name(c.line(from)).map(|n| (from, n))) else { continue };
+    if seen.contains(&(f.to_string(), decl)) { continue; }
+    seen.push((f.to_string(), decl));
+    let end = c.body_end(decl);
+    let covered = |a: usize, b: usize| parts.iter().any(|q| file(q) == f && { let (x, y) = range(q); x <= b && y >= a });
+    let mut n = decl + 1;
+    while n < end {
+      let t = c.line(n).trim_start().trim_start_matches('}').trim_start();
+      let alt = ["else", "elif", "case ", "default:", "catch", "except"].iter().any(|w| t.starts_with(w));
+      if !alt { n += 1; continue; }
+      let to = c.body_end(n).max(n);
+      // (Only at a fork the parts go through: an else or catch whose if or try, the arms before it
+      // in its chain, a part has; a case of a switch a part's in.)
+      let fork = if t.starts_with("case ") || t.starts_with("default:") { c.holder(n, "switch") } else { c.chain_start(n) };
+      if !fork.is_some_and(|s| covered(s, n.saturating_sub(1).max(s))) { n += 1; continue; }
+      if out.iter().any(|o| o.0 == f && o.1 == n) { n = to + 1; continue; }
+      let calls: Vec<&str> = c.calls_in(n + 1, to).into_iter().map(|x| x.1).collect();
+      let ends = (n + 1..=to).any(|k| { let l = c.line(k).trim_start(); l.starts_with("return") || l.starts_with("throw") || l.starts_with("raise") });
+      if !covered(n, to) && (!calls.is_empty() || ends) {
+        let mut what = String::new();
+        if !calls.is_empty() { let mut u: Vec<&str> = Vec::new(); for x in calls { if !u.contains(&x) { u.push(x); } } what += &format!(", calling {}", u.iter().take(4).copied().collect::<Vec<_>>().join(", ")); }
+        if ends { what += ", returning or throwing there"; }
+        out.push((f.to_string(), n, to, c.line(n).trim().chars().take(60).collect(), what));
+        n = to + 1;
+        continue;
+      }
+      n += 1;
+    }
+  }
+  out
+}
+
 /// For a card from before parts said how they're reached: the call leading to each from the part
 /// before, as best it can be worked out; null where none's found.
 pub fn infer(parts: &[Value], files: &HashMap<String, File>) -> Vec<Value> {
@@ -271,8 +348,6 @@ pub fn infer(parts: &[Value], files: &HashMap<String, File>) -> Vec<Value> {
   out
 }
 
-/// The declaration each part's inside of, when it starts below its signature: the lines of that
-/// signature, to show above it.
 /// The first line of lines from..=to that runs: past a declaration's signature they start with, and
 /// any blank lines and comments after it (a signature isn't run then: the user's view, 2026-12-28).
 pub fn first_run(f: &File, from: usize, to: usize) -> usize {
@@ -282,6 +357,8 @@ pub fn first_run(f: &File, from: usize, to: usize) -> usize {
   if n > to { from } else { n }
 }
 
+/// The declaration each part's inside of, when it starts below its signature: the lines of that
+/// signature, to show above it.
 pub fn signature(f: &File, from: usize) -> Option<(usize, usize)> {
   let (decl, _) = f.enclosing(from)?;
   let end = f.signature_end(decl).min(decl + 20);
@@ -328,6 +405,9 @@ mod tests {
     assert_eq!(first_run(&b, 8, 11), 8);
     let c = File::new("c.ts", "export function go({\n  dir,\n}: {\n  dir: string\n}) {\n  // first\n\n  run(dir)\n}\n");
     assert_eq!(first_run(&c, 1, 9), 8);
+    let d = File::new("d.ts", "function f() {\n  if (a) {\n    log(`x ${a} y`)\n  } else {\n    log(`${b}`)\n    more()\n  }\n}\n");
+    assert_eq!(d.body_end(1), 8);
+    assert_eq!(d.body_end(4), 7);
   }
 
   #[test]
