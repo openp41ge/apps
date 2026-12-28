@@ -484,11 +484,10 @@ function draw() {
     lane.dataset.key = f.key;
     lane.style.setProperty('--at', `${top}px`);
     lane.style.setProperty('--long', `${end - top}px`);
-    // (Inside another fork's way: kept in sight under that one's switch, not on it.)
-    lane.style.setProperty('--depth', f.depth ?? 0);
+
     lane.append(waySwitch(f));
     sizer.append(lane);
-    lanes.push({ el: lane, col: c.col });
+    lanes.push({ el: lane, col: c.col, at: top, long: end - top, depth: f.depth ?? 0 });
   }
   for (const c of columns) c.parts.style.height = `${height + 24}px`;
   const topH = columns[0].col.querySelector('.top').offsetHeight;
@@ -881,6 +880,24 @@ function pinUp(columns) {
   placePins();
 }
 let lanes = [];
+// Where each switch sticks: under those of the forks it's inside that are stuck there too, as tall
+// as they're drawn at this zoom, and otherwise right under the heads. (Not a fixed step for each
+// fork it's inside, which held one well down into the code with none stuck above it: the user's
+// find, 2026-12-28.)
+function stackLanes() {
+  const line = cols.scrollTop / zoom; // (the top of what's seen, in the parts' own units)
+  for (const l of lanes) {
+    let stack = 0;
+    for (const o of lanes) {
+      if (o === l || o.col !== l.col || o.depth >= l.depth || o.at > l.at || o.at + o.long < l.at) continue;
+      // (Stuck: its lane runs past the top of what's seen.)
+      if (o.at < line + (6 + stack) / zoom && o.at + o.long > line) stack += (o.el.firstElementChild.offsetHeight + 4) * zoom;
+    }
+    l.el.style.setProperty('--stack', `${stack}px`);
+  }
+}
+let stacking = 0;
+cols.addEventListener('scroll', () => { cancelAnimationFrame(stacking); stacking = requestAnimationFrame(stackLanes); }, { passive: true });
 function placePins() {
   for (const c of mapped) for (const p of [c.pin, c.mapPin]) if (p) { p.style.left = `${c.col.offsetLeft}px`; p.style.width = `${c.col.clientWidth}px`; }
   // (Centred in its column, the user's choice, 2026-12-28: by the column's width and its own, both
@@ -890,6 +907,7 @@ function placePins() {
     const seg = l.el.firstElementChild;
     l.el.style.setProperty('--in', `${Math.max(0, (l.col.offsetWidth - seg.offsetWidth) / 2)}px`);
   }
+  stackLanes();
 }
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;
