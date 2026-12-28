@@ -125,15 +125,49 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
     let text = match crate::repo::text(&app, repo, commit, &f) { Ok(t) => t, Err(e) => { files.insert(f.clone(), json!({ "total": d["totals"][&f], "problem": e })); continue } };
     let all: Vec<&str> = text.lines().collect();
     let mut lines = serde_json::Map::new();
+    let mut wanted = Vec::new();
     for p in d["parts"].as_array().into_iter().flatten().filter(|p| p["file"] == f.as_str()) {
       let (from, to) = (p["from"].as_u64().unwrap_or(1) as usize, p["to"].as_u64().unwrap_or(1) as usize);
       // (A long part's first and last lines: code mode shows a gap between.)
       let shown: Vec<usize> = if to - from < 240 { (from.saturating_sub(2).max(1)..=to + 2).collect() } else { (from.saturating_sub(2).max(1)..from + 120).chain(to - 119..=to + 2).collect() };
-      for n in shown { if let Some(l) = all.get(n - 1) { lines.insert(n.to_string(), json!(l.chars().take(400).collect::<String>())); } }
+      for n in shown { if let Some(l) = all.get(n - 1) { lines.insert(n.to_string(), json!(l.chars().take(SHOWN).collect::<String>())); wanted.push(n); } }
     }
-    files.insert(f, json!({ "total": all.len(), "lines": lines }));
+    wanted.sort_unstable();
+    wanted.dedup();
+    let mut file = json!({ "total": all.len(), "lines": lines });
+    if let Some((tokens, refs)) = syntax_of(&f, &text, &wanted) { file["tokens"] = tokens; file["refs"] = refs; }
+    files.insert(f, file);
   }
   Ok(json!({ "code": d, "files": files, "repo": about }))
+}
+
+/// How many characters of a line are shown.
+const SHOWN: usize = 400;
+
+/// A file's lines shown, coloured, and what each name in them means (the syntax crate, the user's
+/// choice, 2026-12-28): `tokens`, by line, each [start, end, kind, binding] (UTF-16, as the page
+/// counts); `refs`, for each binding on those lines, every line of the file it's on, for the card's
+/// map. None for a file of a language not read.
+fn syntax_of(file: &str, text: &str, wanted: &[usize]) -> Option<(Value, Value)> {
+  let lang = openp41ge_syntax::language_of(file)?;
+  let analysis = openp41ge_syntax::analyse(lang, text);
+  let mut tokens = serde_json::Map::new();
+  let mut seen = std::collections::HashSet::new();
+  for (n, these) in openp41ge_syntax::lines_of(text, &analysis, wanted, SHOWN) {
+    for t in &these { if let Some(b) = t.3 { seen.insert(b); } }
+    tokens.insert(n.to_string(), json!(these.iter().map(|t| json!([t.0, t.1, t.2, t.3])).collect::<Vec<_>>()));
+  }
+  // Every line each of those is on.
+  let mut refs: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
+  let mut line = 1;
+  let mut at = 0;
+  let bytes = text.as_bytes();
+  for t in &analysis.tokens {
+    while at < t.start { if bytes[at] == b'\n' { line += 1; } at += 1; }
+    if let Some(b) = t.binding.filter(|b| seen.contains(b)) { let l = refs.entry(b).or_default(); if l.last() != Some(&line) { l.push(line); } }
+  }
+  let refs: serde_json::Map<String, Value> = refs.into_iter().map(|(b, l)| (b.to_string(), json!(l))).collect();
+  Some((Value::Object(tokens), Value::Object(refs)))
 }
 
 /// Every code card kept outside a topic, for the empty Code card's list (code.js): each its document,

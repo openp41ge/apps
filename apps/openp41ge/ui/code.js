@@ -94,7 +94,7 @@ function partEl(p, i, file, mode) {
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
     for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
       const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
-      row.append(el('span', 'n', r.gap ? '⋮' : r.n), el('span', 't', r.gap ? '' : r.text));
+      row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
       box.append(row);
     }
     part.append(box);
@@ -109,9 +109,31 @@ function partEl(p, i, file, mode) {
     part.append(box);
   }
   // (No title shown on hovering: the user's choice, 2026-12-28. Its lines are beside it already.)
-  part.addEventListener('click', (e) => { if (!getSelection().isCollapsed && part.contains(getSelection().anchorNode)) return; picked = picked === i ? -1 : i; mark(); e.stopPropagation(); });
+  part.addEventListener('click', (e) => {
+    // (A caret put in its code, or code picked out, isn't the part picked.)
+    if (e.target.closest?.('.code .t') || !getSelection().isCollapsed && part.contains(getSelection().anchorNode)) { e.stopPropagation(); return; }
+    picked = picked === i ? -1 : i; mark(); e.stopPropagation();
+  });
   return part;
 }
+// A line of code, each token its own colour, and a name's binding kept on it, for the caret to find
+// what else means it (the syntax crate: src/code.rs's syntax_of). `tokens`: [start, end, kind,
+// binding], in the line's UTF-16 units.
+function coloured(text, tokens) {
+  const line = el('span', 't');
+  if (!tokens?.length) { line.textContent = text; return line; }
+  let at = 0;
+  for (const [s, e, kind, b] of tokens) {
+    if (s > at) line.append(text.slice(at, s));
+    const t = el('span', `k-${kind}`, text.slice(s, e));
+    if (b != null) t.dataset.b = b;
+    line.append(t);
+    at = e;
+  }
+  if (at < text.length) line.append(text.slice(at));
+  return line;
+}
+
 // Its line numbers, one to a row, as many as its explanation's lines allow (drawn once that's laid out).
 function number(part, p) {
   const nums = part.querySelector('.nums');
@@ -195,10 +217,44 @@ function draw() {
     stage.append(svg);
   }
   mark();
+  same = null;
   cols.scrollLeft = scroll.x;
   cols.scrollTop = scroll.y;
   showView();
 }
+
+// A caret in a file's code, or a name picked out in it: everything in that file that means the same
+// lit up, in its code and on its map (the user's ask, 2026-12-28: that variable in its scope, not
+// every word spelled the same). Put down when the caret's elsewhere, or with Escape.
+let same = null; // { col, b }
+function sameAt() {
+  const s = getSelection();
+  if (!s.rangeCount) return null;
+  const node = s.anchorNode, line = node?.parentElement?.closest?.('.code .t');
+  if (!line) return null;
+  // The token the caret's in, or just after (at a name's end, as an editor has it).
+  let t = node.nodeType === 3 ? node.parentElement : node.childNodes[s.anchorOffset] ?? node;
+  if (!t?.dataset?.b && node.nodeType === 3 && s.anchorOffset === 0) t = (t.dataset ? t : node).previousSibling;
+  if (!t?.dataset?.b && node.nodeType === 3 && s.anchorOffset === node.length) t = node.parentElement?.dataset?.b ? node.parentElement : node.nextSibling;
+  if (!t?.dataset?.b) return null;
+  return { col: t.closest('.col'), b: t.dataset.b };
+}
+function showSame(now) {
+  if (same && now && same.col === now.col && same.b === now.b) return;
+  for (const t of stage.querySelectorAll('.same')) t.classList.remove('same');
+  for (const r of stage.querySelectorAll('.fmap .ref')) r.remove();
+  same = now;
+  if (!now?.col) return;
+  for (const t of now.col.querySelectorAll(`.code [data-b="${now.b}"]`)) t.classList.add('same');
+  const c = mapped.find((x) => x.col === now.col);
+  for (const n of data.files[c?.file]?.refs?.[now.b] ?? []) {
+    const r = el('b', 'ref');
+    r.style.top = `${(100 * (n - 0.5)) / c.total}%`;
+    c.map.append(r);
+  }
+}
+document.addEventListener('selectionchange', () => showSame(sameAt()));
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && same) { getSelection().removeAllRanges(); showSame(null); } });
 
 // The file map shows where the view is (the user's choice, 2026-12-28): the parts on screen lit up,
 // the rest dimmed. On a map card it's the scroll bar too, dragged to move the view, a press on it

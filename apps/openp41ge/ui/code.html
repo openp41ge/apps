@@ -76,6 +76,15 @@
   .code .n { flex: none; width: 78px; box-sizing: border-box; padding-right: 14px; text-align: right; color: var(--faint); }
   .code .t { white-space: pre; overflow: hidden; text-overflow: ellipsis; padding-right: 12px; -webkit-user-select: text; user-select: text; cursor: text; }
   .code .gap .n { height: 10px; line-height: 10px; }
+  /* Its colours, by what each token is (the syntax crate's kinds: lib.rs's Kind::name). */
+  .k-kw { color: light-dark(#8a3fb8, #c792ea); } .k-ty { color: light-dark(#1f7a8c, #7fdbca); } .k-fn, .k-mac { color: light-dark(#2756c6, #82aaff); }
+  .k-par { color: light-dark(#a8551f, #f7a072); } .k-prop { color: light-dark(#2b6f8f, #89ddff); } .k-con, .k-num, .k-esc { color: light-dark(#b25d00, #f78c6c); }
+  .k-str { color: light-dark(#3d7a1f, #c3e88d); } .k-com { color: light-dark(#8a8a92, #6b6b75); font-style: italic; } .k-op, .k-pun { color: light-dark(#5a5a62, #9a9aa3); }
+  .k-tag, .k-re { color: light-dark(#b8323a, #ff7a85); } .k-attr, .k-dec { color: light-dark(#9a6b00, #ffcb6b); } .k-head { color: light-dark(#2756c6, #82aaff); font-weight: 600; }
+  .k-em { font-style: italic; } .k-link { color: light-dark(#2756c6, #82aaff); text-decoration: underline; } .k-lab { color: light-dark(#1f7a8c, #7fdbca); }
+  /* What means the same as the name the caret's on (the user's ask, 2026-12-28). */
+  .code .same { border-radius: 2px; background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .fmap .ref { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--accent); z-index: 1; pointer-events: none; }
 
   /* The file's map, down the column's right edge, as an editor has it: the whole file, where each
    * part is marked (the user's, 2026-12-23), those in view lit up; on a map card, the column's scroll
