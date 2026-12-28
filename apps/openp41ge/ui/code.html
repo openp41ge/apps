@@ -29,7 +29,15 @@
   #cols { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; scrollbar-gutter: stable; }
   /* Zoomed by scaling, not CSS zoom, so its text gets smaller too (WebKit keeps zoomed text at 9px at
    * least: the user's find, 2026-12-28); #sizer is what's scrolled, the stage's size as it's seen. */
-  #sizer { position: relative; overflow: hidden; }
+  #sizer { position: relative; overflow: clip; }
+  /* The columns' heads and maps, scaled as the stage is, kept at the top by sticky as it's scrolled,
+   * with no lag (code.js's pinUp: in the stage, sticky's no use, being scaled; moved there by script,
+   * they lagged behind the scroll, the user found, 2026-12-28). */
+  #pins { position: sticky; top: 0; left: 0; height: 0; z-index: 3; }
+  #pins-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--zoom)); }
+  .pincol { position: absolute; top: 0; }
+  .pincol .fmap { position: absolute; right: 0; top: var(--top-h, 37px); }
+  .fmap-room { flex: none; align-self: stretch; width: 16px; border-left: 1px solid transparent; }
   /* (As wide as its columns, not the card: else what's scrolled is only the card's width.) */
   #stage { position: relative; display: flex; width: max-content; transform-origin: 0 0; transform: scale(var(--zoom)); }
   #cols.panning, #cols.panning * { cursor: grabbing !important; }
@@ -49,8 +57,7 @@
   .col .grip:hover, .resizing .col .grip:active { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
   .resizing, .resizing * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
   .col.one { flex-basis: 100%; }
-  /* (Kept at the top as it's scrolled by code.js's pin, sticky being no use in what's scaled.) */
-  .top { position: relative; top: 0; z-index: 3; background: var(--head); border-bottom: 1px solid var(--border); }
+  .top { position: relative; z-index: 3; background: var(--head); border-bottom: 1px solid var(--border); }
   .head { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
   .path { flex: none; max-width: 60%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; font-size: 12px; }
@@ -143,7 +150,7 @@
   /* The file's map, down the column's right edge, as an editor has it: the whole file, where each
    * part is marked (the user's, 2026-12-23), those in view lit up; on a map card, the column's scroll
    * bar too (the user's choices, 2026-12-28). */
-  .fmap { position: relative; z-index: 2; flex: none; align-self: flex-start; width: 16px; height: calc(100vh / var(--zoom) - var(--top-h, 37px)); border-left: 1px solid var(--map-edge); background: var(--map); }
+  .fmap { z-index: 2; width: 16px; height: calc(var(--view-h, 100vh) / var(--zoom) - var(--top-h, 37px)); border-left: 1px solid var(--map-edge); background: var(--map); }
   /* (Dimmed, but for the parts in view, lit up: the user's choice, 2026-12-28.) */
   .fmap i { position: absolute; left: 2px; right: 2px; min-height: 3px; border-radius: 1px; opacity: 0.3; transition: opacity 0.12s; }
   .fmap i.seen { opacity: 1; }
@@ -244,7 +251,7 @@
 </style>
 </head>
 <body>
-<div id="cols" tabindex="-1" hidden><div id="sizer"><div id="stage"></div></div></div>
+<div id="cols" tabindex="-1" hidden><div id="sizer"><div id="pins"><div id="pins-in"></div></div><div id="stage"></div></div></div>
 <div id="zooms" role="group" aria-label="Zoom" hidden><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-now" aria-label="Actual size">100%</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-fit">Fit</button></div>
 <div id="gone" role="status" hidden></div>
 <div id="home" hidden></div>

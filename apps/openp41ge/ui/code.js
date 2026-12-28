@@ -12,7 +12,7 @@ const { invoke } = window.__TAURI__.core;
 const { emitTo, listen } = window.__TAURI__.event;
 const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
 const at = new URLSearchParams(location.search), DOC = at.get('doc'), REPO = at.get('repo'), COMMIT = at.get('commit');
-const cols = document.getElementById('cols'), stage = document.getElementById('stage'), sizer = document.getElementById('sizer'), home = document.getElementById('home');
+const cols = document.getElementById('cols'), stage = document.getElementById('stage'), sizer = document.getElementById('sizer'), pins = document.getElementById('pins-in'), home = document.getElementById('home');
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const kept = (key, usual) => { try { return JSON.parse(localStorage.getItem(key)) ?? usual; } catch { return usual; } };
 const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
@@ -63,7 +63,7 @@ function modeSwitch(now, label, pick, small) {
 // pointer.)
 function steady(file, redraw, n) {
   const col = [...stage.querySelectorAll('.col')].find((c) => c.getAttribute('aria-label') === file);
-  const view = cols.getBoundingClientRect(), top = view.top + (col?.querySelector('.top')?.getBoundingClientRect().height ?? 0);
+  const view = cols.getBoundingClientRect(), top = view.top + (laid?.topH ?? 0) * zoom;
   const parts = col ? [...col.querySelectorAll('.part')] : [];
   const p = n != null ? parts.find((x) => x.dataset.n === `${n}`) : parts.find((x) => x.getBoundingClientRect().bottom > top + 4);
   let anchor = null;
@@ -213,7 +213,7 @@ function number(part, p) {
 }
 function mark() {
   for (const part of stage.querySelectorAll('.part')) part.classList.toggle('on', +part.dataset.n === picked);
-  for (const m of stage.querySelectorAll('.fmap i')) m.classList.toggle('on', +m.dataset.n === picked);
+  for (const m of sizer.querySelectorAll('.fmap i')) m.classList.toggle('on', +m.dataset.n === picked);
 }
 
 function draw() {
@@ -263,7 +263,7 @@ function draw() {
   els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
   for (const c of columns) c.parts.style.height = `${height + 24}px`;
   const topH = columns[0].col.querySelector('.top').offsetHeight;
-  stage.style.setProperty('--top-h', `${topH}px`);
+  sizer.style.setProperty('--top-h', `${topH}px`);
   // Each column's map: its file, the parts in it marked where they are.
   for (const c of columns) {
     const total = data.files[c.file]?.total || Math.max(...code.parts.filter((p) => p.file === c.file).map((p) => p.to));
@@ -280,6 +280,7 @@ function draw() {
     c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight, n: i }] : []));
   }
   mapped = columns;
+  pinUp(columns);
   // What runs going from one file to another: links(), drawn again as columns are dragged wider.
   laid = { tops, els, columns, topH, height, titleMid };
   links();
@@ -318,7 +319,7 @@ function links() {
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
     if (from) {
       const yv = topH + tops[i] + from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
-      const xs = right ? a.col.offsetLeft + a.map.offsetLeft - 6 : a.col.offsetLeft + 6;
+      const xs = right ? a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6 : a.col.offsetLeft + 6;
       line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
       const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
@@ -394,7 +395,7 @@ function sameAt() {
 function showSame(now) {
   if (same && now && same.col === now.col && same.b === now.b) return;
   for (const t of stage.querySelectorAll('.same')) t.classList.remove('same');
-  for (const r of stage.querySelectorAll('.fmap .ref')) r.remove();
+  for (const r of sizer.querySelectorAll('.fmap .ref')) r.remove();
   same = now;
   if (!now?.col) return;
   for (const t of now.col.querySelectorAll(`.code [data-b="${now.b}"]`)) t.classList.add('same');
@@ -500,7 +501,7 @@ function showView() {
   }
 }
 // (Straight away: a scroll event comes at most once a frame already.)
-cols.addEventListener('scroll', () => { pin(); showView(); }, { passive: true });
+cols.addEventListener('scroll', showView, { passive: true });
 
 // The stage, scaled by the zoom: what's scrolled sized as it's seen, filling the card at least; and
 // the columns' heads and maps kept in sight as it's scrolled, as sticky would.
@@ -509,7 +510,8 @@ cols.addEventListener('scroll', () => { pin(); showView(); }, { passive: true })
 function widest() {
   let w = 0;
   for (const c of stage.children) if (c.id !== 'links') w = Math.max(w, c.offsetLeft + c.offsetWidth);
-  return Math.min(1, w ? cols.clientWidth / w : 1);
+  // (Not while the card has no size, folded away, say: that would be no zoom at all.)
+  return cols.clientWidth && w ? Math.min(1, cols.clientWidth / w) : Math.min(1, zoom);
 }
 function fitSizer() {
   const least = widest();
@@ -518,16 +520,32 @@ function fitSizer() {
   stage.style.minHeight = `${cols.clientHeight / zoom}px`;
   sizer.style.width = `${stage.offsetWidth * zoom}px`;
   sizer.style.height = `${stage.offsetHeight * zoom}px`;
-  pin();
+  // (The maps as tall as what's seen of the card, to its bottom edge.)
+  sizer.style.setProperty('--view-h', `${cols.clientHeight}px`);
+  placePins();
 }
-function pin() {
-  const y = cols.scrollTop / zoom;
-  for (const t of stage.querySelectorAll('.col > .top, .col .fmap')) t.style.transform = `translateY(${y}px)`;
+// Each column's head and map, out of it to the pinned layer (#pins), a space of their size left.
+function pinUp(columns) {
+  pins.replaceChildren();
+  for (const c of columns) {
+    const top = c.col.querySelector(':scope > .top'), room = el('div', 'top-room');
+    room.style.height = `${top.offsetHeight}px`;
+    top.replaceWith(room);
+    c.room = el('div', 'fmap-room');
+    c.map.replaceWith(c.room);
+    c.pin = el('div', 'pincol');
+    c.pin.append(top, c.map);
+    pins.append(c.pin);
+  }
+  placePins();
+}
+function placePins() {
+  for (const c of mapped) if (c.pin) { c.pin.style.left = `${c.col.offsetLeft}px`; c.pin.style.width = `${c.col.clientWidth}px`; }
 }
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;
 const scrollToY = (y) => { cols.scrollTop = Math.max(0, y) * zoom; };
-stage.addEventListener('pointerdown', (e) => {
+sizer.addEventListener('pointerdown', (e) => {
   const c = mapped.find((x) => x.map.contains(e.target));
   if (!c || e.button !== 0 || !cols.classList.contains('map-scrolls')) return;
   e.preventDefault();
@@ -545,7 +563,7 @@ stage.addEventListener('pointerdown', (e) => {
   c.map.addEventListener('pointercancel', done, { once: true });
 });
 // (A press on the map isn't a click on the card, which would put down the part picked.)
-stage.addEventListener('click', (e) => { if (cols.classList.contains('map-scrolls') && mapped.some((x) => x.map.contains(e.target))) e.stopPropagation(); }, true);
+sizer.addEventListener('click', (e) => { if (cols.classList.contains('map-scrolls') && mapped.some((x) => x.map.contains(e.target))) e.stopPropagation(); }, true);
 cols.addEventListener('click', () => { if (picked >= 0) { picked = -1; mark(); } });
 let sizing = 0;
 addEventListener('resize', () => { if (!data) return; cancelAnimationFrame(sizing); sizing = requestAnimationFrame(draw); });
@@ -614,7 +632,8 @@ async function openCard() {
   cols.hidden = false;
   try {
     data = await invoke('code_read', { id: DOC });
-    zoom = kept('pdf-places', {})[DOC]?.zoom ?? 1;
+    zoom = kept('pdf-places', {})[DOC]?.zoom;
+    if (!(zoom > 0.01)) zoom = 1;
     document.documentElement.style.setProperty('--zoom', zoom);
     document.getElementById('zooms').hidden = false;
     draw();
