@@ -132,7 +132,7 @@ function partEl(p, i, file, mode) {
   const title = el('div', 'title'), way = el('span', 'way');
   title.append(way, el('b', '', p.title));
   if (code.kind === 'order') {
-    const from = cameFrom(code.parts[i - 1], p, code.start);
+    const from = cameFrom(code.parts[i - 1], p, code.start, data.vias?.[i]);
     if (from.way) way.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[from.way]}"/></svg>`;
     title.append(el('em', '', from.note));
   }
@@ -145,7 +145,11 @@ function partEl(p, i, file, mode) {
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
     for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
       const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
+      // (The line calling the next part: marked, its name too, and the line to it starts there.)
+      const via = data.vias?.[i + 1];
+      if (via && !r.gap && r.n === via.line) row.classList.add('via');
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
+      if (row.classList.contains('via')) markCall(row, via.name);
       box.append(row);
     }
     part.append(box);
@@ -183,6 +187,11 @@ function coloured(text, tokens) {
   }
   if (at < text.length) line.append(text.slice(at));
   return line;
+}
+// The name a marked line calls, picked out in it.
+function markCall(row, name) {
+  const t = [...row.querySelectorAll('.t span')].find((s) => s.textContent === name.split('(')[0]);
+  t?.classList.add('call');
 }
 
 // Its line numbers, one to a row, as many as its explanation's lines allow (drawn once that's laid out).
@@ -265,8 +274,18 @@ function draw() {
       const q = code.parts[i + 1];
       if (!q || q.file === p.file) return;
       const a = columns.find((x) => x.file === p.file), b = columns.find((x) => x.file === q.file);
-      const x0 = a.col.offsetLeft + 39, x1 = b.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, y1 = topH + tops[i + 1], ym = Math.round((y0 + y1) / 2);
-      d += `M${x0} ${y0}V${ym}H${x1}V${y1}`;
+      const x1 = b.col.offsetLeft + 39, y1 = topH + tops[i + 1];
+      // From the line that calls it, if it's shown: out to that column's edge, then along to the next
+      // part's title; else from the part's end, as before.
+      const via = els[i].querySelector('.code .via');
+      if (via) {
+        const yv = topH + tops[i] + via.offsetTop + via.offsetHeight / 2 + via.parentElement.offsetTop, right = b.col.offsetLeft > a.col.offsetLeft;
+        const xe = right ? a.col.offsetLeft + a.col.offsetWidth - 2 : a.col.offsetLeft + 2, yt = y1 + 13;
+        d += `M${right ? xe - 26 : xe + 26} ${yv}H${xe}V${yt}H${b.col.offsetLeft + 60}`;
+      } else {
+        const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
+        d += `M${x0} ${y0}V${ym}H${x1}V${y1}`;
+      }
     });
     path.setAttribute('d', d);
     svg.append(path);

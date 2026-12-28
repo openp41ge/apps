@@ -19,12 +19,15 @@ export function gutter(from, to, rows) {
 
 // Where a part of what runs came from, said beside its title: the start, or the line before it,
 // further down, back up, or in another file. `way`, its arrow: start, down, up or none.
-export function cameFrom(prev, part, start) {
+// `via`: the call in the part before that leads here, { line, name }, worked out from the code
+// (src/code.rs's vias_of); without one, no line's claimed but where the part before ends, next to it.
+export function cameFrom(prev, part, start, via) {
   if (!prev) return { way: 'start', note: start ? `where it starts: ${start}` : 'where it starts' };
-  if (prev.file !== part.file) return { way: null, note: `from ${prev.file.split('/').pop()}, line ${prev.to}` };
+  const called = via && `${via.name}(), called on line ${via.line}`;
+  if (prev.file !== part.file) return { way: null, note: via ? `${via.name}(), called on ${prev.file.split('/').pop()} line ${via.line}` : `then in ${part.file.split('/').pop()}` };
   if (part.from === prev.to + 1) return { way: 'down', note: `next, from line ${prev.to}` };
-  if (part.from > prev.to) return { way: 'down', note: `further down, from line ${prev.to}` };
-  return { way: 'up', note: `back up, from line ${prev.to}` };
+  if (part.from > prev.to) return { way: 'down', note: called ?? 'further down' };
+  return { way: 'up', note: called ?? 'back up' };
 }
 
 // A part's flows as a fill: one flow's colour, or all of them as diagonal stripes (the user's, 2026-12-23).

@@ -105,6 +105,10 @@
   .code .n { flex: none; width: 78px; box-sizing: border-box; padding-right: 14px; text-align: right; color: var(--faint); }
   .code .t { white-space: pre; overflow: hidden; text-overflow: ellipsis; padding-right: 12px; -webkit-user-select: text; user-select: text; cursor: text; }
   .code .gap .n { height: 10px; line-height: 10px; }
+  /* The line calling the next part (code.js's vias), and the name it calls. */
+  .code .via { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+  .code .via .n { color: var(--accent); }
+  .code .call { text-decoration: underline 1.5px var(--accent); text-underline-offset: 3px; }
   /* A column's long lines wrapped: each as tall as it needs, its number on its first row. */
   .wrapped .code div:not(.gap) { height: auto; min-height: 18px; align-items: flex-start; }
   .wrapped .code .t { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }

@@ -120,6 +120,7 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
   let (repo, commit) = (d["repo"].as_str().unwrap_or(""), d["commit"].as_str().unwrap_or(""));
   let about = crate::repo::get(&app, repo);
   let mut files = serde_json::Map::new();
+  let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
   for f in files_of(&d) {
     // (Cleared, or gone: what it says of its code still shown, its lines not.)
     let text = match crate::repo::text(&app, repo, commit, &f) { Ok(t) => t, Err(e) => { files.insert(f.clone(), json!({ "total": d["totals"][&f], "problem": e })); continue } };
@@ -136,9 +137,142 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
     wanted.dedup();
     let mut file = json!({ "total": all.len(), "lines": lines });
     if let Some((tokens, refs)) = syntax_of(&f, &text, &wanted) { file["tokens"] = tokens; file["refs"] = refs; }
+    texts.insert(f.clone(), text);
     files.insert(f, file);
   }
-  Ok(json!({ "code": d, "files": files, "repo": about }))
+  let vias = if d["kind"] == "order" { vias_of(&d, &texts) } else { vec![] };
+  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias }))
+}
+
+/// For each part of what runs, the call that leads to it from the part before: the line there, and
+/// the name called, whose declaration in its file is the nearest above where the part starts (the
+/// user's find, 2026-12-28: "from line 249", the part before's last line, wasn't the call, and the
+/// jump made no sense). Null where none's found (the first, and those not reached by a call seen).
+fn vias_of(d: &Value, texts: &std::collections::HashMap<String, String>) -> Vec<Value> {
+  let parts: Vec<&Value> = d["parts"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+  let range = |p: &Value| (p["from"].as_u64().unwrap_or(1) as usize, p["to"].as_u64().unwrap_or(1) as usize);
+  let mut read: std::collections::HashMap<&str, Option<openp41ge_syntax::Analysis>> = std::collections::HashMap::new();
+  let mut out = vec![Value::Null];
+  for w in parts.windows(2) {
+    let (a, b) = (w[0], w[1]);
+    let (fa, fb) = (a["file"].as_str().unwrap_or(""), b["file"].as_str().unwrap_or(""));
+    let (Some(ta), Some(tb)) = (texts.get(fa), texts.get(fb)) else { out.push(Value::Null); continue };
+    for f in [fa, fb] { read.entry(f).or_insert_with(|| openp41ge_syntax::language_of(f).map(|l| openp41ge_syntax::analyse(l, &texts[f]))); }
+    let (Some(Some(an)), (from_a, to_a), (from_b, to_b)) = (read.get(fa), range(a), range(b)) else { out.push(Value::Null); continue };
+    // The calls in the part before: a name, then "(".
+    let lines_a: Vec<&str> = ta.lines().collect();
+    // (Not a name declared on its line: a method's own name isn't a call.)
+    let calls: Vec<(usize, &str)> = calls_in(ta, an, from_a, to_a).into_iter().filter(|(l, n)| !lines_a.get(l - 1).is_some_and(|t| declares(t, n))).collect();
+    let lines_b: Vec<&str> = tb.lines().collect();
+    let Some(Some(bn)) = read.get(fb) else { out.push(Value::Null); continue };
+    // Each name's declaration in the next part's file nearest above its start (or on its first lines).
+    let holds = |name: &str| (1..=(from_b + 2).min(to_b).min(lines_b.len())).rev().find(|&n| declares(lines_b[n - 1], name) && body_end(tb, bn, &lines_b, n) >= from_b);
+    let mut best: Option<(usize, usize, String)> = None;
+    for (line, name) in &calls {
+      if fa == fb && (from_b..=to_b).contains(line) { continue; }
+      // (And its body holds where the part starts.)
+      if let Some(dl) = holds(name) { if best.as_ref().is_none_or(|(_, bd, _)| dl > *bd) { best = Some((*line, dl, name.to_string())); } }
+    }
+    // None: one call further, in the next part's file (loadConfig() calling loadConfigImpl(), which
+    // holds it).
+    if best.is_none() {
+      'calls: for (line, name) in &calls {
+        if fa == fb && (from_b..=to_b).contains(line) { continue; }
+        for n in (1..=lines_b.len()).filter(|&n| declares(lines_b[n - 1], name)) {
+          let end = body_end(tb, bn, &lines_b, n);
+          if end <= n { continue; }
+          for (_, inner) in calls_in(tb, bn, n, end) {
+            if inner == *name { continue; }
+            if let Some(dl) = holds(inner) { best = Some((*line, dl, format!("{name}() → {inner}"))); break 'calls; }
+          }
+        }
+      }
+    }
+    out.push(best.map_or(Value::Null, |(line, _, name)| json!({ "line": line, "name": name })));
+  }
+  out
+}
+
+/// The last line of what's declared on a line: to its block's closing brace (by the file's tokens, so
+/// none in strings or comments), or, with none, while the lines after are indented further (Python,
+/// Ruby's ends aside). A line with neither: that line.
+fn body_end(text: &str, an: &openp41ge_syntax::Analysis, lines: &[&str], line: usize) -> usize {
+  use openp41ge_syntax::Kind;
+  let start: usize = lines[..line - 1].iter().map(|l| l.len() + 1).sum();
+  let first = an.tokens.partition_point(|t| t.end <= start);
+  let mut depth = 0;
+  let mut opened = false;
+  let mut paren = 0i32;
+  for t in &an.tokens[first..] {
+    let s = &text[t.start..t.end];
+    if !matches!(t.kind, Kind::Punctuation | Kind::Operator) { continue; }
+    match s {
+      "(" | "[" if !opened => paren += 1,
+      ")" | "]" if !opened => paren -= 1,
+      "{" if paren <= 0 || opened => { depth += 1; opened = true; }
+      "}" if opened => { depth -= 1; if depth == 0 { return text[..t.start].matches('\n').count() + 1; } }
+      _ => {}
+    }
+    // (A signature can run over many lines: up to 80.)
+    if !opened && text[start..t.start].matches('\n').count() > 80 { break; }
+  }
+  if opened { return lines.len(); }
+  // By indentation.
+  let indent = |l: &str| l.len() - l.trim_start().len();
+  let own = indent(lines[line - 1]);
+  let mut end = line;
+  for (i, l) in lines.iter().enumerate().skip(line) { if l.trim().is_empty() { continue; } if indent(l) > own { end = i + 1; } else { break; } }
+  end
+}
+
+/// The names called on a part's lines, each with its line: a name followed by "(" (or "<...>(").
+fn calls_in<'a>(text: &'a str, an: &openp41ge_syntax::Analysis, from: usize, to: usize) -> Vec<(usize, &'a str)> {
+  use openp41ge_syntax::Kind;
+  let mut line = 1;
+  let mut at = 0;
+  let b = text.as_bytes();
+  let mut out = Vec::new();
+  for (i, t) in an.tokens.iter().enumerate() {
+    while at < t.start { if b[at] == b'\n' { line += 1; } at += 1; }
+    if line < from { continue; }
+    if line > to { break; }
+    if !matches!(t.kind, Kind::Function | Kind::Property | Kind::Variable | Kind::Type | Kind::Macro) { continue; }
+    let next = an.tokens.get(i + 1).map(|n| &text[n.start..n.end]);
+    if matches!(next, Some("(") | Some("!") | Some("<")) { out.push((line, &text[t.start..t.end])); }
+  }
+  out
+}
+
+/// Whether a line declares a function, method or class of this name, in the languages read: function
+/// n, fn n, def n, func n / func (r T) n, class n, a method (n(...) { at a line's start), or
+/// n = (...) =>, n = function.
+fn declares(line: &str, name: &str) -> bool {
+  const MODS: &[&str] = &["export", "default", "async", "static", "public", "private", "protected", "pub", "pub(crate)", "override", "get", "set", "abstract", "readonly", "unsafe", "const", "let", "var", "final", "virtual", "inline", "extern"];
+  let word_end = |s: &str| s.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).unwrap_or(s.len());
+  let mut t = line.trim_start();
+  loop {
+    let w = &t[..word_end(t)];
+    if !w.is_empty() && MODS.contains(&w) && t[w.len()..].starts_with([' ', '\t']) { t = t[w.len()..].trim_start(); } else { break; }
+  }
+  fn after<'s>(t: &'s str, kw: &str) -> Option<&'s str> { t.strip_prefix(kw).map(|r| r.trim_start_matches('*').trim_start()) }
+  for kw in ["function ", "function* ", "fn ", "def ", "class ", "struct ", "interface ", "trait "] {
+    if let Some(r) = after(t, kw) { return r[..word_end(r)] == *name; }
+  }
+  if let Some(mut r) = after(t, "func ") {
+    if r.starts_with('(') { if let Some(c) = r.find(')') { r = r[c + 1..].trim_start(); } }
+    return r[..word_end(r)] == *name;
+  }
+  let Some(r) = t.strip_prefix(name) else { return false };
+  if r.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$') { return false; }
+  let r = r.trim_start();
+  // n = (...) => / n = async / n = function, or n: function.
+  if let Some(v) = r.strip_prefix('=').filter(|v| !v.starts_with('=')).or_else(|| r.strip_prefix(':')) {
+    let v = v.trim_start();
+    return v.starts_with("async") || v.starts_with("function") || v.contains("=>");
+  }
+  // A method: n(...) { or n<T>(...): R {, not a call (n({ ... or n(() => {).
+  let end = line.trim_end();
+  (r.starts_with('(') || r.starts_with('<')) && end.ends_with('{') && !line.contains("=>") && end.rfind(')').is_some_and(|c| { let rest = end[c + 1..end.len() - 1].trim(); rest.is_empty() || rest.starts_with(':') || rest.starts_with("->") || rest.starts_with("throws") })
 }
 
 /// How many characters of a line are shown.
@@ -193,6 +327,31 @@ mod tests {
   use super::*;
   fn lines(f: &str) -> Result<u64, String> { match f { "a.rs" => Ok(100), "b.js" => Ok(40), _ => Err(format!("there’s no file {f} at this commit")) } }
   fn part(file: &str, from: u64, to: u64) -> Value { json!({ "file": file, "from": from, "to": to, "title": "A part", "explain": "It does a thing." }) }
+  #[test]
+  fn calls_are_found_to_what_holds_the_next_part() {
+    assert!(declares("export default async function loadConfig(", "loadConfig"));
+    assert!(declares("  async prepare(): Promise<void> {", "prepare"));
+    assert!(declares("func (s *Server) Serve(l net.Listener) error {", "Serve"));
+    assert!(declares("    def handle(self, req):", "handle"));
+    assert!(declares("  const start = async (opts) => {", "start"));
+    assert!(!declares("  logStartInfo({", "logStartInfo"));
+    assert!(!declares("  run(() => {", "run"));
+    assert!(!declares("  if (ready) {", "ready"));
+    let a = "function begin() {\n  const c = loadConfig(dir)\n  other()\n}\n";
+    let b = "function helper() {\n  return 1\n}\nexport async function loadConfig(dir) {\n  const env = 1\n  read(env)\n  return env\n}\n";
+    let d = json!({ "kind": "order", "parts": [part("a.ts", 1, 4), part("b.ts", 6, 7)] });
+    let texts = std::collections::HashMap::from([("a.ts".to_string(), a.to_string()), ("b.ts".to_string(), b.to_string())]);
+    assert_eq!(vias_of(&d, &texts), vec![Value::Null, json!({ "line": 2, "name": "loadConfig" })]);
+    // (helper() is declared above it too, but doesn't hold it.)
+    let a = "function begin() {\n  helper()\n}\n";
+    let texts = std::collections::HashMap::from([("a.ts".to_string(), a.to_string()), ("b.ts".to_string(), b.to_string())]);
+    assert_eq!(vias_of(&json!({ "kind": "order", "parts": [part("a.ts", 1, 3), part("b.ts", 6, 7)] }), &texts), vec![Value::Null, Value::Null]);
+    // (Through one call more: load() calls loadImpl(), which holds it.)
+    let a = "function begin() {\n  load()\n}\n";
+    let b = "export function load() {\n  return loadImpl()\n}\nfunction loadImpl() {\n  const env = 1\n  return env\n}\n";
+    let texts = std::collections::HashMap::from([("a.ts".to_string(), a.to_string()), ("b.ts".to_string(), b.to_string())]);
+    assert_eq!(vias_of(&json!({ "kind": "order", "parts": [part("a.ts", 1, 3), part("b.ts", 5, 6)] }), &texts), vec![Value::Null, json!({ "line": 2, "name": "load() → loadImpl" })]);
+  }
   fn in_flows(mut p: Value, flows: Value) -> Value { p["flows"] = flows; p }
   #[test]
   fn a_map_is_one_file_in_order() {
