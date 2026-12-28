@@ -141,6 +141,7 @@
   /* Its left edge drawn as the lines are, its dashes running in from both ends to its middle, where
      its line leaves, so the whole call seems to slide into it (the user's ask, 2026-12-28). */
   .code > .call-block::before, .code > .call-block::after { content: ""; position: absolute; left: 0; width: 2px; height: 50%; background: repeating-linear-gradient(to bottom, var(--accent) 0 3px, transparent 3px 16px) 0 0 / 2px 16px, var(--line); animation: call-down 0.9s linear infinite; }
+  .code > .call-block.out-right::before, .code > .call-block.out-right::after { left: auto; right: 0; }
   .code > .call-block::before { top: 0; }
   .code > .call-block::after { bottom: 0; animation-name: call-up; }
   @keyframes call-down { to { background-position: 0 16px, 0 0; } }

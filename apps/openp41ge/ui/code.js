@@ -444,7 +444,11 @@ function links() {
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
     if (from) {
       const yv = topH + tops[i] + (callMid(els[i]) ?? from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2), right = b.col.offsetLeft > a.col.offsetLeft;
-      const xs = right ? a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6 : a.col.offsetLeft + (callMid(els[i]) != null ? CALL_IN : 6);
+      // (Out of the call's block on the side its line leaves by, its moving edge on that side too:
+      // the user's ask, 2026-12-28.)
+      const blk = els[i].querySelector('.call-block');
+      blk?.classList.toggle('out-right', right);
+      const xs = right ? (blk ? Math.round((blk.getBoundingClientRect().right - sr.left) / zoom) : a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6) : a.col.offsetLeft + (blk ? CALL_IN : 6);
       // (Into an explained part from above: over its top when the call's level with it or below.)
       if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
       else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
