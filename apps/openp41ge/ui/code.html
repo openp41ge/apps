@@ -96,9 +96,12 @@
   .part { position: absolute; left: 0; right: 0; background: var(--shade-0); cursor: default; }
   .part.alt { background: var(--shade-1); }
   /* In one way of a fork: tinted its colour, an edge of it (code.js's draw, the user's ask, 2026-12-28). */
-  .part.in-way { background: color-mix(in srgb, var(--way) 9%, var(--shade-0)); box-shadow: inset 3px 0 0 var(--way); }
-  .part.in-way.alt { background: color-mix(in srgb, var(--way) 9%, var(--shade-1)); }
-  .part.on { background: var(--shade-on); box-shadow: inset 3px 0 0 var(--edge); }
+  /* (Their left edges a stripe of the background, not an inset shadow: zoomed, a part on a fraction
+     of a pixel had a hairline of the shadow's colour along its top and bottom, the user's find,
+     2026-12-28.) */
+  .part.in-way { background: linear-gradient(to right, var(--way) 3px, transparent 3px), color-mix(in srgb, var(--way) 9%, var(--shade-0)); }
+  .part.in-way.alt { background: linear-gradient(to right, var(--way) 3px, transparent 3px), color-mix(in srgb, var(--way) 9%, var(--shade-1)); }
+  .part.on { background: linear-gradient(to right, var(--edge) 3px, transparent 3px), var(--shade-on); }
   /* A fork's switch, kept in sight while its ways' parts are (sticky, in its lane). */
   /* A file the ways picked don't go through: still there, faded, so nothing moves as ways change. */
   .col.aside, .pincol.aside { opacity: 0.35; transition: opacity 0.2s; }
@@ -109,7 +112,7 @@
   .way-seg button::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--way); vertical-align: 1px; }
   /* The part kept in place as its column changed, glowing a moment (code.js's steady). */
   .part.kept-place { animation: kept-place 1.1s ease-out; }
-  @keyframes kept-place { from { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 999px color-mix(in srgb, var(--accent) 14%, transparent); } to { box-shadow: inset 3px 0 0 transparent, inset 0 0 0 999px transparent; } }
+  @keyframes kept-place { from { background-image: linear-gradient(to right, var(--accent) 3px, color-mix(in srgb, var(--accent) 14%, transparent) 3px); } to { background-image: linear-gradient(to right, transparent 3px, transparent 3px); } }
   /* (No border along a part's top or bottom: every part stands apart from the next now, and they
      came and went with where a file's run began and ended, each a pixel more, the user's find,
      2026-12-28.) */
