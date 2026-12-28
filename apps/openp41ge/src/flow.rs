@@ -158,9 +158,15 @@ pub fn decl_name(line: &str) -> Option<&str> {
   let e = named(t)?;
   let (w, r) = (&t[..e], t[e..].trim_start());
   if NOT_NAMES.contains(&w) || w.chars().next().is_some_and(|c| c.is_ascii_digit()) { return None; }
-  if let Some(v) = r.strip_prefix('=').filter(|v| !v.starts_with('=') && !v.starts_with('>')).or_else(|| r.strip_prefix(':')) {
+  if let Some(v) = r.strip_prefix('=').filter(|v| !v.starts_with('=') && !v.starts_with('>')) {
     let v = v.trim_start();
     return (v.starts_with("async") || v.starts_with("function") || v.contains("=>")).then_some(w);
+  }
+  // (After a colon, a function only with a body: `name: () => void` is a type, as in a signature's
+  // options, which was taken for what a part's inside of: the user's find, 2026-12-28.)
+  if let Some(v) = r.strip_prefix(':') {
+    let (v, end) = (v.trim_start(), v.trim_end());
+    return (v.starts_with("async") || v.starts_with("function") || v.contains("=>") && (end.ends_with('{') || end.ends_with("=>") || end.ends_with('('))).then_some(w);
   }
   let end = line.trim_end();
   let method = (r.starts_with('(') || r.starts_with('<')) && end.ends_with('{') && !line.contains("=>")
@@ -288,6 +294,10 @@ mod tests {
     assert_eq!(decl_name("  logStartInfo({"), None);
     assert_eq!(decl_name("  run(() => {"), None);
     assert_eq!(decl_name("  if (ready) {"), None);
+    assert_eq!(decl_name("  onDevServerCleanup: ((listener: () => Promise<void>) => void) | undefined"), None);
+    assert_eq!(decl_name("  onReady: () => void"), None);
+    assert_eq!(decl_name("  handle: async (req) => {"), Some("handle"));
+    assert_eq!(decl_name("  close: () => {"), Some("close"));
     assert_eq!(decl_name("  } catch (e) {"), None);
   }
 

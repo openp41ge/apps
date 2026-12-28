@@ -201,10 +201,25 @@ function partEl(p, i, file, mode) {
     // user's ask, 2026-12-28; shown, if it's a few lines up, however far.)
     const ret = data.vias?.[i]?.returns;
     let back = null;
-    if (ret) for (let j = i - 1; j >= 1 && !back; j--) { const v = data.vias?.[j]; if (v?.line && v.calls === ret && code.parts[j - 1].file === file && v.line < p.from && p.from - v.line <= 12) back = [v.line, callEnd(f, v.line, v.calls), v.calls]; }
-    const shownBefore = joins(prev, p) ? 0 : back ? Math.max(2, p.from - back[0]) : 2;
+    if (ret) for (let j = i - 1; j >= 1 && !back; j--) { const v = data.vias?.[j]; if (v?.line && v.calls === ret && code.parts[j - 1].file === file && v.line < p.from && f.lines[v.line] != null) back = [v.line, callEnd(f, v.line, v.calls), v.calls]; }
+    // (Far up: the call, then how many lines were skipped to where it carries on.)
+    const far = back && p.from - 2 - back[1] > 1;
+    if (far) {
+      for (let n = back[0]; n <= back[1]; n++) {
+        const row = el('div', 'back');
+        row.dataset.n = n;
+        row.dataset.tip = `${back[2]}() returns here, and this carries on below it`;
+        row.append(el('span', 'n', n), coloured(f.lines[n] ?? '', f.tokens?.[n]));
+        if (n === back[0]) markCall(row, back[2]);
+        box.append(row);
+      }
+      const skipped = p.from - 2 - back[1] - 1, row = el('div', 'skip');
+      row.append(el('span', 'n', '⋮'), el('span', 't', `${skipped} line${skipped === 1 ? '' : 's'} skipped`));
+      box.append(row);
+    }
+    const shownBefore = joins(prev, p) ? 0 : back && !far ? Math.max(2, p.from - back[0]) : 2;
     for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: shownBefore, after: joins(p, next) ? 0 : 2 })) {
-      const left = back && !r.gap && r.n >= back[0] && r.n <= back[1];
+      const left = back && !far && !r.gap && r.n >= back[0] && r.n <= back[1];
       const row = el('div', r.gap ? 'gap' : left ? 'back' : r.faded ? 'faded' : '');
       if (!r.gap) row.dataset.n = r.n;
       if (callTo && !r.gap && r.n >= via.line && r.n <= callTo) row.classList.add('via');
