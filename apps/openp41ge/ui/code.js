@@ -514,9 +514,18 @@ function widest() {
   return cols.clientWidth && w ? Math.min(1, cols.clientWidth / w) : Math.min(1, zoom);
 }
 function fitSizer() {
+  // As wide as its columns at their own widths, set (WebKit makes it as wide as what's in them, set
+  // apart, which is next to nothing: so nothing scrolled sideways and a pinch couldn't keep its
+  // point, the user found, 2026-12-28).
+  stage.style.width = '0px';
+  let w = 0;
+  for (const c of stage.children) if (c.id !== 'links') w = Math.max(w, c.offsetLeft + c.offsetWidth);
+  stage.style.width = `${w}px`;
   const least = widest();
   if (zoom < least - 1e-4) { zoom = least; document.documentElement.style.setProperty('--zoom', zoom); tellState(); }
-  stage.style.minWidth = `${cols.clientWidth / zoom}px`;
+  // (Not as wide as the card at least: its columns grew to fill that, zoomed out, so it was never
+  // wider than the card and a pinch couldn't keep its point, the user found, 2026-12-28. They fill
+  // it at their usual size already, and zoom no further out than that.)
   stage.style.minHeight = `${cols.clientHeight / zoom}px`;
   sizer.style.width = `${stage.offsetWidth * zoom}px`;
   sizer.style.height = `${stage.offsetHeight * zoom}px`;
