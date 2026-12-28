@@ -437,7 +437,9 @@ pub fn thread_offer_take(app: AppHandle, webview: Webview, id: String, run: Stri
 }
 /// A download the AI asked for, allowed or refused by the user on its card under the reply (the
 /// user's choice, 2026-12-25). Allowed, it's downloaded, into the empty code card it named if it
-/// did; either way the card then says what became of it, and the manager's record has it.
+/// did, and the AI's asked to carry on with what the user asked (the user's choice, 2026-12-28: not
+/// waiting for them to ask again); either way the card then says what became of it, and the
+/// manager's record has it.
 #[tauri::command(async)]
 pub fn thread_repo_decide(app: AppHandle, webview: Webview, id: String, run: String, ask: usize, allow: bool) -> Result<(), String> {
   let tab = tab_with(webview.label())?;
@@ -457,6 +459,7 @@ pub fn thread_repo_decide(app: AppHandle, webview: Webview, id: String, run: Str
     if m["did"][ask]["what"] == "ask-repo" { m["did"][ask] = decided.clone(); }
   })?;
   record(&app, &tab, json!({ "kind": "user", "at": now(), "did": if allow { "repo-allowed" } else { "repo-refused" }, "thread": id, "from": from, "threads": [id] }));
+  if allow { ask_for(&app, &tab, &id, &format!("I allowed downloading {from}: carry on with what I asked."), Value::Null)?; }
   Ok(())
 }
 

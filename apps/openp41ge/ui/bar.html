@@ -1553,6 +1553,16 @@ async function openAddress({ url, card: view }) {
   const fresh = await addCard(t, { kind: 'web', url, title: new URL(url).hostname.replace(/^www\./, '') });
   invoke('view_focus', { label: fresh.view });
 }
+// A code card the AI made, with no empty card to put it in: opened in its thread's tab, in front (the
+// user's choice, 2026-12-28: asking for one is asking to see it). Not if it's open there already.
+listen('card-made', async ({ payload }) => {
+  const t = tabs.find((o) => o.key === payload.tab);
+  if (!t || t.page || t.cards.some((c) => c.doc === payload.doc)) return;
+  // (In a tab not showing, it's there when the user goes to it; what they're looking at stays focused.)
+  const was = focusedCard, fresh = await addCard(t, cardOfKind(payload.kind)(payload.doc, payload.name));
+  if (t === tab()) cardFront(t, fresh); else focusedCard = was;
+  saveSession();
+});
 // A thread card says which thread it shows, once it has one, and is named after it.
 listen('thread-card', ({ payload }) => {
   const card = cardOf(payload.card);

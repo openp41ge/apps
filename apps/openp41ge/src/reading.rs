@@ -559,7 +559,7 @@ impl Desk {
       let words: Vec<&str> = thread["messages"].as_array().into_iter().flatten().filter(|m| m["by"] == "user").filter_map(|m| m["text"].as_str()).collect();
       let named = crate::repo::named_in(&from, &words);
       let shown = card.as_ref().map(|c| format!(", into the empty code card {}", card_number(c))).unwrap_or_default();
-      return Ok((vec![Part::Text(format!("Nothing has been downloaded yet. The user sees a card under your reply asking them to allow downloading {}{shown}: it opens once they do. Say so in a sentence, and that once it's there they can ask again to have it explained. Don't make a code card of it now.", json!(from)))],
+      return Ok((vec![Part::Text(format!("Nothing has been downloaded yet. The user sees a card under your reply asking them to allow downloading {}{shown}: once they allow it, you're asked to carry on, with it downloading. Say so in a sentence and end your reply there. Don't make a code card of it now.", json!(from)))],
         Some(json!({ "what": "ask-repo", "from": from, "named": named, "into": card.as_ref().map(|c| c.view.clone()), "card": card.as_ref().map(card_number) }))));
     }
     let begun = match again { Some(r) => r, None => crate::repo::begin(app, from)? };
@@ -636,7 +636,13 @@ impl Desk {
         if let Some((subject, when)) = crate::repo::about(app, &r.repo, &r.commit) { d["subject"] = subject.into(); d["when"] = when.into(); }
         let (doc, called) = crate::library::new_code(app, asked["name"].as_str().unwrap_or(""), &crate::code::to_text(&d)?, self.topic())?;
         self.link_passage(app, &doc, &called);
-        let shown = self.fill(app, asked, "code", &doc, &called);
+        let mut shown = self.fill(app, asked, "code", &doc, &called);
+        // (Not put in an empty card: opened in a card of its own in the thread's tab, as asking for one
+        // is asking to see it, not for a button to press: the user's choice, 2026-12-28.)
+        if !shown.starts_with("shown in") {
+          let _ = app.emit("card-made", json!({ "tab": self.tab, "kind": "code", "doc": doc, "name": called }));
+          shown = format!("opened in a card of its own in the user’s tab, which they see, and {}", shown.trim_start_matches("with "));
+        }
         Ok((vec![Part::Text(format!("It’s kept {} as {}, {}, {shown}. Its link is openp41ge://card/{doc}.", self.kept_in("code cards"), json!(called), crate::code::size(&d)))], Some(json!({ "what": "make", "kind": "code", "title": called, "doc": doc, "links": [] }))))
       }
     }
