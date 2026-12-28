@@ -211,6 +211,14 @@ function partEl(p, i, file, mode) {
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
       if (!r.gap && r.n === via?.line && callTo) markCall(row, via.calls);
       if (left && r.n === back[0]) markCall(row, back[2]);
+      // (Under it, on a line of its own, what it is: the user's ask, 2026-12-28.)
+      if (left && r.n === back[1]) {
+        box.append(row);
+        const says = el('div', 'back back-says');
+        says.append(el('span', 'n', ''), el('span', 't', `${back[2]}() returns here, and carries on below ↓`));
+        box.append(says);
+        continue;
+      }
       box.append(row);
     }
     part.append(box);
@@ -276,7 +284,7 @@ function callEnd(f, n, name) {
 const CALL_IN = 24;
 function callBlocks() {
   for (const box of stage.querySelectorAll('.part .code')) {
-    for (const b of box.querySelectorAll(':scope > .call-block, :scope > .back-block, :scope > .back-says')) b.remove();
+    for (const b of box.querySelectorAll(':scope > .call-block, :scope > .back-block')) b.remove();
     // (And the call a part comes back from, as its own, quieter block.)
     for (const [cls, kind] of [['via', 'call-block'], ['back', 'back-block']]) {
       const rows = box.querySelectorAll(`:scope > .${cls}`);
@@ -285,11 +293,6 @@ function callBlocks() {
       Object.assign(block.style, { top: `${a.offsetTop}px`, height: `${b.offsetTop + b.offsetHeight - a.offsetTop}px` });
       // (Saying what it is: the call execution came back from, carrying on under it.)
       box.prepend(block);
-      if (kind === 'back-block') {
-        const says = el('span', 'back-says', `${a.querySelector('.call')?.textContent ?? 'the call'}() returns here, and carries on below ↓`);
-        says.style.top = `${b.offsetTop}px`;
-        box.append(says);
-      }
     }
   }
 }
