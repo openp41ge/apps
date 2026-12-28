@@ -432,11 +432,9 @@ function draw() {
     const r = rowOf(els[i], firstOf(i));
     return r != null ? at - r : at - titleMid;
   });
-  // (The next part in the same file, not on the very next line, either of them explained: a gap
-  // between them for its line, out of one's bottom or into the other's top; the user's ask,
-  // 2026-12-28.)
-  const plain = (e) => !e.querySelector('.code');
-  const spaced = code.parts.map((p, i) => { const o = code.parts[i - 1]; return !!(o && o.file === p.file && p.from !== o.to + 1 && (plain(els[i - 1]) || plain(els[i]))); });
+  // (Every part apart from the one before in its file, with its line between, even running on
+  // from the very next line, explained or code: the user's asks, 2026-12-28.)
+  const spaced = code.parts.map((p, i) => { const o = code.parts[i - 1]; return !!(o && o.file === p.file); });
   // (Under a fork, room for its switch.)
   for (const f of data.forks ?? []) if (f.from < code.parts.length) spaced[f.from] = FORK_GAP;
   const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls, spaced);
@@ -533,8 +531,7 @@ function links() {
     if (q.file === p.file) {
       // To what's next in the same file: down its column's left edge to the next part's title, or
       // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
-      // joined too, as calls are). Nothing where the next part starts on the very next line.
-      if (q.from === p.to + 1) return;
+      // joined too, as calls are), the very next line's too.
       const inAt = a.col.offsetLeft + CALL_IN;
       const last = els[i].querySelector(`.code > div[data-n="${p.to}"]`), lastMid = last && last.parentElement.offsetTop + last.offsetTop + last.offsetHeight / 2;
       // (From an explained part, straight down out of its bottom's middle, as between files: going
@@ -552,7 +549,14 @@ function links() {
       const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? (data.vias?.[i + 1]?.returns ? lastMid : null);
       // (Code running on into code further down, no line: the code reads on, its skip marked, and a
       // line from no line of it looked wrong, the user's find, 2026-12-28.)
-      if (at == null && into == null) return;
+      // (Code running on into the next part, no call between: across the gap, its bottom's middle to
+      // the next one's top, as explained parts are joined, the user's ask, 2026-12-28; not from the
+      // column's edge, which pointed at no line of it.)
+      if (at == null) {
+        const x0 = mid(els[i]), y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2), x1 = into ?? mid(els[i + 1]);
+        if (y1 > y0) line(x0 === x1 ? `M${x0} ${y0}V${y1}` : `M${x0} ${y0}V${ym}H${x1}V${y1}`);
+        return;
+      }
       const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${xg} ${topH + tops[i] + els[i].offsetHeight}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : land ? `${start}${landing}` : toFirst ? `${start}${toFirst}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
