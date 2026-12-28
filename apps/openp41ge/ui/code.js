@@ -148,6 +148,10 @@ function mark() {
 
 function draw() {
   const { code } = data, files = filesOf(code), one = files.length === 1, mode = modes();
+  // (A map's is the whole file, in its order, so it's the scroll bar; an order's only what runs,
+  // jumping about its files, so it has a scroll bar of its own: the user's choice, 2026-12-28.)
+  // (First, as whether it has its own changes the width there is for the columns.)
+  cols.classList.toggle('map-scrolls', code.kind === 'map');
   const scroll = { x: cols.scrollLeft, y: cols.scrollTop };
   stage.replaceChildren();
   const columns = files.map((file, i) => {
@@ -155,7 +159,11 @@ function draw() {
     col.setAttribute('aria-label', file);
     col.style.setProperty('--edge', FILE_COLOURS[i % FILE_COLOURS.length]);
     main.append(parts, map);
-    col.append(head(file, i, one), main);
+    const grip = el('i', 'grip');
+    grip.dataset.file = file;
+    col.append(head(file, i, one), main, grip);
+    // (A width the user gave it, dragging its edge.)
+    if (widths[file]) col.style.flex = `0 0 ${widths[file]}px`;
     stage.append(col);
     return { file, col, parts, map, colour: FILE_COLOURS[i % FILE_COLOURS.length] };
   });
@@ -195,9 +203,6 @@ function draw() {
     c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight, n: i }] : []));
   }
   mapped = columns;
-  // (A map's is the whole file, in its order, so it's the scroll bar; an order's only what runs,
-  // jumping about its files, so it has a scroll bar of its own: the user's choice, 2026-12-28.)
-  cols.classList.toggle('map-scrolls', code.kind === 'map');
   // What runs going from one file to another: a line from the end of one part to the next's start.
   if (!one) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -222,6 +227,50 @@ function draw() {
   cols.scrollTop = scroll.y;
   showView();
 }
+
+// Columns made wider or narrower by dragging their right edges (the user's ask, 2026-12-28): one
+// column, or with Shift held every one at once, the card scrolling sideways as far as they need;
+// never under the width a column starts at. A double click puts it back (with Shift, all of them).
+// Kept for each card.
+const MIN_COL = 340;
+const WIDTHS = `code-widths:${DOC}`;
+let widths = DOC ? kept(WIDTHS, {}) : {};
+function setWidth(col, w) { col.style.flex = `0 0 ${w}px`; }
+stage.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest?.('.grip');
+  if (!grip || e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const col = grip.closest('.col'), start = { x: e.clientX, w: col.getBoundingClientRect().width / zoom };
+  const all = [...stage.querySelectorAll('.col')];
+  try { grip.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+  document.documentElement.classList.add('resizing');
+  let w = start.w, each = false;
+  const move = (m) => {
+    w = Math.max(MIN_COL, Math.round(start.w + (m.clientX - start.x) / zoom));
+    each = m.shiftKey;
+    for (const c of all) if (c === col || each) setWidth(c, w);
+    // (Those let go of with Shift, back to what they were.)
+    if (!each) for (const c of all) if (c !== col) c.style.flex = widths[c.getAttribute('aria-label')] ? `0 0 ${widths[c.getAttribute('aria-label')]}px` : '';
+  };
+  const done = () => {
+    grip.removeEventListener('pointermove', move);
+    document.documentElement.classList.remove('resizing');
+    for (const c of all) if (c === col || each) widths[c.getAttribute('aria-label')] = w;
+    keep(WIDTHS, widths);
+    draw();
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', done, { once: true });
+  grip.addEventListener('pointercancel', done, { once: true });
+}, true);
+stage.addEventListener('dblclick', (e) => {
+  const grip = e.target.closest?.('.grip');
+  if (!grip) return;
+  if (e.shiftKey) widths = {}; else delete widths[grip.dataset.file];
+  keep(WIDTHS, widths);
+  draw();
+});
 
 // A caret in a file's code, or a name picked out in it: everything in that file that means the same
 // lit up, in its code and on its map (the user's ask, 2026-12-28: that variable in its scope, not

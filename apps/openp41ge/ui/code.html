@@ -30,6 +30,13 @@
   #stage { position: relative; display: flex; min-width: 100%; min-height: 100%; zoom: var(--zoom); }
   .col { box-sizing: border-box; flex: 1 0 var(--col-w, 340px); display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--border); background: var(--lane); }
   .col:last-child { border-right: 0; }
+  /* Its right edge, to drag wider or narrower (with Shift, every column). */
+  .col { position: relative; }
+  .col .grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 4; cursor: col-resize; }
+  /* (The last's inside the card, so it adds no sideways scroll.) */
+  .col:last-child .grip { right: 0; }
+  .col .grip:hover, .resizing .col .grip:active { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+  .resizing, .resizing * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
   .col.one { flex-basis: 100%; }
   .top { position: sticky; top: 0; z-index: 3; background: var(--head); border-bottom: 1px solid var(--border); }
   .head { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; }
