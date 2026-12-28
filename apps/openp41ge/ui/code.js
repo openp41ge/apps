@@ -125,7 +125,7 @@ function partEl(p, i, file, mode) {
   // (No title shown on hovering: the user's choice, 2026-12-28. Its lines are beside it already.)
   part.addEventListener('click', (e) => {
     // (A caret put in its code, or code picked out, isn't the part picked.)
-    if (e.target.closest?.('.code .t') || !getSelection().isCollapsed && part.contains(getSelection().anchorNode)) { e.stopPropagation(); return; }
+    if (e.target.closest?.('.code .t, .code .n') || !getSelection().isCollapsed && part.contains(getSelection().anchorNode)) { e.stopPropagation(); return; }
     picked = picked === i ? -1 : i; mark(); e.stopPropagation();
   });
   return part;
@@ -237,6 +237,7 @@ function draw() {
   }
   mark();
   same = null;
+  drawPicked();
   cols.scrollLeft = scroll.x;
   cols.scrollTop = scroll.y;
   showView();
@@ -316,7 +317,82 @@ function showSame(now) {
     c.map.append(r);
   }
 }
-document.addEventListener('selectionchange', () => showSame(sameAt()));
+document.addEventListener('selectionchange', () => { showSame(sameAt()); drawPicked(); });
+
+// What's picked out of the code, drawn as the old code editor drew it (the user's ask, 2026-12-28;
+// its selection-renderer.ts, as VS Code's): each line's stretch to its text's end, a character more
+// where it goes on to the next line, its outer corners rounded and its inner bends curved; never
+// the line numbers. (The page's own selection is there, unseen, for copying.)
+const ROUND = 3;
+function drawPicked() {
+  for (const p of stage.querySelectorAll('.code > .pick')) p.remove();
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed) return;
+  const range = s.getRangeAt(0);
+  for (const box of stage.querySelectorAll('.code')) {
+    if (!range.intersectsNode(box)) continue;
+    const at = box.getBoundingClientRect(), scale = at.width / box.offsetWidth || 1;
+    const lines = [...box.querySelectorAll(':scope > div > .t')].filter((t) => range.intersectsNode(t));
+    const bits = [];
+    for (const t of lines) {
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
+      const goesOn = range.compareBoundaryPoints(Range.END_TO_END, r) > 0;
+      if (!goesOn) r.setEnd(range.endContainer, range.endOffset);
+      const em = parseFloat(getComputedStyle(t).fontSize) * 0.6;
+      // (Its rows: one, or more when wrapped.)
+      const rows = [];
+      for (const q of r.getClientRects()) {
+        if (q.width === 0 && r.toString()) continue;
+        const row = rows.find((x) => Math.abs(x.top - q.top) < 4);
+        if (row) { row.left = Math.min(row.left, q.left); row.right = Math.max(row.right, q.right); } else rows.push({ top: q.top, bottom: q.bottom, left: q.left, right: q.right });
+      }
+      const line = t.getBoundingClientRect(), lh = 18 * scale;
+      // (Each a whole row tall, so the rows meet: a row's the line's, or a wrapped line's part.)
+      for (const q of rows) { const k = Math.max(0, Math.floor((q.top + 2 - line.top) / lh)); q.top = line.top + k * lh; q.bottom = q.top + lh; }
+      for (let i = rows.length - 1; i > 0; i--) for (let j = 0; j < i; j++) if (Math.abs(rows[j].top - rows[i].top) < 1) { rows[j].left = Math.min(rows[j].left, rows[i].left); rows[j].right = Math.max(rows[j].right, rows[i].right); rows.splice(i, 1); break; }
+      if (!rows.length) { if (!goesOn) continue; const x = r.getBoundingClientRect().left || line.left; rows.push({ top: line.top, bottom: line.top + lh, left: x, right: x }); }
+      rows.sort((a, b) => a.top - b.top);
+      if (goesOn) rows[rows.length - 1].right += em * scale;
+      for (const q of rows) bits.push({ top: (q.top - at.top) / scale, height: (q.bottom - q.top) / scale, left: (q.left - at.left) / scale, right: Math.min(q.right, line.right) / scale - at.left / scale });
+    }
+    bits.forEach((b, i) => {
+      const up = bits[i - 1] && Math.abs(bits[i - 1].top + bits[i - 1].height - b.top) < 2 ? bits[i - 1] : null;
+      const down = bits[i + 1] && Math.abs(b.top + b.height - bits[i + 1].top) < 2 ? bits[i + 1] : null;
+      const d = el('i', 'pick');
+      Object.assign(d.style, { top: `${b.top}px`, left: `${b.left}px`, width: `${Math.max(1, b.right - b.left)}px`, height: `${b.height}px` });
+      // Its corners: rounded where nothing's beside them (outside), square where the next is level.
+      const round = (other, edge, outward) => !other || (outward ? other[edge] !== b[edge] && (edge === 'left' ? other.left > b.left : other.right < b.right) : false);
+      d.style.borderRadius = [round(up, 'left', true), round(up, 'right', true), round(down, 'right', true), round(down, 'left', true)].map((r) => (r ? `${ROUND}px` : '0')).join(' ');
+      box.append(d);
+      // Inside bends: where the line above or below reaches past this one, a curve filling the corner.
+      const bend = (other, side, vert) => {
+        if (!other || !(side === 'left' ? other.left < b.left - 0.5 : other.right > b.right + 0.5)) return;
+        const c = el('i', `pick bend ${side} ${vert}`);
+        Object.assign(c.style, { top: `${vert === 'top' ? b.top : b.top + b.height - ROUND}px`, left: `${side === 'left' ? b.left - ROUND : b.right}px` });
+        box.append(c);
+      };
+      bend(up, 'left', 'top'); bend(up, 'right', 'top'); bend(down, 'left', 'bottom'); bend(down, 'right', 'bottom');
+    });
+  }
+}
+
+// A line's number pressed: its line picked out; with Shift, every line from what's picked to it.
+stage.addEventListener('mousedown', (e) => {
+  const n = e.target.closest?.('.code .n');
+  const t = n?.parentElement.querySelector('.t');
+  if (!t || e.button !== 0) return;
+  e.preventDefault();
+  const s = getSelection(), r = document.createRange();
+  r.selectNodeContents(t);
+  if (e.shiftKey && s.rangeCount && stage.contains(s.anchorNode)) {
+    const from = s.getRangeAt(0);
+    if (from.compareBoundaryPoints(Range.START_TO_START, r) <= 0) r.setStart(from.startContainer, from.startOffset); else r.setEnd(from.endContainer, from.endOffset);
+  }
+  s.removeAllRanges();
+  s.addRange(r);
+});
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && same) { getSelection().removeAllRanges(); showSame(null); } });
 
 // The file map shows where the view is (the user's choice, 2026-12-28): the parts on screen lit up,
