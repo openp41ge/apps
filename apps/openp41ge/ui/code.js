@@ -36,7 +36,35 @@ function setMode(file, mode) {
   const all = kept('code-modes', {});
   all[DOC] = { ...(all[DOC] ?? {}), [file]: mode };
   keep('code-modes', all);
-  draw();
+  steady(file, draw);
+}
+
+// A column made longer or shorter (Explain or Code, Wrap) without losing the user's place (the
+// user's ask, 2026-12-28): in that column, the part at the top of the view stays where it was, the
+// same way through it if it was part read, its top where it was if it's below; then it glows a
+// moment, for the eye to find it again.
+function steady(file, redraw) {
+  const col = [...stage.querySelectorAll('.col')].find((c) => c.getAttribute('aria-label') === file);
+  const view = cols.getBoundingClientRect(), top = view.top + (col?.querySelector('.top')?.getBoundingClientRect().height ?? 0);
+  const parts = col ? [...col.querySelectorAll('.part')] : [];
+  const p = parts.find((x) => x.getBoundingClientRect().bottom > top + 4);
+  let anchor = null;
+  if (p) {
+    const r = p.getBoundingClientRect();
+    anchor = { n: p.dataset.n, through: r.top < top ? (top - r.top) / r.height : null, offset: r.top - top };
+  }
+  redraw();
+  if (!anchor) return;
+  const now = [...stage.querySelectorAll('.col')].find((c) => c.getAttribute('aria-label') === file)?.querySelector(`.part[data-n="${anchor.n}"]`);
+  if (!now) return;
+  const r = now.getBoundingClientRect();
+  const want = anchor.through != null ? r.top + anchor.through * r.height - top : r.top - top - anchor.offset;
+  cols.scrollTop += want;
+  showView?.();
+  now.classList.remove('kept-place');
+  void now.offsetWidth;
+  now.classList.add('kept-place');
+  now.addEventListener('animationend', () => now.classList.remove('kept-place'), { once: true });
 }
 // Each column's long lines wrapped, or cut short at its edge (the user's ask, 2026-12-28), kept too.
 const wraps = () => kept('code-wraps', {})[DOC] ?? {};
@@ -44,7 +72,7 @@ function setWrap(file, on) {
   const all = kept('code-wraps', {});
   all[DOC] = { ...(all[DOC] ?? {}), [file]: on };
   keep('code-wraps', all);
-  draw();
+  steady(file, draw);
 }
 
 function head(file, i, one) {
