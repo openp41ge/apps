@@ -306,6 +306,11 @@ function callBlocks() {
     }
   }
 }
+// The middle of a part's line n, from the part's top (or null, not shown).
+function rowOf(part, n) {
+  const r = part.querySelector(`.code > div[data-n="${n}"]`);
+  return r ? r.parentElement.offsetTop + r.offsetTop + r.offsetHeight / 2 : null;
+}
 // The middle of a part's marked call, all its lines, from the part's top (or null).
 function callMid(part) {
   const rows = part.querySelectorAll('.code .via');
@@ -371,11 +376,16 @@ function draw() {
   callBlocks();
   // (A part reached by a call shown in the one before: its title level with that call.)
   const titleMid = 13;
+  // (In code, its first line that runs level with it instead, the line straight into that: the
+  // user's ask, 2026-12-28.)
   const pulls = code.parts.map((p, i) => {
     const at = i ? callMid(els[i - 1]) : null;
+    if (at == null || !data.vias?.[i]?.calls || code.parts[i - 1].file === p.file) return null;
     // (An explained one, its top just under the call, the line across and down into it, never back
     // up: the user's rule, 2026-12-28, that execution always runs down.)
-    return at != null && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? (els[i].querySelector('.code') ? at - titleMid : at + 14) : null;
+    if (!els[i].querySelector('.code')) return at + 14;
+    const r = rowOf(els[i], p.from);
+    return r != null ? at - r : at - titleMid;
   });
   // (The next part in the same file, not on the very next line, either of them explained: a gap
   // between them for its line, out of one's bottom or into the other's top; the user's ask,
@@ -479,7 +489,7 @@ function links() {
       // line from no line of it looked wrong, the user's find, 2026-12-28.)
       if (at == null && into == null) return;
       const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${xg} ${topH + tops[i] + els[i].offsetHeight}`;
-      line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : land ? `${start}${landing}` : `${start}V${y1 + titleMid}H${xb}`);
+      line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : land ? `${start}${landing}` : toFirst ? `${start}${toFirst}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
     }
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
@@ -493,7 +503,10 @@ function links() {
       // (Into an explained part from above: over its top when the call's level with it or below.)
       if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
       else if (land && land.top > yv) line(`M${xs} ${yv}H${b.col.offsetLeft + 12}${landing}`);
-      else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
+      else if (firstRow) {
+        const fy = topH + tops[i + 1] + rowOf(els[i + 1], q.from), fx = b.col.offsetLeft + CALL_IN;
+        line(Math.abs(fy - yv) < 2 ? `M${xs} ${yv}H${fx}` : fy > yv ? `M${xs} ${yv}H${b.col.offsetLeft + 12}V${fy}H${fx}` : `M${xs} ${yv}H${xb}V${y1}`);
+      } else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
       const x0 = explained(els[i]) ? mid(els[i]) : a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
       line(toFirst && explained(els[i]) ? `M${x0} ${y0}V${ym}${toFirst}` : land && into == null ? `M${x0} ${y0}V${ym}H${b.col.offsetLeft + 12}${landing}` : `M${x0} ${y0}V${ym}H${into ?? xb}V${y1}`);
