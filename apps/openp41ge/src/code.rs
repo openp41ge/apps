@@ -2,7 +2,10 @@
 //! description of code in a repository the user downloaded (repo.rs), at one commit, written by the
 //! AI and kept as one of the library's documents, of kind "code", docs/<id>.code, JSON:
 //!
-//!   { repo, commit, kind, start, flows, parts: [{ file, from, to, title, explain, flows }] }
+//!   { repo, commit, kind, start, flows, parts: [{ file, from, to, title, explain, flows, via }] }
+//!
+//! (`via`, for what runs: how each part is reached from the one before, checked against the code
+//! when it's written: flow.rs.)
 //!
 //! Its kind is the AI's choice, not a switch (the user's, 2026-12-23): a **map** of one file, every
 //! part of it in the file's order, each in the flows through the file it's part of (`flows`, their
@@ -31,7 +34,7 @@ fn words(v: &Value, key: &str, need: bool, most: usize) -> Result<Option<String>
 
 /// A code card from what the AI gave, checked against the repository at the commit (`lines`: how
 /// many lines a file has there, or why it can't be read).
-pub fn make(given: &Value, repo: &str, commit: &str, lines: &dyn Fn(&str) -> Result<u64, String>) -> Result<Value, String> {
+pub fn make(given: &Value, repo: &str, commit: &str, text_of: &dyn Fn(&str) -> Result<String, String>) -> Result<Value, String> {
   let kind = given["kind"].as_str().unwrap_or("");
   if !KINDS.contains(&kind) { return Err("kind is map (what each part of one file is for) or order (what runs, in order, from a starting point)".into()); }
   let flows: Vec<String> = match given["flows"].as_array() {
@@ -44,11 +47,12 @@ pub fn make(given: &Value, repo: &str, commit: &str, lines: &dyn Fn(&str) -> Res
   let given_parts = given["parts"].as_array().filter(|p| !p.is_empty()).ok_or("parts is needed: a part at least")?;
   if given_parts.len() > MOST_PARTS { return Err(format!("{MOST_PARTS} parts at most")); }
   let mut counted: Vec<(String, u64)> = Vec::new();
+  let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
   let mut parts = Vec::new();
   for (n, p) in given_parts.iter().enumerate() {
     let say = |e: String| format!("part {}: {e}", n + 1);
     let file = crate::repo::plain_path(p["file"].as_str().unwrap_or("")).map_err(say)?;
-    let total = match counted.iter().find(|c| c.0 == file) { Some(c) => c.1, None => { let t = lines(&file).map_err(say)?; counted.push((file.clone(), t)); t } };
+    let total = match counted.iter().find(|c| c.0 == file) { Some(c) => c.1, None => { let text = text_of(&file).map_err(say)?; let t = text.lines().count() as u64; counted.push((file.clone(), t)); texts.insert(file.clone(), text); t } };
     let (from, to) = (p["from"].as_u64().unwrap_or(0), p["to"].as_u64().unwrap_or(0));
     if from < 1 || to < from { return Err(say("from and to are its first and last lines, from 1".into())); }
     if to > total { return Err(say(format!("{file} has {total} lines"))); }
@@ -61,7 +65,17 @@ pub fn make(given: &Value, repo: &str, commit: &str, lines: &dyn Fn(&str) -> Res
       if !its.contains(&i) { its.push(i); }
     }
     its.sort();
-    parts.push(json!({ "file": file, "from": from, "to": to, "title": title, "explain": explain, "flows": its }));
+    let mut part = json!({ "file": file, "from": from, "to": to, "title": title, "explain": explain, "flows": its });
+    if !p["via"].is_null() { part["via"] = p["via"].clone(); }
+    parts.push(part);
+  }
+  // What runs: each part's way there, checked against the code (flow.rs), and kept as checked.
+  if kind == "order" {
+    let files: std::collections::HashMap<String, crate::flow::File> = texts.iter().map(|(f, t)| (f.clone(), crate::flow::File::new(f, t))).collect();
+    let vias = crate::flow::check(&parts, &files)?;
+    for (p, v) in parts.iter_mut().zip(vias) { if v.is_null() { p.as_object_mut().map(|o| o.remove("via")); } else { p["via"] = v; } }
+  } else {
+    for p in &mut parts { p.as_object_mut().map(|o| o.remove("via")); }
   }
   let start = words(given, "start", kind == "order", 160)?;
   if kind == "map" {
@@ -109,7 +123,7 @@ pub fn describe(d: &Value) -> String {
 }
 /// What the AI's told a code card is, as its tool asks for it.
 pub fn told() -> &'static str {
-  "kind: map, what each part of one file is for, every part of the file in its order, the parts not overlapping and, together, covering it, but for what doesn't matter (such as imports); with flows, the main ways the file is run through (such as taking a message, or starting up), each named in a few words, and each part in those it's run in, as many as it is, none if it's only declarations. Or order: what runs, in the order it runs, from a starting point (start, in words, such as a message sent from a thread), part by part, across files as it goes; a part again if it runs again later. Each part is a file's lines from and to, a title of a few words, and explain: what it does, in one plain sentence for a person, not a list of what's in it. Read the code before writing one, and never guess at line numbers: read them."
+  "kind: map, what each part of one file is for, every part of the file in its order, the parts not overlapping and, together, covering it, but for what doesn't matter (such as imports); with flows, the main ways the file is run through (such as taking a message, or starting up), each named in a few words, and each part in those it's run in, as many as it is, none if it's only declarations. Or order: what runs, in the order it runs, from a starting point (start, in words, such as a message sent from a thread), part by part, across files as it goes; a part again if it runs again later. Each part is a file's lines from and to, a title of a few words, and explain: what it does, in one plain sentence for a person, not a list of what's in it. In order, each part after the first says how it's reached (via), and that's checked against the code: {line, calls} where the part before calls what holds it, that part ending with the call's statement, as running's handed over there (what runs after it returns is a part of its own, later, via returns); next for on down the same file; {callback} for something the parts before set up to run later. Start a part at the line its code starts (a function's signature, when it's the whole of it). Read the code before writing one, and never guess at line numbers: read them."
 }
 
 /// A code card, with the lines of code each part shows (with two either side, faded, as the user
@@ -140,139 +154,26 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
     texts.insert(f.clone(), text);
     files.insert(f, file);
   }
-  let vias = if d["kind"] == "order" { vias_of(&d, &texts) } else { vec![] };
-  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias }))
-}
-
-/// For each part of what runs, the call that leads to it from the part before: the line there, and
-/// the name called, whose declaration in its file is the nearest above where the part starts (the
-/// user's find, 2026-12-28: "from line 249", the part before's last line, wasn't the call, and the
-/// jump made no sense). Null where none's found (the first, and those not reached by a call seen).
-fn vias_of(d: &Value, texts: &std::collections::HashMap<String, String>) -> Vec<Value> {
-  let parts: Vec<&Value> = d["parts"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
-  let range = |p: &Value| (p["from"].as_u64().unwrap_or(1) as usize, p["to"].as_u64().unwrap_or(1) as usize);
-  let mut read: std::collections::HashMap<&str, Option<openp41ge_syntax::Analysis>> = std::collections::HashMap::new();
-  let mut out = vec![Value::Null];
-  for w in parts.windows(2) {
-    let (a, b) = (w[0], w[1]);
-    let (fa, fb) = (a["file"].as_str().unwrap_or(""), b["file"].as_str().unwrap_or(""));
-    let (Some(ta), Some(tb)) = (texts.get(fa), texts.get(fb)) else { out.push(Value::Null); continue };
-    for f in [fa, fb] { read.entry(f).or_insert_with(|| openp41ge_syntax::language_of(f).map(|l| openp41ge_syntax::analyse(l, &texts[f]))); }
-    let (Some(Some(an)), (from_a, to_a), (from_b, to_b)) = (read.get(fa), range(a), range(b)) else { out.push(Value::Null); continue };
-    // The calls in the part before: a name, then "(".
-    let lines_a: Vec<&str> = ta.lines().collect();
-    // (Not a name declared on its line: a method's own name isn't a call.)
-    let calls: Vec<(usize, &str)> = calls_in(ta, an, from_a, to_a).into_iter().filter(|(l, n)| !lines_a.get(l - 1).is_some_and(|t| declares(t, n))).collect();
-    let lines_b: Vec<&str> = tb.lines().collect();
-    let Some(Some(bn)) = read.get(fb) else { out.push(Value::Null); continue };
-    // Each name's declaration in the next part's file nearest above its start (or on its first lines).
-    let holds = |name: &str| (1..=(from_b + 2).min(to_b).min(lines_b.len())).rev().find(|&n| declares(lines_b[n - 1], name) && body_end(tb, bn, &lines_b, n) >= from_b);
-    let mut best: Option<(usize, usize, String)> = None;
-    for (line, name) in &calls {
-      if fa == fb && (from_b..=to_b).contains(line) { continue; }
-      // (And its body holds where the part starts.)
-      if let Some(dl) = holds(name) { if best.as_ref().is_none_or(|(_, bd, _)| dl > *bd) { best = Some((*line, dl, name.to_string())); } }
+  // What runs: how each part's reached, as checked when it was written, or worked out for a card from
+  // before that; and the signature of what each is inside of.
+  let (mut vias, mut sigs) = (vec![], vec![]);
+  if d["kind"] == "order" {
+    let read: std::collections::HashMap<String, crate::flow::File> = texts.iter().map(|(f, t)| (f.clone(), crate::flow::File::new(f, t))).collect();
+    let parts: Vec<Value> = d["parts"].as_array().cloned().unwrap_or_default();
+    let worked = if parts.iter().skip(1).any(|p| !p["via"].is_null()) { None } else { Some(crate::flow::infer(&parts, &read)) };
+    vias = parts.iter().enumerate().map(|(i, p)| worked.as_ref().map_or_else(|| p["via"].clone(), |w| w[i].clone())).collect();
+    sigs = parts.iter().map(|p| read.get(p["file"].as_str().unwrap_or("")).and_then(|f| crate::flow::signature(f, p["from"].as_u64().unwrap_or(1) as usize)).map_or(Value::Null, |(a, b)| json!([a, b]))).collect();
+    // (Their lines, coloured, too.)
+    for (p, s) in parts.iter().zip(&sigs) {
+      let (Some(f), Some(a), Some(b)) = (p["file"].as_str(), s[0].as_u64(), s[1].as_u64()) else { continue };
+      let (Some(text), Some(file)) = (texts.get(f), files.get_mut(f)) else { continue };
+      let all: Vec<&str> = text.lines().collect();
+      let wanted: Vec<usize> = (a as usize..=b as usize).collect();
+      for &n in &wanted { if let Some(l) = all.get(n - 1) { file["lines"][n.to_string()] = json!(l.chars().take(SHOWN).collect::<String>()); } }
+      if let Some((tokens, _)) = syntax_of(f, text, &wanted) { if let Some(t) = tokens.as_object() { for (k, v) in t { file["tokens"][k] = v.clone(); } } }
     }
-    // None: one call further, in the next part's file (loadConfig() calling loadConfigImpl(), which
-    // holds it).
-    if best.is_none() {
-      'calls: for (line, name) in &calls {
-        if fa == fb && (from_b..=to_b).contains(line) { continue; }
-        for n in (1..=lines_b.len()).filter(|&n| declares(lines_b[n - 1], name)) {
-          let end = body_end(tb, bn, &lines_b, n);
-          if end <= n { continue; }
-          for (_, inner) in calls_in(tb, bn, n, end) {
-            if inner == *name { continue; }
-            if let Some(dl) = holds(inner) { best = Some((*line, dl, format!("{name}() → {inner}"))); break 'calls; }
-          }
-        }
-      }
-    }
-    out.push(best.map_or(Value::Null, |(line, _, name)| json!({ "line": line, "name": name })));
   }
-  out
-}
-
-/// The last line of what's declared on a line: to its block's closing brace (by the file's tokens, so
-/// none in strings or comments), or, with none, while the lines after are indented further (Python,
-/// Ruby's ends aside). A line with neither: that line.
-fn body_end(text: &str, an: &openp41ge_syntax::Analysis, lines: &[&str], line: usize) -> usize {
-  use openp41ge_syntax::Kind;
-  let start: usize = lines[..line - 1].iter().map(|l| l.len() + 1).sum();
-  let first = an.tokens.partition_point(|t| t.end <= start);
-  let mut depth = 0;
-  let mut opened = false;
-  let mut paren = 0i32;
-  for t in &an.tokens[first..] {
-    let s = &text[t.start..t.end];
-    if !matches!(t.kind, Kind::Punctuation | Kind::Operator) { continue; }
-    match s {
-      "(" | "[" if !opened => paren += 1,
-      ")" | "]" if !opened => paren -= 1,
-      "{" if paren <= 0 || opened => { depth += 1; opened = true; }
-      "}" if opened => { depth -= 1; if depth == 0 { return text[..t.start].matches('\n').count() + 1; } }
-      _ => {}
-    }
-    // (A signature can run over many lines: up to 80.)
-    if !opened && text[start..t.start].matches('\n').count() > 80 { break; }
-  }
-  if opened { return lines.len(); }
-  // By indentation.
-  let indent = |l: &str| l.len() - l.trim_start().len();
-  let own = indent(lines[line - 1]);
-  let mut end = line;
-  for (i, l) in lines.iter().enumerate().skip(line) { if l.trim().is_empty() { continue; } if indent(l) > own { end = i + 1; } else { break; } }
-  end
-}
-
-/// The names called on a part's lines, each with its line: a name followed by "(" (or "<...>(").
-fn calls_in<'a>(text: &'a str, an: &openp41ge_syntax::Analysis, from: usize, to: usize) -> Vec<(usize, &'a str)> {
-  use openp41ge_syntax::Kind;
-  let mut line = 1;
-  let mut at = 0;
-  let b = text.as_bytes();
-  let mut out = Vec::new();
-  for (i, t) in an.tokens.iter().enumerate() {
-    while at < t.start { if b[at] == b'\n' { line += 1; } at += 1; }
-    if line < from { continue; }
-    if line > to { break; }
-    if !matches!(t.kind, Kind::Function | Kind::Property | Kind::Variable | Kind::Type | Kind::Macro) { continue; }
-    let next = an.tokens.get(i + 1).map(|n| &text[n.start..n.end]);
-    if matches!(next, Some("(") | Some("!") | Some("<")) { out.push((line, &text[t.start..t.end])); }
-  }
-  out
-}
-
-/// Whether a line declares a function, method or class of this name, in the languages read: function
-/// n, fn n, def n, func n / func (r T) n, class n, a method (n(...) { at a line's start), or
-/// n = (...) =>, n = function.
-fn declares(line: &str, name: &str) -> bool {
-  const MODS: &[&str] = &["export", "default", "async", "static", "public", "private", "protected", "pub", "pub(crate)", "override", "get", "set", "abstract", "readonly", "unsafe", "const", "let", "var", "final", "virtual", "inline", "extern"];
-  let word_end = |s: &str| s.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).unwrap_or(s.len());
-  let mut t = line.trim_start();
-  loop {
-    let w = &t[..word_end(t)];
-    if !w.is_empty() && MODS.contains(&w) && t[w.len()..].starts_with([' ', '\t']) { t = t[w.len()..].trim_start(); } else { break; }
-  }
-  fn after<'s>(t: &'s str, kw: &str) -> Option<&'s str> { t.strip_prefix(kw).map(|r| r.trim_start_matches('*').trim_start()) }
-  for kw in ["function ", "function* ", "fn ", "def ", "class ", "struct ", "interface ", "trait "] {
-    if let Some(r) = after(t, kw) { return r[..word_end(r)] == *name; }
-  }
-  if let Some(mut r) = after(t, "func ") {
-    if r.starts_with('(') { if let Some(c) = r.find(')') { r = r[c + 1..].trim_start(); } }
-    return r[..word_end(r)] == *name;
-  }
-  let Some(r) = t.strip_prefix(name) else { return false };
-  if r.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$') { return false; }
-  let r = r.trim_start();
-  // n = (...) => / n = async / n = function, or n: function.
-  if let Some(v) = r.strip_prefix('=').filter(|v| !v.starts_with('=')).or_else(|| r.strip_prefix(':')) {
-    let v = v.trim_start();
-    return v.starts_with("async") || v.starts_with("function") || v.contains("=>");
-  }
-  // A method: n(...) { or n<T>(...): R {, not a call (n({ ... or n(() => {).
-  let end = line.trim_end();
-  (r.starts_with('(') || r.starts_with('<')) && end.ends_with('{') && !line.contains("=>") && end.rfind(')').is_some_and(|c| { let rest = end[c + 1..end.len() - 1].trim(); rest.is_empty() || rest.starts_with(':') || rest.starts_with("->") || rest.starts_with("throws") })
+  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias, "sigs": sigs }))
 }
 
 /// How many characters of a line are shown.
@@ -325,33 +226,8 @@ pub fn commits_of(app: &tauri::AppHandle, repo: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  fn lines(f: &str) -> Result<u64, String> { match f { "a.rs" => Ok(100), "b.js" => Ok(40), _ => Err(format!("there’s no file {f} at this commit")) } }
+  fn lines(f: &str) -> Result<String, String> { match f { "a.rs" => Ok("x\n".repeat(100)), "b.js" => Ok("x\n".repeat(40)), _ => Err(format!("there’s no file {f} at this commit")) } }
   fn part(file: &str, from: u64, to: u64) -> Value { json!({ "file": file, "from": from, "to": to, "title": "A part", "explain": "It does a thing." }) }
-  #[test]
-  fn calls_are_found_to_what_holds_the_next_part() {
-    assert!(declares("export default async function loadConfig(", "loadConfig"));
-    assert!(declares("  async prepare(): Promise<void> {", "prepare"));
-    assert!(declares("func (s *Server) Serve(l net.Listener) error {", "Serve"));
-    assert!(declares("    def handle(self, req):", "handle"));
-    assert!(declares("  const start = async (opts) => {", "start"));
-    assert!(!declares("  logStartInfo({", "logStartInfo"));
-    assert!(!declares("  run(() => {", "run"));
-    assert!(!declares("  if (ready) {", "ready"));
-    let a = "function begin() {\n  const c = loadConfig(dir)\n  other()\n}\n";
-    let b = "function helper() {\n  return 1\n}\nexport async function loadConfig(dir) {\n  const env = 1\n  read(env)\n  return env\n}\n";
-    let d = json!({ "kind": "order", "parts": [part("a.ts", 1, 4), part("b.ts", 6, 7)] });
-    let texts = std::collections::HashMap::from([("a.ts".to_string(), a.to_string()), ("b.ts".to_string(), b.to_string())]);
-    assert_eq!(vias_of(&d, &texts), vec![Value::Null, json!({ "line": 2, "name": "loadConfig" })]);
-    // (helper() is declared above it too, but doesn't hold it.)
-    let a = "function begin() {\n  helper()\n}\n";
-    let texts = std::collections::HashMap::from([("a.ts".to_string(), a.to_string()), ("b.ts".to_string(), b.to_string())]);
-    assert_eq!(vias_of(&json!({ "kind": "order", "parts": [part("a.ts", 1, 3), part("b.ts", 6, 7)] }), &texts), vec![Value::Null, Value::Null]);
-    // (Through one call more: load() calls loadImpl(), which holds it.)
-    let a = "function begin() {\n  load()\n}\n";
-    let b = "export function load() {\n  return loadImpl()\n}\nfunction loadImpl() {\n  const env = 1\n  return env\n}\n";
-    let texts = std::collections::HashMap::from([("a.ts".to_string(), a.to_string()), ("b.ts".to_string(), b.to_string())]);
-    assert_eq!(vias_of(&json!({ "kind": "order", "parts": [part("a.ts", 1, 3), part("b.ts", 5, 6)] }), &texts), vec![Value::Null, json!({ "line": 2, "name": "load() → loadImpl" })]);
-  }
   fn in_flows(mut p: Value, flows: Value) -> Value { p["flows"] = flows; p }
   #[test]
   fn a_map_is_one_file_in_order() {
@@ -364,9 +240,14 @@ mod tests {
   }
   #[test]
   fn an_order_goes_across_files() {
-    let o = make(&json!({ "kind": "order", "start": "a message sent", "parts": [part("b.js", 3, 5), part("a.rs", 50, 60), part("b.js", 30, 40)] }), "r", "c", &lines).unwrap();
-    assert_eq!(o["parts"][1]["file"], "a.rs");
+    // (Each part after the first says how it's reached, checked against the code: flow.rs.)
+    let code = |f: &str| -> Result<String, String> { match f { "a.js" => Ok("function go() {\n  send(1)\n}\n".into()), "b.js" => Ok("x\nfunction send(n) {\n  post(n)\n  done()\n}\n".into()), _ => Err("no file".into()) } };
+    let via = |mut p: Value, v: Value| { p["via"] = v; p };
+    let o = make(&json!({ "kind": "order", "start": "a message sent", "parts": [part("a.js", 1, 2), via(part("b.js", 3, 3), json!({ "line": 2, "calls": "send" })), via(part("b.js", 4, 4), json!("next"))] }), "r", "c", &code).unwrap();
+    assert_eq!(o["parts"][1]["file"], "b.js");
+    assert_eq!(o["parts"][1]["via"]["into"], "send");
     assert!(size(&o).contains("across 2 files"));
+    assert!(make(&json!({ "kind": "order", "start": "x", "parts": [part("a.js", 1, 2), part("b.js", 3, 3)] }), "r", "c", &code).unwrap_err().contains("via is needed"));
     assert!(make(&json!({ "kind": "order", "parts": [part("b.js", 1, 2)] }), "r", "c", &lines).unwrap_err().contains("start"));
   }
   #[test]

@@ -172,6 +172,11 @@ impl Desk {
       all.push(json!({ "name": "list_code", "description": "The files of a repository, with their sizes: all of them, or those under a folder. Use it to find your way round.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["repo"], "properties": { "repo": repo, "under": { "type": "string", "description": "A folder, such as src or src/ui; left out, the whole repository" } } } }));
       all.push(json!({ "name": "read_code", "description": "A file of a repository, each line with its number. A long one comes in parts, and says where to go on from.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["repo", "file"], "properties": { "repo": repo, "file": { "type": "string", "description": "Its path in the repository, such as src/main.rs" }, "from": { "type": "integer", "minimum": 1, "description": "The line to begin at: 1 for the start" } } } }));
       all.push(tool("search_code", "Finds words in a repository's files, case ignored: each file and line they're on, with the line.", json!({ "repo": repo, "words": { "type": "string", "description": "The exact words, such as a function's name" } })));
+      // (How a part of what runs is reached: code.rs's told, flow.rs.)
+      let via = json!({ "description": "For order, each part after the first: how it's reached from the part before. {line, calls}: the line of the part before calling what holds this part (that part ends with the call's statement); \"returns\": back after a call made earlier returns; \"next\": on down the same file; {callback}: run later by something the parts before set up", "anyOf": [
+              { "type": "string", "enum": ["returns", "next"] },
+              { "type": "object", "additionalProperties": false, "required": ["line", "calls"], "properties": { "line": { "type": "integer", "minimum": 1 }, "calls": { "type": "string", "description": "The name called, as written" } } },
+              { "type": "object", "additionalProperties": false, "required": ["callback"], "properties": { "callback": { "type": "string", "description": "What was set up, as written in the parts before" } } } ] });
       if !self.deciding { all.push(json!({ "name": "new_code", "description": format!("Makes a new code card, kept {}, describing code in a repository for a person to understand. Only when they asked to understand some code, or a card would show it better than words in your reply. {}", self.kept_in("others"), crate::code::told()), "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name", "repo", "card"], "properties": {
         "name": { "type": "string", "description": "What it's called, in a few words, such as: Sending a message, or manager.rs" },
         "repo": repo,
@@ -182,7 +187,8 @@ impl Desk {
           "parts": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["file", "from", "to", "title", "explain"], "properties": {
             "file": { "type": "string" }, "from": { "type": "integer", "minimum": 1 }, "to": { "type": "integer", "minimum": 1 },
             "title": { "type": "string", "description": "A few words" }, "explain": { "type": "string", "description": "What it does, in one plain sentence" },
-            "flows": { "type": "array", "items": { "type": "string" }, "description": "For a map: the flows it's run in, by name" } } } } } } } } })); }
+            "flows": { "type": "array", "items": { "type": "string" }, "description": "For a map: the flows it's run in, by name" },
+            "via": via } } } } } } } })); }
     }
     if self.documents.iter().any(|d| is_code(&d.1)) { all.push(tool("read_code_card", "A code card in the tab: what it says each part of the code is, and where.", json!({ "card": { "type": "string", "description": "The code card's id, such as C1" } }))); }
     if diagrams { all.push(tool("read_diagram", "A diagram in the tab: its kind, what its fields are, and it, as JSON, every item with its id.", json!({ "card": diagram }))); }
@@ -636,7 +642,7 @@ impl Desk {
       }
       _ => {
         self.can_fill(asked, "code")?;
-        let mut d = crate::code::make(&asked["card"], &r.repo, &r.commit, &|f| crate::repo::text(app, &r.repo, &r.commit, f).map(|t| t.lines().count() as u64))?;
+        let mut d = crate::code::make(&asked["card"], &r.repo, &r.commit, &|f| crate::repo::text(app, &r.repo, &r.commit, f))?;
         // (Its commit's first line and when, to list it by should the repository be cleared.)
         if let Some((subject, when)) = crate::repo::about(app, &r.repo, &r.commit) { d["subject"] = subject.into(); d["when"] = when.into(); }
         let (doc, called) = crate::library::new_code(app, asked["name"].as_str().unwrap_or(""), &crate::code::to_text(&d)?, self.topic())?;

@@ -142,14 +142,23 @@ function partEl(p, i, file, mode) {
   const f = data.files[file] ?? {};
   if (mode === 'code' && f.lines) {
     const box = el('div', 'code mono');
+    // (What it's inside of, when it starts below its signature: that, then a gap, as an editor
+    // keeps it in sight: the user's ask, 2026-12-28.)
+    const sig = data.sigs?.[i];
+    if (sig) {
+      for (let n = sig[0]; n <= sig[1]; n++) { const row = el('div', 'sig'); row.append(el('span', 'n', n), coloured(f.lines[n] ?? '', f.tokens?.[n])); box.append(row); }
+      const row = el('div', 'gap');
+      row.append(el('span', 'n', '⋮'), el('span', 't', ''));
+      box.append(row);
+    }
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
     for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
       const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
       // (The line calling the next part: marked, its name too, and the line to it starts there.)
       const via = data.vias?.[i + 1];
-      if (via && !r.gap && r.n === via.line) row.classList.add('via');
+      if (via?.line && !r.gap && r.n === via.line) row.classList.add('via');
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
-      if (row.classList.contains('via')) markCall(row, via.name);
+      if (row.classList.contains('via')) markCall(row, via.calls);
       box.append(row);
     }
     part.append(box);
@@ -190,7 +199,7 @@ function coloured(text, tokens) {
 }
 // The name a marked line calls, picked out in it.
 function markCall(row, name) {
-  const t = [...row.querySelectorAll('.t span')].find((s) => s.textContent === name.split('(')[0]);
+  const t = [...row.querySelectorAll('.t span')].find((s) => s.textContent === name);
   t?.classList.add('call');
 }
 
@@ -242,7 +251,13 @@ function draw() {
   });
   // (No line at the very top of a column, under its head.)
   for (const c of columns) c.parts.firstElementChild?.classList.add('lead');
-  const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP);
+  // (A part reached by a call shown in the one before: its title level with that call.)
+  const titleMid = 13;
+  const pulls = code.parts.map((p, i) => {
+    const via = i && els[i - 1].querySelector('.code .via');
+    return via && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? via.parentElement.offsetTop + via.offsetTop + via.offsetHeight / 2 - titleMid : null;
+  });
+  const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls);
   els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
   for (const c of columns) c.parts.style.height = `${height + 24}px`;
   const topH = columns[0].col.querySelector('.top').offsetHeight;
@@ -279,9 +294,11 @@ function draw() {
       // part's title; else from the part's end, as before.
       const via = els[i].querySelector('.code .via');
       if (via) {
-        const yv = topH + tops[i] + via.offsetTop + via.offsetHeight / 2 + via.parentElement.offsetTop, right = b.col.offsetLeft > a.col.offsetLeft;
-        const xe = right ? a.col.offsetLeft + a.col.offsetWidth - 2 : a.col.offsetLeft + 2, yt = y1 + 13;
-        d += `M${right ? xe - 26 : xe + 26} ${yv}H${xe}V${yt}H${b.col.offsetLeft + 60}`;
+        // From the call: straight across to the next part's title when it's level (pulls, above), or
+        // across to its column and down inside it, to the title (the user's choice, 2026-12-28).
+        const yv = topH + tops[i] + via.parentElement.offsetTop + via.offsetTop + via.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
+        const xs = right ? a.col.offsetLeft + a.map.offsetLeft - 6 : a.col.offsetLeft + 6, xb = b.col.offsetLeft + 39;
+        d += Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1 + 4}`;
       } else {
         const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
         d += `M${x0} ${y0}V${ym}H${x1}V${y1}`;

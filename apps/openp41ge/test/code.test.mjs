@@ -18,9 +18,10 @@ test('a part says where it came from', () => {
   assert.equal(cameFrom(a, { file: 'm.rs', from: 285, to: 292 }).note, 'next, from line 284');
   assert.equal(cameFrom(a, { file: 'm.rs', from: 751, to: 760 }).way, 'down');
   assert.deepEqual(cameFrom({ file: 'm.rs', from: 751, to: 760 }, { file: 'm.rs', from: 618, to: 650 }), { way: 'up', note: 'back up' });
-  assert.deepEqual(cameFrom({ file: 'm.rs', from: 751, to: 760 }, { file: 'm.rs', from: 618, to: 650 }, null, { line: 755, name: 'go' }), { way: 'up', note: 'go(), called on line 755' });
+  assert.deepEqual(cameFrom({ file: 'm.rs', from: 751, to: 760 }, { file: 'm.rs', from: 618, to: 650 }, null, { line: 755, calls: 'go', into: 'go' }), { way: 'up', note: 'go(), called on line 755' });
+  assert.equal(cameFrom({ file: 'b.ts', from: 1, to: 9 }, { file: 'm.rs', from: 290, to: 300 }, null, { returns: 'load' }).note, 'back in m.rs, after load() returns');
   assert.deepEqual(cameFrom({ file: 'ui/thread.js', from: 1, to: 9 }, a), { way: null, note: 'then in m.rs' });
-  assert.deepEqual(cameFrom({ file: 'ui/thread.js', from: 1, to: 9 }, a, null, { line: 4, name: 'send' }), { way: null, note: 'send(), called on thread.js line 4' });
+  assert.deepEqual(cameFrom({ file: 'ui/thread.js', from: 1, to: 9 }, a, null, { line: 4, calls: 'send', into: 'send() → post' }), { way: null, note: 'send() → post(), called on thread.js line 4' });
 });
 
 test('a part in several flows is striped in all their colours', () => {

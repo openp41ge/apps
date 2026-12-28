@@ -109,6 +109,9 @@
   .code .via { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
   .code .via .n { color: var(--accent); }
   .code .call { text-decoration: underline 1.5px var(--accent); text-underline-offset: 3px; }
+  /* What a part's inside of: its signature, above it. */
+  .code .sig .t { opacity: 0.85; }
+  .code .sig .n { color: var(--faint); }
   /* A column's long lines wrapped: each as tall as it needs, its number on its first row. */
   .wrapped .code div:not(.gap) { height: auto; min-height: 18px; align-items: flex-start; }
   .wrapped .code .t { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }

@@ -2,6 +2,7 @@
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
 mod code;
+mod flow;
 mod diagram;
 mod library;
 mod manager;

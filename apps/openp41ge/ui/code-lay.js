@@ -21,13 +21,17 @@ export function gutter(from, to, rows) {
 // further down, back up, or in another file. `way`, its arrow: start, down, up or none.
 // `via`: the call in the part before that leads here, { line, name }, worked out from the code
 // (src/code.rs's vias_of); without one, no line's claimed but where the part before ends, next to it.
+// via (flow.rs): { line, calls, into } a call; { returns } back after one; { callback }; "next".
 export function cameFrom(prev, part, start, via) {
   if (!prev) return { way: 'start', note: start ? `where it starts: ${start}` : 'where it starts' };
-  const called = via && `${via.name}(), called on line ${via.line}`;
-  if (prev.file !== part.file) return { way: null, note: via ? `${via.name}(), called on ${prev.file.split('/').pop()} line ${via.line}` : `then in ${part.file.split('/').pop()}` };
-  if (part.from === prev.to + 1) return { way: 'down', note: `next, from line ${prev.to}` };
-  if (part.from > prev.to) return { way: 'down', note: called ?? 'further down' };
-  return { way: 'up', note: called ?? 'back up' };
+  const short = (f) => f.split('/').pop(), other = prev.file !== part.file;
+  const way = other ? null : part.from > prev.to ? 'down' : 'up';
+  if (via?.calls) return { way, note: `${via.into ?? via.calls}(), called on ${other ? `${short(prev.file)} line` : 'line'} ${via.line}` };
+  if (via?.returns) return { way, note: `${other ? `back in ${short(part.file)}, ` : 'back, '}after ${via.returns}() returns` };
+  if (via?.callback) return { way, note: `run later, by ${via.callback}` };
+  if (other) return { way, note: `then in ${short(part.file)}` };
+  if (part.from === prev.to + 1) return { way, note: `next, from line ${prev.to}` };
+  return { way, note: part.from > prev.to ? 'further down' : 'back up' };
 }
 
 // A part's flows as a fill: one flow's colour, or all of them as diagonal stripes (the user's, 2026-12-23).
@@ -40,15 +44,21 @@ export function paint(colours, width = 6) {
 // Where each part goes, top to bottom, in the order given, from their heights: one after another,
 // with a gap only where the order goes to another file (the user's, 2026-12-23). Each part is in its
 // own file's column, so parts in other files leave room for one another.
-export function stack(parts, heights, gap) {
-  const tops = [];
-  let at = 0;
+// `pulls`: for a part reached by a call shown in the part before, how far down that part the call is
+// (its title put level with it, so the line between goes straight across: the user's choice,
+// 2026-12-28), as far up as its own column leaves room for, and never above the part before.
+export function stack(parts, heights, gap, pulls = []) {
+  const tops = [], ends = {};
+  let at = 0, height = 0;
   parts.forEach((p, i) => {
-    if (i && parts[i - 1].file !== p.file) at += gap;
-    tops.push(at);
-    at += heights[i];
+    let top = at + (i && parts[i - 1].file !== p.file ? gap : 0);
+    if (pulls[i] != null && i) top = Math.max(tops[i - 1] + pulls[i], tops[i - 1]);
+    top = Math.max(top, ends[p.file] ?? 0);
+    tops.push(top);
+    at = ends[p.file] = top + heights[i];
+    height = Math.max(height, at);
   });
-  return { tops, height: at };
+  return { tops, height };
 }
 
 // The lines a part shows as code: two either side of it, faded (none on a side where the part next
