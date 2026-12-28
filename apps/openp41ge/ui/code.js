@@ -40,6 +40,28 @@ function setPartMode(n, file, mode) {
   keep('code-modes', all);
   steady(file, draw, n);
 }
+// A part's signature folded to its first line or not (partEl), kept for each card.
+const sigsOpen = () => kept('code-sigs', {})[DOC] ?? {};
+function setSigOpen(n, file, open) {
+  const all = kept('code-sigs', {});
+  all[DOC] = { ...(all[DOC] ?? {}), [`#${n}`]: open };
+  keep('code-sigs', all);
+  steady(file, draw, n);
+}
+// Whether a part's signature was in sight before it: a part before it in its file holding its first
+// line, or showing the same signature.
+function sigSeen(i, sig, file) {
+  return data.code.parts.slice(0, i).some((q, j) => q.file === file && (q.from <= sig[0] && q.to >= sig[0] || data.sigs?.[j]?.[0] === sig[0]));
+}
+function foldButton(open, set) {
+  const b = el('button', 'fold');
+  b.type = 'button';
+  b.setAttribute('aria-label', open ? 'Show only its first line' : 'Show all of it');
+  b.setAttribute('aria-expanded', open);
+  b.innerHTML = open ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg>' : '…';
+  b.addEventListener('click', (e) => { e.stopPropagation(); set(!open); });
+  return b;
+}
 // An Explain | Code switch: `now`, which is pressed (neither, if null).
 function modeSwitch(now, label, pick, small) {
   const seg = el('span', small ? 'seg part-seg' : 'seg');
@@ -144,9 +166,18 @@ function partEl(p, i, file, mode) {
     const box = el('div', 'code mono');
     // (What it's inside of, when it starts below its signature: that, then a gap, as an editor
     // keeps it in sight: the user's ask, 2026-12-28.)
+    // Over several lines, it's folded to its first when it was in sight in a part before (going back
+    // into a function, far down it), whole the first time; a button on its first line folds or
+    // unfolds it, kept for each part (the user's ask, 2026-12-28).
     const sig = data.sigs?.[i];
     if (sig) {
-      for (let n = sig[0]; n <= sig[1]; n++) { const row = el('div', 'sig'); row.append(el('span', 'n', n), coloured(f.lines[n] ?? '', f.tokens?.[n])); box.append(row); }
+      const many = sig[1] > sig[0], open = !many || (sigsOpen()[`#${i}`] ?? !sigSeen(i, sig, file));
+      for (let n = sig[0]; n <= (open ? sig[1] : sig[0]); n++) {
+        const row = el('div', 'sig');
+        row.append(el('span', 'n', n), coloured(f.lines[n] ?? '', f.tokens?.[n]));
+        if (many && n === sig[0]) row.append(foldButton(open, (o) => setSigOpen(i, file, o)));
+        box.append(row);
+      }
       const row = el('div', 'gap');
       row.append(el('span', 'n', '⋮'), el('span', 't', ''));
       box.append(row);
@@ -376,6 +407,19 @@ function links() {
       // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
       // joined too, as calls are). Nothing where the next part starts on the very next line.
       if (q.from === p.to + 1) return;
+      const xr = a.col.offsetLeft + 5, inAt = a.col.offsetLeft + CALL_IN;
+      const last = els[i].querySelector(`.code > div[data-n="${p.to}"]`), lastMid = last && last.parentElement.offsetTop + last.offsetTop + last.offsetHeight / 2;
+      // (Back from a call in this file: up to the line that called it, where it was left, down the
+      // column's edge outside the lines going down: the user's ask, 2026-12-28.)
+      const back = data.vias?.[i + 1]?.returns;
+      let k = -1;
+      if (back) for (let j = i; j >= 1 && k < 0; j--) if (data.vias?.[j]?.calls === back && code.parts[j - 1].file === q.file) k = j - 1;
+      if (k >= 0) {
+        const ce = els[k], cy = topH + tops[k] + (callMid(ce) ?? ce.offsetHeight / 2), y0 = topH + tops[i] + els[i].offsetHeight;
+        const start = explained(els[i]) || lastMid == null ? `M${mid(els[i])} ${y0}V${y0 + GAP / 2}H${xr}` : `M${inAt} ${topH + tops[i] + lastMid}H${xr}`;
+        line(`${start}V${cy}H${inAt}`);
+        return;
+      }
       // (From an explained part, straight down out of its bottom's middle, as between files: going
       // round by the column's edge drew a box in the gap, the user's find, 2026-12-28.)
       if (explained(els[i])) {
@@ -385,9 +429,8 @@ function links() {
       }
       // (Beside the call's block, never through it, which would look like one line of it joined:
       // the user's find, 2026-12-28.)
-      const last = els[i].querySelector(`.code > div[data-n="${p.to}"]`);
-      const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? (last && last.offsetTop + last.offsetHeight / 2 + last.parentElement.offsetTop);
-      const start = at != null ? `M${a.col.offsetLeft + CALL_IN} ${topH + tops[i] + at}H${xg}` : `M${a.col.offsetLeft + 39} ${topH + tops[i] + els[i].offsetHeight}H${xg}`;
+      const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? lastMid;
+      const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${a.col.offsetLeft + 39} ${topH + tops[i] + els[i].offsetHeight}H${xg}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
     }
