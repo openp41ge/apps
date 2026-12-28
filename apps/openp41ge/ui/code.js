@@ -12,7 +12,7 @@ const { invoke } = window.__TAURI__.core;
 const { emitTo, listen } = window.__TAURI__.event;
 const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
 const at = new URLSearchParams(location.search), DOC = at.get('doc'), REPO = at.get('repo'), COMMIT = at.get('commit');
-const cols = document.getElementById('cols'), stage = document.getElementById('stage'), home = document.getElementById('home');
+const cols = document.getElementById('cols'), stage = document.getElementById('stage'), sizer = document.getElementById('sizer'), home = document.getElementById('home');
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const kept = (key, usual) => { try { return JSON.parse(localStorage.getItem(key)) ?? usual; } catch { return usual; } };
 const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
@@ -286,6 +286,7 @@ function draw() {
   mark();
   same = null;
   drawPicked();
+  fitSizer();
   cols.scrollLeft = scroll.x;
   cols.scrollTop = scroll.y;
   showView();
@@ -499,7 +500,21 @@ function showView() {
   }
 }
 // (Straight away: a scroll event comes at most once a frame already.)
-cols.addEventListener('scroll', showView, { passive: true });
+cols.addEventListener('scroll', () => { pin(); showView(); }, { passive: true });
+
+// The stage, scaled by the zoom: what's scrolled sized as it's seen, filling the card at least; and
+// the columns' heads and maps kept in sight as it's scrolled, as sticky would.
+function fitSizer() {
+  stage.style.minWidth = `${cols.clientWidth / zoom}px`;
+  stage.style.minHeight = `${cols.clientHeight / zoom}px`;
+  sizer.style.width = `${stage.offsetWidth * zoom}px`;
+  sizer.style.height = `${stage.offsetHeight * zoom}px`;
+  pin();
+}
+function pin() {
+  const y = cols.scrollTop / zoom;
+  for (const t of stage.querySelectorAll('.col > .top, .col .fmap')) t.style.transform = `translateY(${y}px)`;
+}
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;
 const scrollToY = (y) => { cols.scrollTop = Math.max(0, y) * zoom; };
@@ -541,6 +556,7 @@ function setZoom(to, at) {
   const x = (cols.scrollLeft + p.x - r.left) / zoom, y = (cols.scrollTop + p.y - r.top) / zoom;
   zoom = z;
   document.documentElement.style.setProperty('--zoom', zoom);
+  fitSizer();
   cols.scrollLeft = x * zoom - (p.x - r.left);
   cols.scrollTop = y * zoom - (p.y - r.top);
   showView();
@@ -548,7 +564,7 @@ function setZoom(to, at) {
   clearTimeout(keeping);
   keeping = setTimeout(() => { const places = kept('pdf-places', {}); keep('pdf-places', Object.fromEntries(Object.entries({ ...places, [DOC]: { zoom, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 100))); }, 300);
 }
-const fit = () => setZoom(cols.clientWidth / (stage.scrollWidth / zoom), { x: cols.getBoundingClientRect().left, y: cols.getBoundingClientRect().top });
+const fit = () => setZoom(cols.clientWidth / stage.offsetWidth, { x: cols.getBoundingClientRect().left, y: cols.getBoundingClientRect().top });
 function act(action) {
   if (action === 'zoom-in') setZoom(STEPS.find((z) => z > zoom + 1e-3) ?? zoom);
   else if (action === 'zoom-out') setZoom(STEPS.findLast((z) => z < zoom - 1e-3) ?? zoom);
