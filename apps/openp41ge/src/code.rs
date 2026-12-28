@@ -156,13 +156,15 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
   }
   // What runs: how each part's reached, as checked when it was written, or worked out for a card from
   // before that; and the signature of what each is inside of.
-  let (mut vias, mut sigs) = (vec![], vec![]);
+  let (mut vias, mut sigs, mut firsts) = (vec![], vec![], vec![]);
   if d["kind"] == "order" {
     let read: std::collections::HashMap<String, crate::flow::File> = texts.iter().map(|(f, t)| (f.clone(), crate::flow::File::new(f, t))).collect();
     let parts: Vec<Value> = d["parts"].as_array().cloned().unwrap_or_default();
     let worked = if parts.iter().skip(1).any(|p| !p["via"].is_null()) { None } else { Some(crate::flow::infer(&parts, &read)) };
     vias = parts.iter().enumerate().map(|(i, p)| worked.as_ref().map_or_else(|| p["via"].clone(), |w| w[i].clone())).collect();
     sigs = parts.iter().map(|p| read.get(p["file"].as_str().unwrap_or("")).and_then(|f| crate::flow::signature(f, p["from"].as_u64().unwrap_or(1) as usize)).map_or(Value::Null, |(a, b)| json!([a, b]))).collect();
+    // (And each part's first line that runs, past a signature it starts with, for the lines into it.)
+    firsts = parts.iter().map(|p| { let (from, to) = (p["from"].as_u64().unwrap_or(1) as usize, p["to"].as_u64().unwrap_or(1) as usize); read.get(p["file"].as_str().unwrap_or("")).map_or(json!(from), |f| json!(crate::flow::first_run(f, from, to))) }).collect();
     // (Their lines, coloured, too.)
     for (p, s) in parts.iter().zip(&sigs) {
       let (Some(f), Some(a), Some(b)) = (p["file"].as_str(), s[0].as_u64(), s[1].as_u64()) else { continue };
@@ -173,7 +175,7 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
       if let Some((tokens, _)) = syntax_of(f, text, &wanted) { if let Some(t) = tokens.as_object() { for (k, v) in t { file["tokens"][k] = v.clone(); } } }
     }
   }
-  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias, "sigs": sigs }))
+  Ok(json!({ "code": d, "files": files, "repo": about, "vias": vias, "sigs": sigs, "firsts": firsts }))
 }
 
 /// How many characters of a line are shown.

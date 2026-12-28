@@ -142,9 +142,10 @@ pub fn decl_name(line: &str) -> Option<&str> {
   const MODS: &[&str] = &["export", "default", "async", "static", "public", "private", "protected", "pub", "pub(crate)", "override", "get", "set", "abstract", "readonly", "unsafe", "const", "let", "var", "final", "virtual", "inline", "extern", "declare"];
   let word_end = |s: &str| s.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).unwrap_or(s.len());
   let mut t = line.trim_start();
+  let mut marked = false;
   loop {
     let w = &t[..word_end(t)];
-    if !w.is_empty() && MODS.contains(&w) && t[w.len()..].starts_with([' ', '\t']) { t = t[w.len()..].trim_start(); } else { break; }
+    if !w.is_empty() && MODS.contains(&w) && t[w.len()..].starts_with([' ', '\t']) { marked |= !matches!(w, "const" | "let" | "var" | "export" | "default"); t = t[w.len()..].trim_start(); } else { break; }
   }
   fn after<'s>(t: &'s str, kw: &str) -> Option<&'s str> { t.strip_prefix(kw).map(|r| r.trim_start_matches('*').trim_start()) }
   let named = |r: &'_ str| -> Option<usize> { let e = word_end(r); (e > 0).then_some(e) };
@@ -169,6 +170,8 @@ pub fn decl_name(line: &str) -> Option<&str> {
     return (v.starts_with("async") || v.starts_with("function") || v.contains("=>") && (end.ends_with('{') || end.ends_with("=>") || end.ends_with('('))).then_some(w);
   }
   let end = line.trim_end();
+  // (A method marked as one, its parameters over the lines after: `private async createServer(`.)
+  if marked && (r.starts_with('(') || r.starts_with('<')) && !line.contains("=>") && !end.ends_with(';') { return Some(w); }
   let method = (r.starts_with('(') || r.starts_with('<')) && end.ends_with('{') && !line.contains("=>")
     && end.rfind(')').is_some_and(|c| { let rest = end[c + 1..end.len() - 1].trim(); rest.is_empty() || rest.starts_with(':') || rest.starts_with("->") || rest.starts_with("throws") });
   method.then_some(w)
@@ -270,6 +273,15 @@ pub fn infer(parts: &[Value], files: &HashMap<String, File>) -> Vec<Value> {
 
 /// The declaration each part's inside of, when it starts below its signature: the lines of that
 /// signature, to show above it.
+/// The first line of lines from..=to that runs: past a declaration's signature they start with, and
+/// any blank lines and comments after it (a signature isn't run then: the user's view, 2026-12-28).
+pub fn first_run(f: &File, from: usize, to: usize) -> usize {
+  if from > f.lines.len() || decl_name(f.line(from)).is_none() { return from; }
+  let mut n = f.signature_end(from) + 1;
+  while n <= to && { let t = f.line(n).trim_start(); t.is_empty() || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') || t.starts_with('#') } { n += 1; }
+  if n > to { from } else { n }
+}
+
 pub fn signature(f: &File, from: usize) -> Option<(usize, usize)> {
   let (decl, _) = f.enclosing(from)?;
   let end = f.signature_end(decl).min(decl + 20);
@@ -296,6 +308,9 @@ mod tests {
     assert_eq!(decl_name("  if (ready) {"), None);
     assert_eq!(decl_name("  onDevServerCleanup: ((listener: () => Promise<void>) => void) | undefined"), None);
     assert_eq!(decl_name("  onReady: () => void"), None);
+    assert_eq!(decl_name("  private async createServer("), Some("createServer"));
+    assert_eq!(decl_name("  async run("), Some("run"));
+    assert_eq!(decl_name("  return run("), None);
     assert_eq!(decl_name("  handle: async (req) => {"), Some("handle"));
     assert_eq!(decl_name("  close: () => {"), Some("close"));
     assert_eq!(decl_name("  } catch (e) {"), None);
@@ -309,6 +324,10 @@ mod tests {
     let b = File::new("b.ts", B);
     assert_eq!(b.enclosing(8), Some((7, "loadImpl")));
     assert_eq!(signature(&b, 10), Some((7, 7)));
+    assert_eq!(first_run(&b, 7, 11), 8);
+    assert_eq!(first_run(&b, 8, 11), 8);
+    let c = File::new("c.ts", "export function go({\n  dir,\n}: {\n  dir: string\n}) {\n  // first\n\n  run(dir)\n}\n");
+    assert_eq!(first_run(&c, 1, 9), 8);
   }
 
   #[test]

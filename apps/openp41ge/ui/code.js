@@ -306,6 +306,8 @@ function callBlocks() {
     }
   }
 }
+// A part's first line that runs (src/code.rs's firsts: past a signature it starts with).
+const firstOf = (i) => data.firsts?.[i] ?? data.code.parts[i].from;
 // The middle of a part's line n, from the part's top (or null, not shown).
 function rowOf(part, n) {
   const r = part.querySelector(`.code > div[data-n="${n}"]`);
@@ -384,7 +386,7 @@ function draw() {
     // (An explained one, its top just under the call, the line across and down into it, never back
     // up: the user's rule, 2026-12-28, that execution always runs down.)
     if (!els[i].querySelector('.code')) return at + 14;
-    const r = rowOf(els[i], p.from);
+    const r = rowOf(els[i], firstOf(i));
     return r != null ? at - r : at - titleMid;
   });
   // (The next part in the same file, not on the very next line, either of them explained: a gap
@@ -463,7 +465,7 @@ function links() {
     const landing = land && `V${land.y}H${land.x}`;
     // (From an explained part into code: to its first line that runs, not its title, the user's
     // ask, 2026-12-28; past the call it comes back from, if it marks one.)
-    const firstRow = into == null ? els[i + 1].querySelector(`.code > div[data-n="${q.from}"]`) : null;
+    const firstRow = into == null ? els[i + 1].querySelector(`.code > div[data-n="${firstOf(i + 1)}"]`) : null;
     const toFirst = firstRow && `H${b.col.offsetLeft + 12}V${topH + tops[i + 1] + firstRow.parentElement.offsetTop + firstRow.offsetTop + firstRow.offsetHeight / 2}H${b.col.offsetLeft + CALL_IN}`;
     if (q.file === p.file) {
       // To what's next in the same file: down its column's left edge to the next part's title, or
@@ -504,7 +506,7 @@ function links() {
       if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
       else if (land && land.top > yv) line(`M${xs} ${yv}H${b.col.offsetLeft + 12}${landing}`);
       else if (firstRow) {
-        const fy = topH + tops[i + 1] + rowOf(els[i + 1], q.from), fx = b.col.offsetLeft + CALL_IN;
+        const fy = topH + tops[i + 1] + rowOf(els[i + 1], firstOf(i + 1)), fx = b.col.offsetLeft + CALL_IN;
         line(Math.abs(fy - yv) < 2 ? `M${xs} ${yv}H${fx}` : fy > yv ? `M${xs} ${yv}H${b.col.offsetLeft + 12}V${fy}H${fx}` : `M${xs} ${yv}H${xb}V${y1}`);
       } else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
