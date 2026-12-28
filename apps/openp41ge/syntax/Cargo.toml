@@ -1,0 +1,7 @@
+[package]
+name = "openp41ge-syntax"
+version = "0.0.1"
+edition = "2021"
+description = "Colours code and finds, for a name, the declaration it means in its scope: written for openp41ge's code cards, with no other crate"
+
+[dependencies]
