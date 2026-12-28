@@ -451,6 +451,10 @@ function links() {
     // edge: the user's asks, 2026-12-28.)
     const land = landRow ? { x: b.col.offsetLeft + CALL_IN, y: topH + tops[i + 1] + landRow.parentElement.offsetTop + landRow.offsetTop + landRow.offsetHeight / 2, top: topH + tops[i + 1] + backAt.parentElement.offsetTop + backAt.offsetTop } : null;
     const landing = land && `V${land.y}H${land.x}`;
+    // (From an explained part into code: to its first line that runs, not its title, the user's
+    // ask, 2026-12-28; past the call it comes back from, if it marks one.)
+    const firstRow = into == null ? els[i + 1].querySelector(`.code > div[data-n="${q.from}"]`) : null;
+    const toFirst = firstRow && `H${b.col.offsetLeft + 12}V${topH + tops[i + 1] + firstRow.parentElement.offsetTop + firstRow.offsetTop + firstRow.offsetHeight / 2}H${b.col.offsetLeft + CALL_IN}`;
     if (q.file === p.file) {
       // To what's next in the same file: down its column's left edge to the next part's title, or
       // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
@@ -462,7 +466,7 @@ function links() {
       // round by the column's edge drew a box in the gap, the user's find, 2026-12-28.)
       if (explained(els[i])) {
         const x0 = mid(els[i]), y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2), x1 = into ?? xb;
-        if (y1 > y0) line(x0 === x1 ? `M${x0} ${y0}V${y1}` : `M${x0} ${y0}V${ym}H${x1}V${y1}`);
+        if (y1 > y0) line(toFirst ? `M${x0} ${y0}V${ym}${toFirst}` : x0 === x1 ? `M${x0} ${y0}V${y1}` : `M${x0} ${y0}V${ym}H${x1}V${y1}`);
         return;
       }
       // (Beside the call's block, never through it, which would look like one line of it joined:
@@ -492,7 +496,7 @@ function links() {
       else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
       const x0 = explained(els[i]) ? mid(els[i]) : a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
-      line(land && into == null ? `M${x0} ${y0}V${ym}H${b.col.offsetLeft + 12}${landing}` : `M${x0} ${y0}V${ym}H${into ?? xb}V${y1}`);
+      line(toFirst && explained(els[i]) ? `M${x0} ${y0}V${ym}${toFirst}` : land && into == null ? `M${x0} ${y0}V${ym}H${b.col.offsetLeft + 12}${landing}` : `M${x0} ${y0}V${ym}H${into ?? xb}V${y1}`);
     }
   });
   over.append(svg);
