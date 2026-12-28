@@ -44,7 +44,10 @@ export function shownLines(row) {
   return out;
 }
 
-const short = (s, most = 34) => { const t = s.trim().replace(/\s*\{$/, ''); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
+// (A step's name in the trail without the words in front that don't say what it is: `class
+// NextNodeServer`, not `export default class …`, the user's ask, 2026-12-28.)
+const MODIFIERS = /^(?:(?:export|default|declare|public|private|protected|static|readonly|abstract|override|async|pub(?:\([^)]*\))?|unsafe|extern(?:\s+"[^"]*")?|final|internal|open)\s+)+/;
+const short = (s, most = 34) => { const t = s.trim().replace(MODIFIERS, '').replace(/\s*\{$/, ''); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
 
 // `ref`: { file, lines, rows (code_levels'), from, to (where it was pressed), token ({ line, start,
 // end, text }, or null) }; `moved(parts)` is told as what's picked changes.
