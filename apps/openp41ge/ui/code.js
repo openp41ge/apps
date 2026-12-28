@@ -211,10 +211,9 @@ function partEl(p, i, file, mode) {
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
       if (!r.gap && r.n === via?.line && callTo) markCall(row, via.calls);
       if (left && r.n === back[0]) markCall(row, back[2]);
-      // (What it is, on lines of its own, centred, over and under it: the user's asks, 2026-12-28.)
-      const say = (words) => { const says = el('div', 'back back-says'); says.append(el('span', 'n', ''), el('span', 't', words)); box.append(says); };
-      if (left && r.n === back[0]) say(`${back[2]}() returns here`);
-      if (left && r.n === back[1]) { box.append(row); say('and carries on below ↓'); continue; }
+      // (What it is, said on hovering it, in a tip of our own, never a title: the user's ask,
+      // 2026-12-28, the words over and under it gone.)
+      if (left) row.dataset.tip = `${back[2]}() returns here, and this carries on below it`;
       box.append(row);
     }
     part.append(box);
@@ -731,6 +730,28 @@ sizer.addEventListener('pointerdown', (e) => {
   c.map.addEventListener('pointercancel', done, { once: true });
 });
 // (A press on the map isn't a click on the card, which would put down the part picked.)
+// A tip of our own (no title, ever: the user's rule, 2026-12-28), for what's marked with data-tip,
+// over it, where the pointer is along it, once it's rested there a moment.
+const tip = document.getElementById('tip');
+let tipFor = null, tipWait = 0;
+const dropTip = () => { clearTimeout(tipWait); tipFor = null; tip.hidden = true; };
+sizer.addEventListener('pointermove', (e) => {
+  const t = e.target.closest?.('[data-tip]');
+  if (t === tipFor) return;
+  dropTip();
+  if (!t) return;
+  tipFor = t;
+  tipWait = setTimeout(() => {
+    tip.textContent = t.dataset.tip;
+    tip.hidden = false;
+    const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const x = Math.min(Math.max(8, e.clientX - w / 2), innerWidth - w - 8);
+    const y = r.top - h - 6 >= 4 ? r.top - h - 6 : r.bottom + 6;
+    Object.assign(tip.style, { left: `${Math.round(x)}px`, top: `${Math.round(y)}px` });
+  }, 350);
+});
+sizer.addEventListener('pointerleave', dropTip);
+cols.addEventListener('scroll', dropTip, { passive: true });
 sizer.addEventListener('click', (e) => { if (cols.classList.contains('map-scrolls') && mapped.some((x) => x.map.contains(e.target))) e.stopPropagation(); }, true);
 cols.addEventListener('click', () => { if (picked >= 0) { picked = -1; mark(); } });
 let sizing = 0;

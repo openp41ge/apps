@@ -145,8 +145,8 @@
   /* (Out to the column's edge, where the line comes down: code.js's links.) */
   .code > .back-block { position: absolute; left: 12px; right: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--accent) 6%, transparent); }
   .code .back .t { opacity: 0.8; }
-  .code .back-says .n { display: none; }
-  .code .back-says .t { flex: 1; text-align: center; padding: 0 12px 0 24px; font-family: system-ui, sans-serif; font-size: 10.5px; font-style: italic; color: var(--accent); opacity: 1; -webkit-user-select: none; user-select: none; cursor: default; }
+  /* Our own tip, on hovering what has one (code.js's tip): never a title. */
+  #tip { position: fixed; z-index: 50; max-width: 320px; padding: 4px 8px; border-radius: 6px; font-size: 11.5px; line-height: 1.35; color: var(--text); background: light-dark(#fff, #2a2c33); border: 1px solid var(--border); box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); pointer-events: none; }
   .code .back .n { color: color-mix(in srgb, var(--accent) 70%, var(--faint)); }
   .code > .call-block.out-right::before, .code > .call-block.out-right::after { left: auto; right: 0; }
   .code > .call-block::before { top: 0; }
@@ -280,7 +280,7 @@
 </style>
 </head>
 <body>
-<div id="cols" tabindex="-1" hidden><div id="sizer"><div id="pins" class="pins"><div id="pins-in" class="pins-in"></div></div><div id="maps-pin" class="pins"><div id="maps-in" class="pins-in"></div></div><div id="over"></div><div id="stage"></div></div></div>
+<div id="tip" role="tooltip" hidden></div><div id="cols" tabindex="-1" hidden><div id="sizer"><div id="pins" class="pins"><div id="pins-in" class="pins-in"></div></div><div id="maps-pin" class="pins"><div id="maps-in" class="pins-in"></div></div><div id="over"></div><div id="stage"></div></div></div>
 <div id="zooms" role="group" aria-label="Zoom" hidden><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-now" aria-label="Actual size">100%</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-fit">Fit</button></div>
 <div id="gone" role="status" hidden></div>
 <div id="home" hidden></div>
