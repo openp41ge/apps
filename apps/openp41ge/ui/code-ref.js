@@ -100,7 +100,9 @@ export function codeCard(ref, moved) {
       for (const s of shownLines(r)) {
         if (s.n != null) { box.append(lineEl(s.n)); continue; }
         const fold = Object.assign(el('button', 'fold'), { type: 'button' });
-        fold.append(el('span', 'n', '⋮'), el('span', 't', `${s.fold.t - s.fold.f + 1} line${s.fold.t === s.fold.f ? '' : 's'}: step in`));
+        // (Indented as the block's own first line is, as though it were what's inside: the user's ask, 2026-12-28.)
+        const indent = (lines.slice(s.fold.f - 1, s.fold.t).find((l) => l.trim()) ?? '').match(/^\s*/)[0];
+        fold.append(el('span', 'n', '⋮'), el('span', 'pad', indent), el('span', 't', `${s.fold.t - s.fold.f + 1} line${s.fold.t === s.fold.f ? '' : 's'}: step in`));
         fold.addEventListener('click', (e) => { e.stopPropagation(); into(i, r.in.indexOf(s.fold)); });
         box.append(fold);
       }
