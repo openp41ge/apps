@@ -12,7 +12,7 @@ const { invoke } = window.__TAURI__.core;
 const { emitTo, listen } = window.__TAURI__.event;
 const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
 const at = new URLSearchParams(location.search), DOC = at.get('doc'), REPO = at.get('repo'), COMMIT = at.get('commit');
-const cols = document.getElementById('cols'), stage = document.getElementById('stage'), sizer = document.getElementById('sizer'), pins = document.getElementById('pins-in'), home = document.getElementById('home');
+const cols = document.getElementById('cols'), stage = document.getElementById('stage'), sizer = document.getElementById('sizer'), pins = document.getElementById('pins-in'), mapPins = document.getElementById('maps-in'), over = document.getElementById('over'), home = document.getElementById('home');
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const kept = (key, usual) => { try { return JSON.parse(localStorage.getItem(key)) ?? usual; } catch { return usual; } };
 const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
@@ -300,7 +300,7 @@ function draw() {
 // part's end when it's explained, not shown.
 let laid = null;
 function links() {
-  stage.querySelector('#links')?.remove();
+  over.querySelector('#links')?.remove();
   const { code } = data;
   if (!laid || filesOf(code).length === 1) return;
   const { tops, els, columns, topH, height, titleMid } = laid;
@@ -316,17 +316,24 @@ function links() {
     if (!q || q.file === p.file) return;
     const a = columns.find((x) => x.file === p.file), b = columns.find((x) => x.file === q.file);
     const y1 = topH + tops[i + 1], xb = b.col.offsetLeft + 39;
+    // (An explained part, no code in it, is joined at its top's middle and left from its bottom's:
+    // the user's choice, 2026-12-28.)
+    const explained = (e) => !e.querySelector('.code'), sr = stage.getBoundingClientRect();
+    const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2 - sr.left) / zoom); };
+    const into = explained(els[i + 1]) ? mid(els[i + 1]) : null;
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
     if (from) {
       const yv = topH + tops[i] + from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
       const xs = right ? a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6 : a.col.offsetLeft + 6;
-      line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
+      // (Into an explained part from above: over its top when the call's level with it or below.)
+      if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
+      else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
-      const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
-      line(`M${x0} ${y0}V${ym}H${xb}V${y1}`);
+      const x0 = explained(els[i]) ? mid(els[i]) : a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
+      line(`M${x0} ${y0}V${ym}H${into ?? xb}V${y1}`);
     }
   });
-  stage.append(svg);
+  over.append(svg);
 }
 
 // Columns made wider or narrower by dragging their right edges (the user's ask, 2026-12-28): one
@@ -536,6 +543,7 @@ function fitSizer() {
 // Each column's head and map, out of it to the pinned layer (#pins), a space of their size left.
 function pinUp(columns) {
   pins.replaceChildren();
+  mapPins.replaceChildren();
   for (const c of columns) {
     const top = c.col.querySelector(':scope > .top'), room = el('div', 'top-room');
     room.style.height = `${top.offsetHeight}px`;
@@ -543,13 +551,16 @@ function pinUp(columns) {
     c.room = el('div', 'fmap-room');
     c.map.replaceWith(c.room);
     c.pin = el('div', 'pincol');
-    c.pin.append(top, c.map);
+    c.pin.append(top);
     pins.append(c.pin);
+    c.mapPin = el('div', 'pincol');
+    c.mapPin.append(c.map);
+    mapPins.append(c.mapPin);
   }
   placePins();
 }
 function placePins() {
-  for (const c of mapped) if (c.pin) { c.pin.style.left = `${c.col.offsetLeft}px`; c.pin.style.width = `${c.col.clientWidth}px`; }
+  for (const c of mapped) for (const p of [c.pin, c.mapPin]) if (p) { p.style.left = `${c.col.offsetLeft}px`; p.style.width = `${c.col.clientWidth}px`; }
 }
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;

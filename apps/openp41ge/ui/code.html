@@ -33,8 +33,13 @@
   /* The columns' heads and maps, scaled as the stage is, kept at the top by sticky as it's scrolled,
    * with no lag (code.js's pinUp: in the stage, sticky's no use, being scaled; moved there by script,
    * they lagged behind the scroll, the user found, 2026-12-28). */
-  #pins { position: sticky; top: 0; left: 0; height: 0; z-index: 3; }
-  #pins-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--zoom)); }
+  .pins { position: sticky; top: 0; left: 0; height: 0; }
+  .pins-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--zoom)); }
+  /* The lines between parts over the maps, under the heads (the user's choice, 2026-12-28): the
+   * maps a layer, the lines one over it (#over, scaled as the stage is), the heads one over that. */
+  #maps-pin { z-index: 3; }
+  #over { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; transform-origin: 0 0; transform: scale(var(--zoom)); }
+  #pins { z-index: 5; }
   .pincol { position: absolute; top: 0; }
   .pincol .fmap { position: absolute; right: 0; top: var(--top-h, 37px); }
   .fmap-room { flex: none; align-self: stretch; width: 16px; border-left: 1px solid transparent; }
@@ -250,7 +255,7 @@
 </style>
 </head>
 <body>
-<div id="cols" tabindex="-1" hidden><div id="sizer"><div id="pins"><div id="pins-in"></div></div><div id="stage"></div></div></div>
+<div id="cols" tabindex="-1" hidden><div id="sizer"><div id="pins" class="pins"><div id="pins-in" class="pins-in"></div></div><div id="maps-pin" class="pins"><div id="maps-in" class="pins-in"></div></div><div id="over"></div><div id="stage"></div></div></div>
 <div id="zooms" role="group" aria-label="Zoom" hidden><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-now" aria-label="Actual size">100%</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-fit">Fit</button></div>
 <div id="gone" role="status" hidden></div>
 <div id="home" hidden></div>
