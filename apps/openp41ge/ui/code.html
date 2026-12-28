@@ -28,6 +28,13 @@
      overflow once their parts bring it: the user's find, 2026-12-27.) */
   #cols { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; scrollbar-gutter: stable; }
   #stage { position: relative; display: flex; min-width: 100%; min-height: 100%; zoom: var(--zoom); }
+  #cols.panning, #cols.panning * { cursor: grabbing !important; }
+  /* Its zoom, in the corner, as a canvas has (code.js's setZoom). */
+  #zooms { position: fixed; right: 26px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--seg); box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); font-size: 11.5px; }
+  #zooms button { all: unset; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 6px; text-align: center; line-height: 22px; color: var(--muted); }
+  #zooms button:hover { background: var(--seg-on); color: var(--text); }
+  #zooms button:focus-visible { outline: 2px solid var(--accent); }
+  #zoom-now { min-width: 44px; font-variant-numeric: tabular-nums; }
   .col { box-sizing: border-box; flex: 1 0 var(--col-w, 340px); display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--border); background: var(--lane); }
   .col:last-child { border-right: 0; }
   /* Its right edge, to drag wider or narrower (with Shift, every column). */
@@ -141,6 +148,11 @@
   #cols.map-scrolls::-webkit-scrollbar { width: 0; }
   #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }
   #links path { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+  #links marker path { fill: var(--line); stroke: none; }
+  /* Dashes travelling along each line, the way what runs goes (code.js's links). */
+  #links path.runs { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 13; stroke-linecap: round; opacity: 0.85; animation: runs 0.9s linear infinite; }
+  @keyframes runs { to { stroke-dashoffset: -16; } }
+  @media (prefers-reduced-motion: reduce) { #links path.runs { display: none; } }
 
   /* (A card whose repository's copy was cleared: tidy.rs.) */
   #gone { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: calc(100% - 40px); box-sizing: border-box; padding: 8px 8px 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); box-shadow: 0 6px 24px rgba(0,0,0,0.18); font-size: 12.5px; z-index: 5; }
@@ -228,6 +240,7 @@
 </head>
 <body>
 <div id="cols" tabindex="-1" hidden><div id="stage"></div></div>
+<div id="zooms" role="group" aria-label="Zoom" hidden><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-now" aria-label="Actual size">100%</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-fit">Fit</button></div>
 <div id="gone" role="status" hidden></div>
 <div id="home" hidden></div>
 <div id="list" hidden></div>

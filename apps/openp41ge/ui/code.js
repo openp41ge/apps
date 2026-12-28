@@ -6,7 +6,7 @@
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
 import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, shades, stack, yOfLine } from './code-lay.js';
-import { ZOOMS, zoomIn, zoomOut } from './zoom.js';
+import { pinches } from './zoom.js';
 
 const { invoke } = window.__TAURI__.core;
 const { emitTo, listen } = window.__TAURI__.event;
@@ -239,7 +239,8 @@ function draw() {
     return { file, col, parts, map, colour: FILE_COLOURS[i % FILE_COLOURS.length] };
   });
   // The columns at least as wide as a file's needs, more if there's room; past that, sideways.
-  stage.style.setProperty('--col-w', `${Math.max(340, Math.floor(cols.clientWidth / zoom / files.length))}px`);
+  // (By the card's width at its usual size, not zoomed: zoomed out, more columns are in sight.)
+  stage.style.setProperty('--col-w', `${Math.max(340, Math.floor(cols.clientWidth / files.length))}px`);
   const alt = shades(code.parts);
   const els = code.parts.map((p, i) => {
     const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, modeOf(i, p.file, mode));
@@ -301,11 +302,14 @@ function links() {
   const { code } = data;
   if (!laid || filesOf(code).length === 1) return;
   const { tops, els, columns, topH, height, titleMid } = laid;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.id = 'links';
   svg.setAttribute('width', stage.scrollWidth);
   svg.setAttribute('height', height + topH + 24);
-  let d = '';
+  // Each its own line, an arrowhead where it arrives, and dashes moving along it the way it runs (the
+  // user's ask, 2026-12-28), still where motion's reduced.
+  svg.innerHTML = '<defs><marker id="arrive" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z"/></marker></defs>';
+  const line = (d) => { for (const [k, c] of [['under', 'under'], ['runs', 'runs']]) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('class', c); if (k === 'under') p.setAttribute('marker-end', 'url(#arrive)'); svg.append(p); } };
   code.parts.forEach((p, i) => {
     const q = code.parts[i + 1];
     if (!q || q.file === p.file) return;
@@ -315,14 +319,12 @@ function links() {
     if (from) {
       const yv = topH + tops[i] + from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
       const xs = right ? a.col.offsetLeft + a.map.offsetLeft - 6 : a.col.offsetLeft + 6;
-      d += Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1 + 4}`;
+      line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb - 8}` : `M${xs} ${yv}H${xb}V${y1 + 2}`);
     } else {
       const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
-      d += `M${x0} ${y0}V${ym}H${xb}V${y1}`;
+      line(`M${x0} ${y0}V${ym}H${xb}V${y1 + 2}`);
     }
   });
-  path.setAttribute('d', d);
-  svg.append(path);
   stage.append(svg);
 }
 
@@ -525,17 +527,51 @@ cols.addEventListener('click', () => { if (picked >= 0) { picked = -1; mark(); }
 let sizing = 0;
 addEventListener('resize', () => { if (!data) return; cancelAnimationFrame(sizing); sizing = requestAnimationFrame(draw); });
 
-// Zoomed as a document's page is, from the card's menu or ⌘+ and ⌘−; said to the window's page.
-function tellState() { emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: 1, layout: 'single' }); }
-function act(action) {
-  zoom = action === 'zoom-in' ? zoomIn(zoom) : action === 'zoom-out' ? zoomOut(zoom) : action === 'zoom-reset' ? 1 : zoom;
-  zoom = Math.min(ZOOMS.at(-1), Math.max(ZOOMS[0], zoom));
+// Zoomed as a canvas is (the user's ask, 2026-12-28): a pinch, or ⌘ and scrolling, about the pointer,
+// what's under it staying there; far out to see many columns at once; the steps from the card's menu,
+// ⌘+ and ⌘−, or the control in its corner, with Fit, every column across the card. Said to the
+// window's page, and kept for the card.
+const STEPS = [0.15, 0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+function tellState() { emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: 1, layout: 'single' }); const z = document.getElementById('zoom-now'); if (z) z.textContent = `${Math.round(zoom * 100)}%`; }
+let keeping = 0;
+function setZoom(to, at) {
+  const r = cols.getBoundingClientRect(), p = at ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const z = Math.min(STEPS.at(-1), Math.max(STEPS[0], to));
+  if (Math.abs(z - zoom) < 1e-4) return;
+  // (The point under it, in the card's own units, kept where it is.)
+  const x = (cols.scrollLeft + p.x - r.left) / zoom, y = (cols.scrollTop + p.y - r.top) / zoom;
+  zoom = z;
   document.documentElement.style.setProperty('--zoom', zoom);
-  const places = kept('pdf-places', {});
-  keep('pdf-places', Object.fromEntries(Object.entries({ ...places, [DOC]: { zoom, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 100)));
-  if (data) draw();
+  cols.scrollLeft = x * zoom - (p.x - r.left);
+  cols.scrollTop = y * zoom - (p.y - r.top);
+  showView();
   tellState();
+  clearTimeout(keeping);
+  keeping = setTimeout(() => { const places = kept('pdf-places', {}); keep('pdf-places', Object.fromEntries(Object.entries({ ...places, [DOC]: { zoom, at: Date.now() } }).sort((a, b) => b[1].at - a[1].at).slice(0, 100))); }, 300);
 }
+const fit = () => setZoom(cols.clientWidth / (stage.scrollWidth / zoom), { x: cols.getBoundingClientRect().left, y: cols.getBoundingClientRect().top });
+function act(action) {
+  if (action === 'zoom-in') setZoom(STEPS.find((z) => z > zoom + 1e-3) ?? zoom);
+  else if (action === 'zoom-out') setZoom(STEPS.findLast((z) => z < zoom - 1e-3) ?? zoom);
+  else if (action === 'zoom-reset') setZoom(1);
+  else if (action === 'zoom-fit') fit();
+}
+// (A step at a time, however far a mouse's wheel turns in one go: a trackpad's are small.)
+pinches(cols, () => zoom, (z, at) => { if (DOC) setZoom(zoom * Math.min(1.25, Math.max(0.8, z / zoom)), at); });
+// (Dragged on what's empty, the card moves, as a canvas does.)
+cols.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || e.target.closest('.part, .grip, .fmap, .top, button, a, #home')) return;
+  e.preventDefault();
+  const from = { x: e.clientX, y: e.clientY, l: cols.scrollLeft, t: cols.scrollTop };
+  cols.classList.add('panning');
+  try { cols.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+  const move = (m) => { cols.scrollLeft = from.l - (m.clientX - from.x); cols.scrollTop = from.t - (m.clientY - from.y); };
+  const done = () => { cols.classList.remove('panning'); cols.removeEventListener('pointermove', move); };
+  cols.addEventListener('pointermove', move);
+  cols.addEventListener('pointerup', done, { once: true });
+  cols.addEventListener('pointercancel', done, { once: true });
+});
+for (const [id, action] of [['zoom-out', 'zoom-out'], ['zoom-in', 'zoom-in'], ['zoom-fit', 'zoom-fit'], ['zoom-now', 'zoom-reset']]) document.getElementById(id)?.addEventListener('click', () => act(action));
 listen('pdf-act', ({ payload }) => { if (payload.view === VIEW) act(payload.action); });
 addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]') || !e.metaKey || e.ctrlKey || e.altKey) return;
@@ -556,6 +592,7 @@ async function openCard() {
     data = await invoke('code_read', { id: DOC });
     zoom = kept('pdf-places', {})[DOC]?.zoom ?? 1;
     document.documentElement.style.setProperty('--zoom', zoom);
+    document.getElementById('zooms').hidden = false;
     draw();
     drawCleared();
     tellState();
