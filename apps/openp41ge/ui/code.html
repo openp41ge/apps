@@ -144,6 +144,7 @@
   /* The call a part comes back from, above it: where it was left (code.js's partEl). */
   .code > .back-block { position: absolute; left: 24px; right: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--accent) 6%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
   .code .back .t { opacity: 0.8; }
+  .code > .back-says { position: absolute; z-index: 2; right: 10px; height: 18px; line-height: 18px; padding: 0 6px; border-radius: 4px; font-family: system-ui, sans-serif; font-size: 10.5px; font-style: italic; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--lane)); white-space: nowrap; pointer-events: none; }
   .code .back .n { color: color-mix(in srgb, var(--accent) 70%, var(--faint)); }
   .code > .call-block.out-right::before, .code > .call-block.out-right::after { left: auto; right: 0; }
   .code > .call-block::before { top: 0; }

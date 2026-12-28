@@ -276,14 +276,20 @@ function callEnd(f, n, name) {
 const CALL_IN = 24;
 function callBlocks() {
   for (const box of stage.querySelectorAll('.part .code')) {
-    for (const b of box.querySelectorAll(':scope > .call-block, :scope > .back-block')) b.remove();
+    for (const b of box.querySelectorAll(':scope > .call-block, :scope > .back-block, :scope > .back-says')) b.remove();
     // (And the call a part comes back from, as its own, quieter block.)
     for (const [cls, kind] of [['via', 'call-block'], ['back', 'back-block']]) {
       const rows = box.querySelectorAll(`:scope > .${cls}`);
       if (!rows.length) continue;
       const a = rows[0], b = rows[rows.length - 1], block = el('div', kind);
       Object.assign(block.style, { top: `${a.offsetTop}px`, height: `${b.offsetTop + b.offsetHeight - a.offsetTop}px` });
+      // (Saying what it is: the call execution came back from, carrying on under it.)
       box.prepend(block);
+      if (kind === 'back-block') {
+        const says = el('span', 'back-says', `${a.querySelector('.call')?.textContent ?? 'the call'}() returns here, and carries on below ↓`);
+        says.style.top = `${b.offsetTop}px`;
+        box.append(says);
+      }
     }
   }
 }
@@ -425,6 +431,10 @@ function links() {
     const explained = (e) => !e.querySelector('.code'), sr = stage.getBoundingClientRect();
     const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2 - sr.left) / zoom); };
     const into = explained(els[i + 1]) ? mid(els[i + 1]) : null;
+    // (Back from a call, the call marked in the next part: the line goes on past its title to just
+    // under that call, where it carries on, the user's ask, 2026-12-28.)
+    const backAt = els[i + 1].querySelector('.code > .back-block'), landRow = backAt && els[i + 1].querySelector(`.code > div[data-n="${q.from}"]`);
+    const land = landRow ? { x: b.col.offsetLeft + CALL_IN, y: topH + tops[i + 1] + landRow.parentElement.offsetTop + landRow.offsetTop + landRow.offsetHeight / 2 } : null;
     if (q.file === p.file) {
       // To what's next in the same file: down its column's left edge to the next part's title, or
       // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
@@ -449,7 +459,7 @@ function links() {
       // line from no line of it looked wrong, the user's find, 2026-12-28.)
       if (at == null && into == null) return;
       const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${xg} ${topH + tops[i] + els[i].offsetHeight}`;
-      line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
+      line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : land ? `${start}V${land.y}H${land.x}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
     }
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
@@ -462,10 +472,11 @@ function links() {
       const xs = right ? (blk ? Math.round((blk.getBoundingClientRect().right - sr.left) / zoom) : a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6) : a.col.offsetLeft + (blk ? CALL_IN : 6);
       // (Into an explained part from above: over its top when the call's level with it or below.)
       if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
+      else if (land && land.y > yv) line(`M${xs} ${yv}H${b.col.offsetLeft + 12}V${land.y}H${land.x}`);
       else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
     } else {
       const x0 = explained(els[i]) ? mid(els[i]) : a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
-      line(`M${x0} ${y0}V${ym}H${into ?? xb}V${y1}`);
+      line(land && into == null ? `M${x0} ${y0}V${ym}H${b.col.offsetLeft + 12}V${land.y}H${land.x}` : `M${x0} ${y0}V${ym}H${into ?? xb}V${y1}`);
     }
   });
   over.append(svg);
