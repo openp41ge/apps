@@ -88,10 +88,10 @@
   /* (No border, which the column's edge cut off on the right: a fill dark enough to see over the
      marks, the user's ask, 2026-12-28.) */
   .fmap .view { position: absolute; left: 0; right: 0; min-height: 8px; border-radius: 2px; background: light-dark(rgb(0 0 0 / 0.26), rgb(255 255 255 / 0.26)); z-index: 1; }
-  .fmap:hover .view, .fmap.dragging .view { background: light-dark(rgb(0 0 0 / 0.38), rgb(255 255 255 / 0.38)); }
+  #cols.map-scrolls .fmap:hover .view, .fmap.dragging .view { background: light-dark(rgb(0 0 0 / 0.38), rgb(255 255 255 / 0.38)); }
   .fmap .view.between { min-height: 3px; transform: translateY(-50%); }
-  /* (Its own vertical scroll bar not shown: the map is it. Sideways, it still has one.) */
-  #cols::-webkit-scrollbar { width: 0; }
+  /* (A map card's own vertical scroll bar not shown: the map is it. Sideways, it still has one.) */
+  #cols.map-scrolls::-webkit-scrollbar { width: 0; }
   #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }
   #links path { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
 

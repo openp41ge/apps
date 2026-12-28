@@ -173,6 +173,9 @@ function draw() {
     c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight }] : []));
   }
   mapped = columns;
+  // (A map's is the whole file, in its order, so it's the scroll bar; an order's only what runs,
+  // jumping about its files, so it has a scroll bar of its own: the user's choice, 2026-12-28.)
+  cols.classList.toggle('map-scrolls', code.kind === 'map');
   // What runs going from one file to another: a line from the end of one part to the next's start.
   if (!one) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -197,10 +200,10 @@ function draw() {
   showView();
 }
 
-// The file map is the column's scroll bar (the user's choice, 2026-12-28): a box over the lines in
-// view (one for each stretch of the file on screen: a flow's parts jump about it), dragged to move
-// the view; a press elsewhere on the map brings that line to the middle. The card's own vertical
-// scroll bar isn't shown (code.html), so there's one strip.
+// The file map shows where the view is (the user's choice, 2026-12-28): a box over the lines in view,
+// one for each stretch of the file on screen (an order's parts jump about it). On a map card it's the
+// scroll bar too, dragged to move the view, a press elsewhere on it bringing that line to the
+// middle, and the card's own vertical scroll bar isn't shown (code.html), so there's one strip.
 function viewRange() {
   const top = cols.scrollTop / zoom;
   const h = cols.clientHeight / zoom - (parseFloat(stage.style.getPropertyValue('--top-h')) || 37);
@@ -210,7 +213,7 @@ function showView() {
   const { top, bottom } = viewRange();
   for (const c of mapped) {
     // (None of its parts in view: a thin bar where the view is between them.)
-    const runs = linesInView(c.spans, top, bottom), between = !runs.length;
+    const runs = linesInView(c.spans, top, bottom, data.code.kind === 'map' ? Infinity : 3), between = !runs.length;
     const boxes = between ? [{ from: lineBetween(c.spans, top), to: lineBetween(c.spans, top) }] : runs;
     c.map.querySelectorAll('.view').forEach((v) => v.remove());
     for (const r of boxes) {
@@ -228,7 +231,7 @@ const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c
 const scrollToY = (y) => { cols.scrollTop = Math.max(0, y) * zoom; };
 stage.addEventListener('pointerdown', (e) => {
   const c = mapped.find((x) => x.map.contains(e.target));
-  if (!c || e.button !== 0) return;
+  if (!c || e.button !== 0 || !cols.classList.contains('map-scrolls')) return;
   e.preventDefault();
   e.stopPropagation();
   // (Pressed off a box: that line to the middle first. Then dragged, the view moves as far down the
@@ -244,7 +247,7 @@ stage.addEventListener('pointerdown', (e) => {
   c.map.addEventListener('pointercancel', done, { once: true });
 });
 // (A press on the map isn't a click on the card, which would put down the part picked.)
-stage.addEventListener('click', (e) => { if (mapped.some((x) => x.map.contains(e.target))) e.stopPropagation(); }, true);
+stage.addEventListener('click', (e) => { if (cols.classList.contains('map-scrolls') && mapped.some((x) => x.map.contains(e.target))) e.stopPropagation(); }, true);
 cols.addEventListener('click', () => { if (picked >= 0) { picked = -1; mark(); } });
 let sizing = 0;
 addEventListener('resize', () => { if (!data) return; cancelAnimationFrame(sizing); sizing = requestAnimationFrame(draw); });
