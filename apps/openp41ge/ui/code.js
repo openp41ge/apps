@@ -828,7 +828,21 @@ function widest() {
   // (Not while the card has no size, folded away, say: that would be no zoom at all.)
   return cols.clientWidth && w ? Math.min(1, cols.clientWidth / w) : Math.min(1, zoom);
 }
+// The lines' dashes the same size on the screen, moving as fast, at any zoom (the user's ask,
+// 2026-12-28: scaled with the card, they were smaller zoomed out at the same beat, so ran faster
+// for their size): in the card's units, by 1/zoom.
+const dashStyle = document.head.appendChild(document.createElement('style'));
+let dashFor = 0;
+function dashes() {
+  const z = Math.round(zoom * 100) / 100;
+  if (z === dashFor) return;
+  dashFor = z;
+  const k = 1 / z, name = `runs-${Math.round(z * 100)}`;
+  // (Still where motion's reduced, as code.html has it.)
+  dashStyle.textContent = `#links path.runs { stroke-dasharray: ${3 * k} ${13 * k}; } @media (prefers-reduced-motion: no-preference) { #links path.runs { animation-name: ${name}; } } @keyframes ${name} { to { stroke-dashoffset: ${-16 * k}; } }`;
+}
 function fitSizer() {
+  dashes();
   // As wide as its columns at their own widths, set (WebKit makes it as wide as what's in them, set
   // apart, which is next to nothing: so nothing scrolled sideways and a pinch couldn't keep its
   // point, the user found, 2026-12-28).
