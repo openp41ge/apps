@@ -221,6 +221,17 @@ function callEnd(f, n, name) {
   }
   return n;
 }
+// Behind each marked call, one block over all its lines.
+function callBlocks() {
+  for (const box of stage.querySelectorAll('.part .code')) {
+    box.querySelector(':scope > .call-block')?.remove();
+    const rows = box.querySelectorAll(':scope > .via');
+    if (!rows.length) continue;
+    const a = rows[0], b = rows[rows.length - 1], block = el('div', 'call-block');
+    Object.assign(block.style, { top: `${a.offsetTop}px`, height: `${b.offsetTop + b.offsetHeight - a.offsetTop}px` });
+    box.prepend(block);
+  }
+}
 // The middle of a part's marked call, all its lines, from the part's top (or null).
 function callMid(part) {
   const rows = part.querySelectorAll('.code .via');
@@ -283,6 +294,7 @@ function draw() {
   });
   // (No line at the very top of a column, under its head.)
   for (const c of columns) c.parts.firstElementChild?.classList.add('lead');
+  callBlocks();
   // (A part reached by a call shown in the one before: its title level with that call.)
   const titleMid = 13;
   const pulls = code.parts.map((p, i) => {
@@ -332,7 +344,7 @@ let laid = null;
 function links() {
   over.querySelector('#links')?.remove();
   const { code } = data;
-  if (!laid || filesOf(code).length === 1) return;
+  if (!laid) return;
   const { tops, els, columns, topH, height, titleMid } = laid;
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.id = 'links';
@@ -343,7 +355,7 @@ function links() {
   const line = (d) => { for (const c of ['under', 'runs']) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('class', c); svg.append(p); } };
   code.parts.forEach((p, i) => {
     const q = code.parts[i + 1];
-    if (!q || q.file === p.file) return;
+    if (!q) return;
     const a = columns.find((x) => x.file === p.file), b = columns.find((x) => x.file === q.file);
     const y1 = topH + tops[i + 1], xb = b.col.offsetLeft + 39;
     // (An explained part, no code in it, is joined at its top's middle and left from its bottom's:
@@ -351,6 +363,16 @@ function links() {
     const explained = (e) => !e.querySelector('.code'), sr = stage.getBoundingClientRect();
     const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2 - sr.left) / zoom); };
     const into = explained(els[i + 1]) ? mid(els[i + 1]) : null;
+    if (q.file === p.file) {
+      // A call to what's next in the same file: down its column's left edge, from the call to the
+      // next part's title, or over its top into its middle when it's explained (the user's ask,
+      // 2026-12-28). Nothing for what just runs on.
+      if (!data.vias?.[i + 1]?.calls) return;
+      const xg = a.col.offsetLeft + 14, at = callMid(els[i]);
+      const start = at != null ? `M${xb} ${topH + tops[i] + at}H${xg}` : `M${mid(els[i])} ${topH + tops[i] + els[i].offsetHeight}V${topH + tops[i] + els[i].offsetHeight + GAP / 2}H${xg}`;
+      line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
+      return;
+    }
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
     if (from) {
       const yv = topH + tops[i] + (callMid(els[i]) ?? from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2), right = b.col.offsetLeft > a.col.offsetLeft;
