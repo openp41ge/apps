@@ -332,7 +332,9 @@ function draw() {
   const titleMid = 13;
   const pulls = code.parts.map((p, i) => {
     const at = i ? callMid(els[i - 1]) : null;
-    return at != null && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? at - titleMid : null;
+    // (An explained one, its top just under the call, the line across and down into it, never back
+    // up: the user's rule, 2026-12-28, that execution always runs down.)
+    return at != null && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? (els[i].querySelector('.code') ? at - titleMid : at + 14) : null;
   });
   // (The next part in the same file, not on the very next line, either of them explained: a gap
   // between them for its line, out of one's bottom or into the other's top; the user's ask,
@@ -402,24 +404,12 @@ function links() {
     const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2 - sr.left) / zoom); };
     const into = explained(els[i + 1]) ? mid(els[i + 1]) : null;
     if (q.file === p.file) {
-      // To what's next in the same file: down its column's left edge, from the call (or, where it
-      // runs on further down or comes back, its last line that runs) to the next part's title, or
+      // To what's next in the same file: down its column's left edge to the next part's title, or
       // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
       // joined too, as calls are). Nothing where the next part starts on the very next line.
       if (q.from === p.to + 1) return;
-      const xr = a.col.offsetLeft + 5, inAt = a.col.offsetLeft + CALL_IN;
+      const inAt = a.col.offsetLeft + CALL_IN;
       const last = els[i].querySelector(`.code > div[data-n="${p.to}"]`), lastMid = last && last.parentElement.offsetTop + last.offsetTop + last.offsetHeight / 2;
-      // (Back from a call in this file: up to the line that called it, where it was left, down the
-      // column's edge outside the lines going down: the user's ask, 2026-12-28.)
-      const back = data.vias?.[i + 1]?.returns;
-      let k = -1;
-      if (back) for (let j = i; j >= 1 && k < 0; j--) if (data.vias?.[j]?.calls === back && code.parts[j - 1].file === q.file) k = j - 1;
-      if (k >= 0) {
-        const ce = els[k], cy = topH + tops[k] + (callMid(ce) ?? ce.offsetHeight / 2), y0 = topH + tops[i] + els[i].offsetHeight;
-        const start = explained(els[i]) || lastMid == null ? `M${mid(els[i])} ${y0}V${y0 + GAP / 2}H${xr}` : `M${inAt} ${topH + tops[i] + lastMid}H${xr}`;
-        line(`${start}V${cy}H${inAt}`);
-        return;
-      }
       // (From an explained part, straight down out of its bottom's middle, as between files: going
       // round by the column's edge drew a box in the gap, the user's find, 2026-12-28.)
       if (explained(els[i])) {
@@ -429,8 +419,11 @@ function links() {
       }
       // (Beside the call's block, never through it, which would look like one line of it joined:
       // the user's find, 2026-12-28.)
-      const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? lastMid;
-      const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${a.col.offsetLeft + 39} ${topH + tops[i] + els[i].offsetHeight}H${xg}`;
+      // (From a call, or back from one, its line; on down the file, from the part's end, pointing at
+      // no line of it, which looked like a call: the user's find, 2026-12-28. Execution always runs
+      // on down the column, the code moved down for it, never back up: theirs too.)
+      const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? (data.vias?.[i + 1]?.returns ? lastMid : null);
+      const start = at != null ? `M${inAt} ${topH + tops[i] + at}H${xg}` : `M${xg} ${topH + tops[i] + els[i].offsetHeight}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
     }
