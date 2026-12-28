@@ -5,7 +5,7 @@
 // 2026-12-23: a card is tied to a repository at one commit, and later commits are forgotten.)
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
-import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, shades, stack } from './code-lay.js';
+import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, linesInView, paint, shades, stack, yOfLine } from './code-lay.js';
 import { ZOOMS, zoomIn, zoomOut } from './zoom.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -28,6 +28,8 @@ const PRIVACY = 'What your AI reads of it is sent to its company. Files that may
 // --- A code card ----------------------------------------------------------------------------------
 
 let data = null, picked = -1, zoom = 1;
+// Each column's map, its file's length and its parts' spans, to show and move the view (maps()).
+let mapped = [];
 // Each column's Explain or Code, kept for the card on this Mac.
 const modes = () => kept('code-modes', {})[DOC] ?? {};
 function setMode(file, mode) {
@@ -167,7 +169,12 @@ function draw() {
       m.title = `${p.title}: lines ${p.from} to ${p.to}`;
       c.map.append(m);
     });
+    c.view = el('b', 'view');
+    c.map.append(c.view);
+    c.total = total;
+    c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight }] : []));
   }
+  mapped = columns;
   // What runs going from one file to another: a line from the end of one part to the next's start.
   if (!one) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -189,7 +196,56 @@ function draw() {
   mark();
   cols.scrollLeft = scroll.x;
   cols.scrollTop = scroll.y;
+  showView();
 }
+
+// The file map is the column's scroll bar (the user's choice, 2026-12-28): a see-through box over
+// the lines in view, dragged to move it; a press elsewhere on the map brings that line to the
+// middle. The card's own vertical scroll bar isn't shown (code.html), so there's one strip.
+function viewRange() {
+  const top = cols.scrollTop / zoom;
+  const h = cols.clientHeight / zoom - (parseFloat(stage.style.getPropertyValue('--top-h')) || 37);
+  return { top, bottom: top + h, h };
+}
+function showView() {
+  const { top, bottom } = viewRange();
+  for (const c of mapped) {
+    const seen = linesInView(c.spans, top, bottom);
+    c.view.hidden = !seen;
+    if (!seen) continue;
+    c.view.style.top = `${(100 * seen.from) / c.total}%`;
+    c.view.style.height = `${(100 * (seen.to - seen.from)) / c.total}%`;
+  }
+}
+let viewing = 0;
+cols.addEventListener('scroll', () => { cancelAnimationFrame(viewing); viewing = requestAnimationFrame(showView); }, { passive: true });
+// The line of the file at a point on a column's map.
+const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;
+const scrollToY = (y) => { cols.scrollTop = Math.max(0, y) * zoom; };
+stage.addEventListener('pointerdown', (e) => {
+  const c = mapped.find((x) => x.map.contains(e.target));
+  if (!c || e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const { top, bottom, h } = viewRange(), seen = linesInView(c.spans, top, bottom);
+  let grab;
+  if (e.target === c.view && seen) {
+    grab = lineAt(c, e.clientY) - seen.from;
+  } else {
+    scrollToY(yOfLine(c.spans, lineAt(c, e.clientY)) - h / 2);
+    const after = viewRange(), now = linesInView(c.spans, after.top, after.bottom);
+    grab = now ? lineAt(c, e.clientY) - now.from : 0;
+  }
+  try { c.map.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+  c.map.classList.add('dragging');
+  const move = (m) => scrollToY(yOfLine(c.spans, lineAt(c, m.clientY) - grab));
+  const done = () => { c.map.classList.remove('dragging'); c.map.removeEventListener('pointermove', move); };
+  c.map.addEventListener('pointermove', move);
+  c.map.addEventListener('pointerup', done, { once: true });
+  c.map.addEventListener('pointercancel', done, { once: true });
+});
+// (A press on the map isn't a click on the card, which would put down the part picked.)
+stage.addEventListener('click', (e) => { if (mapped.some((x) => x.map.contains(e.target))) e.stopPropagation(); }, true);
 cols.addEventListener('click', () => { if (picked >= 0) { picked = -1; mark(); } });
 let sizing = 0;
 addEventListener('resize', () => { if (!data) return; cancelAnimationFrame(sizing); sizing = requestAnimationFrame(draw); });

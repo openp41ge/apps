@@ -78,11 +78,18 @@
   .code .gap .n { height: 10px; line-height: 10px; }
 
   /* The file's map, down the column's right edge, as an editor has it: the whole file, where each
-   * part is marked; not a scroll bar (the user's, 2026-12-23). */
+   * part is marked (the user's, 2026-12-23); and the column's scroll bar, its see-through box the
+   * lines in view (the user's choice, 2026-12-28: one strip, not two side by side). */
   .fmap { position: sticky; top: var(--top-h, 37px); flex: none; align-self: flex-start; width: 16px; height: calc(100vh / var(--zoom) - var(--top-h, 37px)); border-left: 1px solid var(--map-edge); background: var(--map); }
   .fmap i { position: absolute; left: 2px; right: 2px; min-height: 3px; border-radius: 1px; opacity: 0.55; }
   .fmap i.lit { opacity: 1; }
   .fmap i.on { opacity: 1; outline: 1.5px solid var(--text); outline-offset: -1px; }
+  .fmap { cursor: default; touch-action: none; }
+  .fmap .view { position: absolute; left: 0; right: 0; min-height: 8px; box-sizing: border-box; border: 1px solid light-dark(rgb(0 0 0 / 0.28), rgb(255 255 255 / 0.3)); border-radius: 2px; background: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1)); z-index: 1; }
+  .fmap:hover .view, .fmap.dragging .view { background: light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.18)); }
+  .fmap .view[hidden] { display: none; }
+  /* (Its own vertical scroll bar not shown: the map is it. Sideways, it still has one.) */
+  #cols::-webkit-scrollbar { width: 0; }
   #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }
   #links path { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
 

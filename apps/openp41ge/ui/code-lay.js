@@ -66,3 +66,25 @@ export function shades(parts) {
   let n = 0;
   return parts.map((p, i) => { n = i && parts[i - 1].file === p.file ? n + 1 : 0; return n % 2; });
 }
+
+// The file map as the column's scroll bar (the user's choice, 2026-12-28: one strip, not the map
+// beside a scroll bar, showing where in the file the view is). `spans`, a column's parts in order:
+// the lines each covers (from, to) and where it's drawn (y, h). Which lines of the file are in view
+// between `top` and `bottom`, counted in part of a line (null if none of the column's parts are).
+export function linesInView(spans, top, bottom) {
+  const at = (s, y) => s.from - 1 + ((s.to - s.from + 1) * Math.min(Math.max(y - s.y, 0), s.h)) / s.h;
+  const seen = spans.filter((s) => s.h > 0 && s.y < bottom && s.y + s.h > top);
+  if (!seen.length) return null;
+  return { from: at(seen[0], top), to: at(seen.at(-1), bottom) };
+}
+// Where a line of the file is drawn, to scroll to it: in the part that has it, or the nearest part's
+// edge if no part does.
+export function yOfLine(spans, line) {
+  let best = null, far = Infinity;
+  for (const s of spans) {
+    const into = Math.min(Math.max(line - (s.from - 1), 0), s.to - s.from + 1);
+    const off = line < s.from - 1 ? s.from - 1 - line : line > s.to ? line - s.to : 0;
+    if (off < far) { far = off; best = s.y + (s.h * into) / (s.to - s.from + 1); }
+  }
+  return best ?? 0;
+}

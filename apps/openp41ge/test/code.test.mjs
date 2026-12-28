@@ -41,3 +41,17 @@ test('code is shown with two lines either side, and a gap where lines were left 
   assert.deepEqual(codeRows({ 1: 'x' }, 1, 1, 1), [{ n: 1, text: 'x', faded: false }]);
   assert.deepEqual(codeRows(lines, 3, 3, 10, { before: 0, after: 1 }).map((r) => r.n), [3, 4]);
 });
+
+test('the file map shows the lines in view, and finds where a line is drawn', async () => {
+  const { linesInView, yOfLine } = await import('../ui/code-lay.js');
+  // Lines 1-10 drawn 0-100, lines 21-30 drawn 120-220 (lines 11-20 in no part).
+  const spans = [{ from: 1, to: 10, y: 0, h: 100 }, { from: 21, to: 30, y: 120, h: 100 }];
+  assert.deepEqual(linesInView(spans, 0, 100), { from: 0, to: 10 });
+  assert.deepEqual(linesInView(spans, 50, 170), { from: 5, to: 25 });
+  assert.equal(linesInView(spans, 300, 400), null);
+  assert.equal(yOfLine(spans, 5), 50);
+  assert.equal(yOfLine(spans, 25), 170);
+  assert.equal(yOfLine(spans, 12), 100); // nearer the first part's end
+  assert.equal(yOfLine(spans, 19), 120); // nearer the second's start
+  assert.equal(yOfLine([], 3), 0);
+});
