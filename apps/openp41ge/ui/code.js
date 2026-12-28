@@ -303,10 +303,11 @@ function draw() {
     const at = i ? callMid(els[i - 1]) : null;
     return at != null && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? at - titleMid : null;
   });
-  // (A call to the next part in the same file, either of them explained: a gap between them for its
-  // line, out of one's bottom or into the other's top; the user's ask, 2026-12-28.)
+  // (The next part in the same file, not on the very next line, either of them explained: a gap
+  // between them for its line, out of one's bottom or into the other's top; the user's ask,
+  // 2026-12-28.)
   const plain = (e) => !e.querySelector('.code');
-  const spaced = code.parts.map((p, i) => !!(i && data.vias?.[i]?.calls && code.parts[i - 1].file === p.file && (plain(els[i - 1]) || plain(els[i]))));
+  const spaced = code.parts.map((p, i) => { const o = code.parts[i - 1]; return !!(o && o.file === p.file && p.from !== o.to + 1 && (plain(els[i - 1]) || plain(els[i]))); });
   const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls, spaced);
   els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
   for (const c of columns) c.parts.style.height = `${height + 24}px`;
@@ -370,10 +371,11 @@ function links() {
     const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2 - sr.left) / zoom); };
     const into = explained(els[i + 1]) ? mid(els[i + 1]) : null;
     if (q.file === p.file) {
-      // A call to what's next in the same file: down its column's left edge, from the call to the
-      // next part's title, or over its top into its middle when it's explained (the user's ask,
-      // 2026-12-28). Nothing for what just runs on.
-      if (!data.vias?.[i + 1]?.calls) return;
+      // To what's next in the same file: down its column's left edge, from the call (or, where it
+      // runs on further down or comes back, its last line that runs) to the next part's title, or
+      // over its top into its middle when it's explained (the user's asks, 2026-12-28: what runs on
+      // joined too, as calls are). Nothing where the next part starts on the very next line.
+      if (q.from === p.to + 1) return;
       // (From an explained part, straight down out of its bottom's middle, as between files: going
       // round by the column's edge drew a box in the gap, the user's find, 2026-12-28.)
       if (explained(els[i])) {
@@ -383,7 +385,8 @@ function links() {
       }
       // (Beside the call's block, never through it, which would look like one line of it joined:
       // the user's find, 2026-12-28.)
-      const xg = a.col.offsetLeft + 12, at = callMid(els[i]);
+      const last = els[i].querySelector(`.code > div[data-n="${p.to}"]`);
+      const xg = a.col.offsetLeft + 12, at = callMid(els[i]) ?? (last && last.offsetTop + last.offsetHeight / 2 + last.parentElement.offsetTop);
       const start = at != null ? `M${a.col.offsetLeft + CALL_IN} ${topH + tops[i] + at}H${xg}` : `M${a.col.offsetLeft + 39} ${topH + tops[i] + els[i].offsetHeight}H${xg}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
