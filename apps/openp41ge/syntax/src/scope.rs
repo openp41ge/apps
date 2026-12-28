@@ -382,6 +382,8 @@ impl<'a> Scoper<'a> {
             if let Some(b) = self.body_after(close + 1) { let e = self.mate[b]; let s = self.scope(p + 1, e, false); self.pattern(p + 2, close, s, 0, true, true); }
           }
         }
+        // (Not import(...) nor import.meta, nor import 'a' that only runs it: nothing's named.)
+        "import" if matches!(self.t(p + 1), "(" | ".") || self.kind(p + 1) == Kind::String => {}
         "import" => {
           let end = self.ahead(p + 1, &["from", ";"]);
           let mut q = p + 1;
@@ -922,6 +924,13 @@ mod tests {
     find(a).is_some() && find(a) == find(b)
   }
 
+  #[test]
+  fn imports_that_name_nothing() {
+    // (Next.js's next-start.ts, the user's find, 2026-12-28: no semicolons, and import() before.)
+    let js = "import './a'\nimport { b } from './b'\nasync function f() {\n  const i = await import('i')\n  if (i) {\n    const wait = false\n    try { i.open(wait) } catch (e) {}\n  }\n}\nconst m = import.meta.url\n";
+    assert_eq!(same(Lang::TypeScript, js, "wait", 0), vec![0, 1]);
+    assert_eq!(same(Lang::TypeScript, js, "b", 0), vec![0]);
+  }
   #[test]
   fn rust_lets_shadow_and_parameters_are_theirs() {
     let code = "fn f(x: u32, y: u32) -> u32 {\n  let x = x + 1;\n  let z = |x| x * y;\n  z(x)\n}\nfn g() { let x = 2; x }\n";
