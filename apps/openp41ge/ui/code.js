@@ -30,28 +30,59 @@ const PRIVACY = 'What your AI reads of it is sent to its company. Files that may
 let data = null, picked = -1, zoom = 1;
 // Each column's map, its file's length and its parts' spans, to show and move the view (maps()).
 let mapped = [];
-// Each column's Explain or Code, kept for the card on this Mac.
+// Each part's Explain or Code (the user's choice, 2026-12-28: a switch on each part, and the
+// column's setting all of its parts), kept for the card on this Mac: by file, a column's, and by
+// `#n`, a part's own.
 const modes = () => kept('code-modes', {})[DOC] ?? {};
+const modeOf = (n, file, m = modes()) => m[`#${n}`] ?? m[file] ?? 'explain';
+// A column's: every part of its file the same, or null when they differ.
+function columnMode(file) {
+  const m = modes(), all = new Set(data.code.parts.map((p, n) => p.file === file && modeOf(n, file, m)).filter(Boolean));
+  return all.size === 1 ? [...all][0] : all.size ? null : m[file] ?? 'explain';
+}
 function setMode(file, mode) {
-  const all = kept('code-modes', {});
-  all[DOC] = { ...(all[DOC] ?? {}), [file]: mode };
+  const all = kept('code-modes', {}), m = { ...(all[DOC] ?? {}), [file]: mode };
+  data.code.parts.forEach((p, n) => { if (p.file === file) delete m[`#${n}`]; });
+  all[DOC] = m;
   keep('code-modes', all);
   steady(file, draw);
+}
+function setPartMode(n, file, mode) {
+  const all = kept('code-modes', {});
+  all[DOC] = { ...(all[DOC] ?? {}), [`#${n}`]: mode };
+  keep('code-modes', all);
+  steady(file, draw, n);
+}
+// An Explain | Code switch: `now`, which is pressed (neither, if null).
+function modeSwitch(now, label, pick, small) {
+  const seg = el('span', small ? 'seg small' : 'seg');
+  for (const [m, name] of [['explain', 'Explain'], ['code', 'Code']]) {
+    const b = el('button', '', name);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', now === m);
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (now !== m) pick(m); });
+    seg.append(b);
+  }
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', label);
+  return seg;
 }
 
 // A column made longer or shorter (Explain or Code, Wrap) without losing the user's place (the
 // user's ask, 2026-12-28): in that column, the part at the top of the view stays where it was, the
 // same way through it if it was part read, its top where it was if it's below; then it glows a
 // moment, for the eye to find it again.
-function steady(file, redraw) {
+// (A part switched itself, `n`: that part, its top kept where it was, so its switch stays under the
+// pointer.)
+function steady(file, redraw, n) {
   const col = [...stage.querySelectorAll('.col')].find((c) => c.getAttribute('aria-label') === file);
   const view = cols.getBoundingClientRect(), top = view.top + (col?.querySelector('.top')?.getBoundingClientRect().height ?? 0);
   const parts = col ? [...col.querySelectorAll('.part')] : [];
-  const p = parts.find((x) => x.getBoundingClientRect().bottom > top + 4);
+  const p = n != null ? parts.find((x) => x.dataset.n === `${n}`) : parts.find((x) => x.getBoundingClientRect().bottom > top + 4);
   let anchor = null;
   if (p) {
     const r = p.getBoundingClientRect();
-    anchor = { n: p.dataset.n, through: r.top < top ? (top - r.top) / r.height : null, offset: r.top - top };
+    anchor = { n: p.dataset.n, through: n == null && r.top < top ? (top - r.top) / r.height : null, offset: r.top - top };
   }
   redraw();
   if (!anchor) return;
@@ -76,7 +107,7 @@ function setWrap(file, on) {
 }
 
 function head(file, i, one) {
-  const { code } = data, f = data.files[file] ?? {}, mode = modes()[file] ?? 'explain';
+  const { code } = data, f = data.files[file] ?? {}, mode = columnMode(file);
   const top = el('div', 'top'), h = el('div', 'head');
   const dot = el('i', 'dot');
   dot.style.background = FILE_COLOURS[i % FILE_COLOURS.length];
@@ -85,20 +116,11 @@ function head(file, i, one) {
   path.append(...(slash >= 0 ? [el('span', '', file.slice(0, slash + 1))] : []), el('b', '', file.slice(slash + 1)));
   const n = code.parts.filter((p) => p.file === file).length;
   const sub = el('span', 'sub', [f.total != null && `${f.total} lines`, code.kind === 'map' ? `${n} parts${code.flows.length ? `, ${code.flows.length} flows through it` : ''}` : one ? 'in the order it runs' : null].filter(Boolean).join(' · '));
-  const seg = el('span', 'seg');
-  for (const [m, name] of [['explain', 'Explain'], ['code', 'Code']]) {
-    const b = el('button', '', name);
-    b.type = 'button';
-    b.setAttribute('aria-pressed', mode === m);
-    b.addEventListener('click', () => setMode(file, m));
-    seg.append(b);
-  }
-  seg.setAttribute('role', 'group');
-  seg.setAttribute('aria-label', `${file}: explain or show the code`);
+  const seg = modeSwitch(mode, `${file}: explain or show the code, every part`, (m) => setMode(file, m));
   // (Beside it, in Code only: its long lines wrapped.)
   const wrap = el('button', 'wrap-lines', 'Wrap');
   wrap.type = 'button';
-  wrap.hidden = mode !== 'code';
+  wrap.hidden = !data.code.parts.some((p, n) => p.file === file && modeOf(n, file) === 'code');
   wrap.setAttribute('aria-pressed', !!wraps()[file]);
   wrap.setAttribute('aria-label', `${file}: wrap long lines`);
   wrap.addEventListener('click', () => setWrap(file, !wraps()[file]));
@@ -129,6 +151,7 @@ function partEl(p, i, file, mode) {
     title.append(el('em', '', from.note));
   }
   if (colours.length) { const dots = el('span', 'flows'); for (const c of colours) { const d = el('i'); d.style.background = c; dots.append(d); } dots.setAttribute('aria-label', `In ${p.flows.map((f) => code.flows[f]).join(', ')}`); title.append(dots); }
+  title.append(modeSwitch(mode, `${p.title}: explain or show its code`, (m) => setPartMode(i, file, m), true));
   part.append(title);
   const f = data.files[file] ?? {};
   if (mode === 'code' && f.lines) {
@@ -214,7 +237,7 @@ function draw() {
   stage.style.setProperty('--col-w', `${Math.max(340, Math.floor(cols.clientWidth / zoom / files.length))}px`);
   const alt = shades(code.parts);
   const els = code.parts.map((p, i) => {
-    const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, mode[p.file] ?? 'explain');
+    const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, modeOf(i, p.file, mode));
     if (alt[i]) part.classList.add('alt');
     if (!i || code.parts[i - 1].file !== p.file) part.classList.add('first');
     if (i === code.parts.length - 1 || code.parts[i + 1].file !== p.file) part.classList.add('last');

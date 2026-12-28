@@ -50,6 +50,11 @@
   .seg button { all: unset; padding: 2px 9px; border-radius: 5px; color: var(--muted); }
   .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
   .seg button:focus-visible { outline: 2px solid var(--accent); }
+  /* A part's own, at the right of its title. */
+  .seg.small { margin-left: auto; padding: 1px; border-radius: 6px; font-size: 10.5px; }
+  .seg.small button { padding: 0 7px; line-height: 17px; border-radius: 4px; }
+  .title .seg.small { opacity: 0.7; transition: opacity 0.12s; }
+  .part:hover .title .seg.small, .title .seg.small:focus-within { opacity: 1; }
   /* Wrap, beside Explain | Code, looking as they do. */
   .wrap-lines { all: unset; flex: none; padding: 4px 9px; border-radius: 7px; background: var(--seg); color: var(--muted); font-size: 11.5px; }
   .wrap-lines[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.12); }
