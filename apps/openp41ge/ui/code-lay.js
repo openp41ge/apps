@@ -67,22 +67,11 @@ export function shades(parts) {
   return parts.map((p, i) => { n = i && parts[i - 1].file === p.file ? n + 1 : 0; return n % 2; });
 }
 
-// The file map as the column's scroll bar (the user's choice, 2026-12-28: one strip, not the map
-// beside a scroll bar, showing where in the file the view is). `spans`, a column's parts in order:
-// the lines each covers (from, to) and where it's drawn (y, h). Which lines of the file are in view
-// between `top` and `bottom`, counted in part of a line: a stretch for each run of parts on screen
-// that follow on in the file, as a map's do; a flow's jump about it, so each is its own (none if
-// none of the column's parts are in view). Parts `near` lines apart or less count as following on.
-export function linesInView(spans, top, bottom, near = 3) {
-  const at = (s, y) => s.from - 1 + ((s.to - s.from + 1) * Math.min(Math.max(y - s.y, 0), s.h)) / s.h;
-  const runs = [];
-  for (const s of spans) {
-    if (!(s.h > 0 && s.y < bottom && s.y + s.h > top)) continue;
-    const from = at(s, top), to = at(s, bottom), last = runs.at(-1);
-    if (last && from >= last.to && from - last.to <= near) last.to = to;
-    else runs.push({ from, to });
-  }
-  return runs;
+// The file map shows where the view is (the user's choice, 2026-12-28: the parts in view lit up, no
+// box over it). `spans`, a column's parts in order: the lines each covers (from, to), where it's drawn
+// (y, h) and its number (n). The numbers of those on screen between `top` and `bottom`.
+export function seenParts(spans, top, bottom) {
+  return spans.filter((s) => s.h > 0 && s.y < bottom && s.y + s.h > top).map((s) => s.n);
 }
 // Where a line of the file is drawn, to scroll to it: in the part that has it, or the nearest part's
 // edge if no part does.
@@ -94,10 +83,4 @@ export function yOfLine(spans, line) {
     if (off < far) { far = off; best = s.y + (s.h * into) / (s.to - s.from + 1); }
   }
   return best ?? 0;
-}
-// With none of a column's parts in view, the line the view is between parts at: the end of the last
-// part above it, or the start of the first below (so its map still says where the view is).
-export function lineBetween(spans, top) {
-  const above = spans.filter((s) => s.y + s.h <= top).at(-1);
-  return above ? above.to : (spans[0]?.from ?? 1) - 1;
 }

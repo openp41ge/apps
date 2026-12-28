@@ -42,26 +42,17 @@ test('code is shown with two lines either side, and a gap where lines were left 
   assert.deepEqual(codeRows(lines, 3, 3, 10, { before: 0, after: 1 }).map((r) => r.n), [3, 4]);
 });
 
-test('the file map shows the lines in view, and finds where a line is drawn', async () => {
-  const { linesInView, yOfLine } = await import('../ui/code-lay.js');
+test('the file map lights the parts in view, and finds where a line is drawn', async () => {
+  const { seenParts, yOfLine } = await import('../ui/code-lay.js');
   // Lines 1-10 drawn 0-100, lines 21-30 drawn 120-220 (lines 11-20 in no part).
-  const spans = [{ from: 1, to: 10, y: 0, h: 100 }, { from: 21, to: 30, y: 120, h: 100 }];
-  assert.deepEqual(linesInView(spans, 0, 100), [{ from: 0, to: 10 }]);
-  // (Lines 11-20 in no part: two stretches, too far apart to be one.)
-  assert.deepEqual(linesInView(spans, 50, 170), [{ from: 5, to: 10 }, { from: 20, to: 25 }]);
-  assert.deepEqual(linesInView(spans, 300, 400), []);
-  // A map's parts, following on: one stretch.
-  const map = [{ from: 1, to: 10, y: 0, h: 100 }, { from: 11, to: 20, y: 100, h: 100 }, { from: 22, to: 30, y: 200, h: 90 }];
-  assert.deepEqual(linesInView(map, 50, 250), [{ from: 5, to: 26 }]);
-  // A flow's, back up the file: each its own.
-  const flow = [{ from: 50, to: 59, y: 0, h: 100 }, { from: 1, to: 10, y: 100, h: 100 }];
-  assert.deepEqual(linesInView(flow, 0, 200), [{ from: 49, to: 59 }, { from: 0, to: 10 }]);
+  const spans = [{ from: 1, to: 10, y: 0, h: 100, n: 0 }, { from: 21, to: 30, y: 120, h: 100, n: 3 }];
+  assert.deepEqual(seenParts(spans, 0, 100), [0]);
+  assert.deepEqual(seenParts(spans, 50, 170), [0, 3]);
+  assert.deepEqual(seenParts(spans, 100, 120), []);
+  assert.deepEqual(seenParts(spans, 300, 400), []);
   assert.equal(yOfLine(spans, 5), 50);
   assert.equal(yOfLine(spans, 25), 170);
   assert.equal(yOfLine(spans, 12), 100); // nearer the first part's end
   assert.equal(yOfLine(spans, 19), 120); // nearer the second's start
   assert.equal(yOfLine([], 3), 0);
-  const { lineBetween } = await import('../ui/code-lay.js');
-  assert.equal(lineBetween(spans, 110), 10); // past the first part
-  assert.equal(lineBetween([{ from: 21, to: 30, y: 120, h: 100 }], 0), 20); // before the only one
 });

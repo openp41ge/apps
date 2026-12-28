@@ -78,18 +78,14 @@
   .code .gap .n { height: 10px; line-height: 10px; }
 
   /* The file's map, down the column's right edge, as an editor has it: the whole file, where each
-   * part is marked (the user's, 2026-12-23); and the column's scroll bar, its see-through box the
-   * lines in view (the user's choice, 2026-12-28: one strip, not two side by side). */
+   * part is marked (the user's, 2026-12-23), those in view lit up; on a map card, the column's scroll
+   * bar too (the user's choices, 2026-12-28). */
   .fmap { position: sticky; top: var(--top-h, 37px); flex: none; align-self: flex-start; width: 16px; height: calc(100vh / var(--zoom) - var(--top-h, 37px)); border-left: 1px solid var(--map-edge); background: var(--map); }
-  .fmap i { position: absolute; left: 2px; right: 2px; min-height: 3px; border-radius: 1px; opacity: 0.55; }
-  .fmap i.lit { opacity: 1; }
+  /* (Dimmed, but for the parts in view, lit up: the user's choice, 2026-12-28.) */
+  .fmap i { position: absolute; left: 2px; right: 2px; min-height: 3px; border-radius: 1px; opacity: 0.3; transition: opacity 0.12s; }
+  .fmap i.seen { opacity: 1; }
   .fmap i.on { opacity: 1; outline: 1.5px solid var(--text); outline-offset: -1px; }
   .fmap { cursor: default; touch-action: none; }
-  /* (No border, which the column's edge cut off on the right: a fill dark enough to see over the
-     marks, the user's ask, 2026-12-28.) */
-  .fmap .view { position: absolute; left: 0; right: 0; min-height: 8px; border-radius: 2px; background: light-dark(rgb(0 0 0 / 0.26), rgb(255 255 255 / 0.26)); z-index: 1; }
-  #cols.map-scrolls .fmap:hover .view, .fmap.dragging .view { background: light-dark(rgb(0 0 0 / 0.38), rgb(255 255 255 / 0.38)); }
-  .fmap .view.between { min-height: 3px; transform: translateY(-50%); }
   /* (A map card's own vertical scroll bar not shown: the map is it. Sideways, it still has one.) */
   #cols.map-scrolls::-webkit-scrollbar { width: 0; }
   #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }

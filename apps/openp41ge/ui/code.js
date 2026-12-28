@@ -5,7 +5,7 @@
 // 2026-12-23: a card is tied to a repository at one commit, and later commits are forgotten.)
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
-import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, lineBetween, linesInView, paint, shades, stack, yOfLine } from './code-lay.js';
+import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, shades, stack, yOfLine } from './code-lay.js';
 import { ZOOMS, zoomIn, zoomOut } from './zoom.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -108,7 +108,7 @@ function partEl(p, i, file, mode) {
     box.append(nums, words);
     part.append(box);
   }
-  part.title = `${p.file}, lines ${p.from} to ${p.to}`;
+  // (No title shown on hovering: the user's choice, 2026-12-28. Its lines are beside it already.)
   part.addEventListener('click', (e) => { if (!getSelection().isCollapsed && part.contains(getSelection().anchorNode)) return; picked = picked === i ? -1 : i; mark(); e.stopPropagation(); });
   return part;
 }
@@ -161,7 +161,7 @@ function draw() {
     const total = data.files[c.file]?.total || Math.max(...code.parts.filter((p) => p.file === c.file).map((p) => p.to));
     code.parts.forEach((p, i) => {
       if (p.file !== c.file) return;
-      const m = el('i', code.kind === 'map' ? 'lit' : '');
+      const m = el('i');
       m.dataset.n = i;
       m.style.top = `${(100 * (p.from - 1)) / total}%`;
       m.style.height = `${(100 * (p.to - p.from + 1)) / total}%`;
@@ -170,7 +170,7 @@ function draw() {
       c.map.append(m);
     });
     c.total = total;
-    c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight }] : []));
+    c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight, n: i }] : []));
   }
   mapped = columns;
   // (A map's is the whole file, in its order, so it's the scroll bar; an order's only what runs,
@@ -200,10 +200,10 @@ function draw() {
   showView();
 }
 
-// The file map shows where the view is (the user's choice, 2026-12-28): a box over the lines in view,
-// one for each stretch of the file on screen (an order's parts jump about it). On a map card it's the
-// scroll bar too, dragged to move the view, a press elsewhere on it bringing that line to the
-// middle, and the card's own vertical scroll bar isn't shown (code.html), so there's one strip.
+// The file map shows where the view is (the user's choice, 2026-12-28): the parts on screen lit up,
+// the rest dimmed. On a map card it's the scroll bar too, dragged to move the view, a press on it
+// off the parts in view bringing that line to the middle, and the card's own vertical scroll bar
+// isn't shown (code.html), so there's one strip.
 function viewRange() {
   const top = cols.scrollTop / zoom;
   const h = cols.clientHeight / zoom - (parseFloat(stage.style.getPropertyValue('--top-h')) || 37);
@@ -212,16 +212,8 @@ function viewRange() {
 function showView() {
   const { top, bottom } = viewRange();
   for (const c of mapped) {
-    // (None of its parts in view: a thin bar where the view is between them.)
-    const runs = linesInView(c.spans, top, bottom, data.code.kind === 'map' ? Infinity : 3), between = !runs.length;
-    const boxes = between ? [{ from: lineBetween(c.spans, top), to: lineBetween(c.spans, top) }] : runs;
-    c.map.querySelectorAll('.view').forEach((v) => v.remove());
-    for (const r of boxes) {
-      const v = el('b', between ? 'view between' : 'view');
-      v.style.top = `${(100 * r.from) / c.total}%`;
-      v.style.height = `${(100 * (r.to - r.from)) / c.total}%`;
-      c.map.append(v);
-    }
+    const seen = new Set(seenParts(c.spans, top, bottom));
+    for (const m of c.map.children) m.classList.toggle('seen', seen.has(+m.dataset.n));
   }
 }
 // (Straight away: a scroll event comes at most once a frame already.)
@@ -234,9 +226,9 @@ stage.addEventListener('pointerdown', (e) => {
   if (!c || e.button !== 0 || !cols.classList.contains('map-scrolls')) return;
   e.preventDefault();
   e.stopPropagation();
-  // (Pressed off a box: that line to the middle first. Then dragged, the view moves as far down the
-  // card as the pointer moves down the map, in proportion: smooth, though a flow's parts jump about.)
-  if (!e.target.classList.contains('view') || e.target.classList.contains('between')) { scrollToY(yOfLine(c.spans, lineAt(c, e.clientY)) - viewRange().h / 2); showView(); }
+  // (Pressed off the parts in view: that line to the middle first. Then dragged, the view moves as far
+  // down the card as the pointer moves down the map, in proportion.)
+  if (!e.target.classList.contains('seen')) { scrollToY(yOfLine(c.spans, lineAt(c, e.clientY)) - viewRange().h / 2); showView(); }
   const from = { y: e.clientY, scroll: cols.scrollTop }, per = cols.scrollHeight / c.map.getBoundingClientRect().height;
   try { c.map.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
   c.map.classList.add('dragging');
