@@ -82,6 +82,7 @@
   .field .stop svg { width: 10px; height: 10px; }
   .field input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
   .spacer { flex: 1 1 0; align-self: stretch; }
+  .notice { flex: none; margin-left: 8px; height: 18px; line-height: 18px; padding: 0 8px; border-radius: 9px; font-size: 11px; font-weight: 600; white-space: nowrap; color: light-dark(#8a5a00, #f0b860); background: light-dark(rgb(224 160 64 / 0.16), rgb(224 160 64 / 0.16)); border: 1px solid rgb(224 160 64 / 0.4); cursor: default; }
   .number { flex: none; margin-left: 8px; padding: 3px; border-radius: 5px; background: rgba(127,127,127,0.16); font-size: 13px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.75; }
   .act { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
   /* A button pointed at: a solid shade, clearly seen (the pill's faint --hover wasn't). */
@@ -213,13 +214,13 @@ function draw() {
       }
       trail.append(crumb);
     });
-    document.body.append(trail, el('span', 'spacer'));
+    document.body.append(trail, ...pill(), el('span', 'spacer'));
   } else if (state.kind !== 'web') {
     const title = el('span', 'title');
     title.textContent = state.title;
     document.body.append(icon());
     if (state.kind === 'start' && (state.back || state.forward)) ways();
-    document.body.append(title, el('span', 'spacer'));
+    document.body.append(title, ...pill(), el('span', 'spacer'));
   } else if (editing) {
     const input = el('input');
     input.spellcheck = false;
@@ -354,6 +355,22 @@ addEventListener('dblclick', (event) => {
   if (event.target.closest('.field, .address, .act, .crumb')) return;
   send('dblclick');
 });
+
+// A pill its page asks for (an older code card's), its words shown in the card on hovering it, after
+// a moment, as our other tips are (the user's choice, 2026-12-28).
+let noticeWait = 0;
+function pill() {
+  if (!state.notice) return [];
+  const p = el('span', 'notice', state.notice);
+  const out = () => { clearTimeout(noticeWait); send('notice', { show: false }); };
+  p.addEventListener('pointerenter', () => {
+    clearTimeout(noticeWait);
+    noticeWait = setTimeout(() => { const r = p.getBoundingClientRect(); send('notice', { show: true, at: (r.left + r.width / 2) / innerWidth }); }, 350);
+  });
+  p.addEventListener('pointerleave', out);
+  p.addEventListener('pointerdown', out);
+  return [p];
+}
 
 listen('head-state', ({ payload }) => {
   if (payload.card !== card) return;

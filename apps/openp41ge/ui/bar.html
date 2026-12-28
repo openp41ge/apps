@@ -2513,6 +2513,10 @@ function cornersOf(t, f) {
 
 // What each card's head shows, sent when it changes.
 const told = {};
+// A pill a card's page asks its head to show (an older code card's, code.js), by its view; not kept
+// with the card, as its page says it again each time it's open.
+const notices = {};
+listen('card-notice', ({ payload }) => { if (!payload?.view) return; if (payload.notice) notices[payload.view] = payload.notice; else delete notices[payload.view]; render(); });
 function tellHead(t, f) {
   const card = f.card;
   if (card.kind === 'web' && card.url && card.icon === undefined) iconFor(card);
@@ -2523,7 +2527,7 @@ function tellHead(t, f) {
   const lit = null; // (the lit edge is the overlay's now, over the head too)
   const state = { card: card.id, kind: card.kind, title: card.title, url: card.url, icon: card.icon ?? null, focused: card.id === focusedCard && !spread, lit, quiet: !!edgeLit || overlayRects.length > 0, pinned: !!card.pinned, zoom: card.zoom ?? 1, layout: card.kind === 'pdf' && card.pages > 1 ? card.layout : null, menu: menuOf === card.id, buttons: f.w > 120, own: isOwn(t, card),
     // (Its top corners, in its own points: it's drawn at the head's scale.)
-    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading, number: numberOf(card) && `#${numberOf(card)}` };
+    round: Math.round((cornersOf(t, f)[2] / (f.head / HEAD)) * 2) / 2, back: !!card.back, forward: !!card.forward, crumbs: crumbsOf(card), others: sentBy(t, card.id).length, loading: !!card.loading, number: numberOf(card) && `#${numberOf(card)}`, notice: notices[card.view]?.label ?? null };
   const key = JSON.stringify(state);
   if (told[card.id] === key) return;
   told[card.id] = key;
@@ -2648,6 +2652,8 @@ listen('head', ({ payload }) => {
     case 'menu': return toggleMenu(t, card, f, payload);
     case 'crumb': return invoke('view_go', { label: card.view, url: new URL(payload.to, location.href).href }).catch((error) => say(`go failed ${error}`));
     case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
+    // (Hovering its pill: the words its page has for it, shown there, under the head.)
+    case 'notice': return window.__TAURI__.event.emitTo(card.view, 'notice-tip', { view: card.view, show: !!payload.show, at: payload.at ?? 0.5 });
     case 'dblclick': return t.full ? ((t.full = null), render()) : fillOrRestore(t, card.id);
     case 'go': return goTo(card, payload.url);
     case 'press': {

@@ -965,22 +965,32 @@ async function openCard() {
 // 2026-12-23: what's cleared automatically is only the data).
 const gone = document.getElementById('gone');
 // Made before what the card's asked for last changed (src/code.rs's FORMAT): it may be missing what's
-// been fixed or added since, said, until it's shut for that card (the user's ask, 2026-12-28).
+// been fixed or added since, said by a pill in its head, its words in a tip on hovering it, shown
+// here under the head (the user's choice, 2026-12-28: not a notice at the card's foot).
+let oldSaid = '';
 function drawOld() {
+  const c = data?.code;
   // (None said: 2 if it has what 2 brought, forks or branches left out, as a card made just before
   // cards were marked had.)
-  const c = data?.code, made = c?.format ?? (c?.skipped || base?.parts?.some((p) => p.fork) ? 2 : 1);
-  const box = document.getElementById('old'), shut = kept('code-old-shut', {})[DOC];
-  box.hidden = !(made < (data?.format ?? 1)) || shut === made;
-  if (box.hidden) return;
-  const by = data.code.app ? `openp41ge ${data.code.app}` : 'an older openp41ge';
-  const x = el('button', 'shut');
-  x.type = 'button';
-  x.setAttribute('aria-label', 'Close this notice');
-  x.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
-  x.addEventListener('click', () => { keep('code-old-shut', { ...kept('code-old-shut', {}), [DOC]: made }); box.hidden = true; });
-  box.replaceChildren(el('span', '', `Made with ${by}, before code cards could show where what runs branches: it may be missing what’s been fixed or added since. Ask your AI to make it again.`), x);
+  const made = c?.format ?? (c?.skipped || base?.parts?.some((p) => p.fork) ? 2 : 1);
+  const by = c?.app ? `openp41ge ${c.app}` : 'an older openp41ge';
+  const notice = DOC && made < (data?.format ?? 1) ? { label: 'Older card', tip: `Made with ${by}, before code cards could show where what runs branches: it may be missing what’s been fixed or added since. Ask your AI to make it again.` } : null;
+  const key = JSON.stringify(notice);
+  if (key === oldSaid) return;
+  oldSaid = key;
+  emitTo('main', 'card-notice', { view: VIEW, notice });
 }
+// (Hovering the pill in the head: its words here, under the pill, along the card's top.)
+listen('notice-tip', ({ payload }) => {
+  if (payload?.view !== VIEW) return;
+  clearTimeout(tipWait);
+  tipFor = null;
+  if (!payload.show || !oldSaid || oldSaid === 'null') { tip.hidden = true; return; }
+  tip.textContent = JSON.parse(oldSaid).tip;
+  tip.hidden = false;
+  const w = tip.offsetWidth, x = Math.min(Math.max(8, payload.at * innerWidth - w / 2), innerWidth - w - 8);
+  Object.assign(tip.style, { left: `${Math.round(x)}px`, top: '6px' });
+});
 function drawCleared(r = data?.repo) {
   const cleared = r && r.state !== 'ready';
   gone.hidden = !cleared;

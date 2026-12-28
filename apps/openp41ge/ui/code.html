@@ -204,14 +204,7 @@
   @media (prefers-reduced-motion: reduce) { #links path.runs { animation: none; } }
 
   /* (A card whose repository's copy was cleared: tidy.rs.) */
-  /* Notices, at the foot of the card, one over another. */
-  #notes { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 40px); z-index: 5; }
-  #old { display: flex; align-items: center; gap: 10px; box-sizing: border-box; padding: 8px 8px 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); box-shadow: 0 6px 24px rgba(0,0,0,0.18); font-size: 12.5px; }
-  #old[hidden] { display: none; }
-  #old .shut { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--muted); cursor: pointer; }
-  #old .shut:hover { background: var(--seg-on); color: var(--text); }
-  #old .shut svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
-  #gone { display: flex; align-items: center; gap: 12px; max-width: calc(100% - 40px); box-sizing: border-box; padding: 8px 8px 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); box-shadow: 0 6px 24px rgba(0,0,0,0.18); font-size: 12.5px; z-index: 5; }
+  #gone { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: calc(100% - 40px); box-sizing: border-box; padding: 8px 8px 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); box-shadow: 0 6px 24px rgba(0,0,0,0.18); font-size: 12.5px; z-index: 5; }
   #gone[hidden] { display: none; }
   #gone button { flex: none; white-space: nowrap; }
   #home { position: absolute; inset: 0; overflow: auto; padding: 18px 22px 28px; box-sizing: border-box; }
@@ -297,7 +290,7 @@
 <body>
 <div id="tip" role="tooltip" hidden></div><div id="cols" tabindex="-1" hidden><div id="sizer"><div id="pins" class="pins"><div id="pins-in" class="pins-in"></div></div><div id="maps-pin" class="pins"><div id="maps-in" class="pins-in"></div></div><div id="over"></div><div id="stage"></div></div></div>
 <div id="zooms" role="group" aria-label="Zoom" hidden><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-now" aria-label="Actual size">100%</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-fit">Fit</button></div>
-<div id="notes"><div id="old" role="status" hidden></div><div id="gone" role="status" hidden></div></div>
+<div id="gone" role="status" hidden></div>
 <div id="home" hidden></div>
 <div id="list" hidden></div>
 <script type="module" src="code.js"></script>
