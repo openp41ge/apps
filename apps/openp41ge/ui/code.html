@@ -196,7 +196,7 @@
    * bar too (the user's choices, 2026-12-28). */
   .fmap { z-index: 2; width: 16px; height: calc(var(--view-h, 100vh) / var(--zoom) - var(--top-h, 37px)); border-left: 1px solid var(--map-edge); background: var(--map); }
   /* (Dimmed, but for the parts in view, lit up: the user's choice, 2026-12-28.) */
-  .fmap i { position: absolute; left: 2px; right: 2px; min-height: 3px; border-radius: 1px; opacity: 0.3; transition: opacity 0.12s; }
+  .fmap i { position: absolute; left: 2px; right: 2px; min-height: 3px; border-radius: 1px; opacity: 0.3; transition: opacity 0.35s ease; }
   .fmap i.seen { opacity: 1; }
   .fmap i.on { opacity: 1; outline: 1.5px solid var(--text); outline-offset: -1px; }
   .fmap { cursor: default; touch-action: none; }

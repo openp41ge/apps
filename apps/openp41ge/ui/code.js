@@ -800,7 +800,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && same) { getSelect
 // isn't shown (code.html), so there's one strip.
 function viewRange() {
   const top = cols.scrollTop / zoom;
-  const h = cols.clientHeight / zoom - (parseFloat(stage.style.getPropertyValue('--top-h')) || 37);
+  const h = cols.clientHeight / zoom - (laid?.topH ?? 37);
   return { top, bottom: top + h, h };
 }
 function showView() {
@@ -810,8 +810,11 @@ function showView() {
     for (const m of c.map.children) m.classList.toggle('seen', seen.has(+m.dataset.n));
   }
 }
-// (Straight away: a scroll event comes at most once a frame already.)
-cols.addEventListener('scroll', showView, { passive: true });
+// (Once the scrolling's settled a moment, and faded in and out: lit straight away, zoomed out many
+// parts came and went at once, their long marks flashing as lines down the maps, the user's find,
+// 2026-12-28.)
+let viewing = 0;
+cols.addEventListener('scroll', () => { clearTimeout(viewing); viewing = setTimeout(showView, 90); }, { passive: true });
 cols.addEventListener('scroll', letGo, { passive: true });
 
 // The stage, scaled by the zoom: what's scrolled sized as it's seen, filling the card at least; and
