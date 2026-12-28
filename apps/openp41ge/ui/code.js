@@ -731,7 +731,8 @@ function pressedAt(target, x, y) {
   const pin = target?.closest?.('.pincol');
   if (pin?.dataset.file && target.closest('.top') && !DRAFT) {
     const file = pin.dataset.file, total = data.files[file]?.total;
-    return total ? { file, from: 1, to: total, token: null, on: target.closest('.top').getBoundingClientRect() } : null;
+    // (The file itself, by its path: the user's choice, 2026-12-28.)
+    return total ? { file, from: 1, to: total, token: null, whole: true, on: target.closest('.top').getBoundingClientRect() } : null;
   }
   const part = target?.closest?.('.part'), file = part?.closest('.col')?.getAttribute('aria-label');
   const p = part && data?.code.parts[+part.dataset.n];
@@ -748,21 +749,30 @@ function pressedAt(target, x, y) {
     return { file, from: n, to: n, token, on: (tok ?? line).getBoundingClientRect() };
   }
   if (target.closest('.code')) return null; // (a gap, or a fold)
-  const words = target.closest('.explain .words');
+  // (On its explanation, the sentence pressed; on its title, what it shows: all its explanation in
+  // Explain, its code in Code, the user's choice, 2026-12-28.)
+  const words = target.closest('.explain .words') ?? (target.closest('.title') && part.querySelector('.explain .words'));
   if (words && p.explain) {
-    const r = document.caretRangeFromPoint?.(x, y);
-    const at = r && words.contains(r.startContainer) ? r.startOffset : 0;
-    const { start, end } = sentenceAt(p.explain, at);
+    const r = !target.closest('.title') && document.caretRangeFromPoint?.(x, y);
+    const at = r && words.contains(r.startContainer) ? r.startOffset : null;
+    const { start, end } = at == null ? { start: 0, end: p.explain.length } : sentenceAt(p.explain, at);
     return { file, from: p.from, to: p.to, token: null, said: { title: p.title, start, end, text: p.explain.slice(start, end) }, explain: p.explain, on: words.getBoundingClientRect() };
   }
   return { file, from: p.from, to: p.to, token: null, on: part.getBoundingClientRect() };
 }
 function askAbout(at) {
-  const { file, from, to, token, said, on } = at, lines = data.files[file]?.lines ?? {};
+  const { file, from, to, token, said, whole, on } = at, lines = data.files[file]?.lines ?? {};
   lastPress = at;
   // (The whole file's lines aren't here: its thread's card reads them, as it does for the levels.)
   const text = to - from > 400 ? '' : Array.from({ length: to - from + 1 }, (_, k) => lines[from + k] ?? '').join('\n');
   pressed = [{ file, from, to, token, said }];
+  if (whole) {
+    pressed = null;
+    markAsked();
+    return emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on: { left: on.left, right: on.right, top: on.top, bottom: on.bottom }, thread: null,
+      take: { from: VIEW, about: { doc: DOC, kind: 'code', title: data.code.title ?? 'Code', repo: data.code.repo ?? REPO, commit: data.code.commit ?? COMMIT, parts: [{ file, from, to, text: '', whole: true }] },
+        among: { file } } });
+  }
   if (said) {
     markAsked();
     return emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on: { left: on.left, right: on.right, top: on.top, bottom: on.bottom }, thread: null,

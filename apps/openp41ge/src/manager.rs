@@ -390,6 +390,7 @@ fn passage(about: &Value) -> Option<Value> {
       if let (Some(line), Some(start), Some(end)) = (t["line"].as_u64(), t["start"].as_u64(), t["end"].as_u64()) {
         if (from..=to).contains(&line) && end > start { kept["token"] = json!({ "line": line, "start": start, "end": end, "text": text(&t["text"]).chars().take(200).collect::<String>() }); }
       }
+      if p["whole"] == true { kept["whole"] = true.into(); }
       // (Or words of the card's explanation of a part: { title, start, end, text }.)
       let w = &p["said"];
       if let (Some(start), Some(end)) = (w["start"].as_u64(), w["end"].as_u64()) {
@@ -416,7 +417,7 @@ fn passage_words(about: &Value, most: usize) -> (String, String) {
     if p["said"].is_object() {
       return format!("{}, lines {} to {}: words the user picked of the card's explanation of the part “{}”: “{}”{}", text(&p["file"]), p["from"], p["to"], text(&p["said"]["title"]), text(&p["said"]["text"]), if text(&p["text"]).is_empty() { String::new() } else { format!("\nIts code:\n{}", text(&p["text"])) });
     }
-    if text(&p["text"]).is_empty() { return format!("{}, all of it, lines {} to {} (read_code reads it)", text(&p["file"]), p["from"], p["to"]); }
+    if p["whole"] == true || text(&p["text"]).is_empty() { return format!("the file {} itself, all {} lines of it (read_code reads it)", text(&p["file"]), p["to"]); }
     format!("{}, lines {} to {}{token}:\n{}", text(&p["file"]), p["from"], p["to"], text(&p["text"]))
   } else if about["kind"] == "table" { format!("{} {}", text(&p["row"]), text(&p["text"])) } else { text(&p["text"]).to_string() }).collect::<Vec<_>>().join("\n");
   let words = if all.chars().count() > most { format!("{} […]", all.chars().take(most).collect::<String>()) } else { all };
