@@ -30,7 +30,8 @@
   /* Zoomed by scaling, not CSS zoom, so its text gets smaller too (WebKit keeps zoomed text at 9px at
    * least: the user's find, 2026-12-28); #sizer is what's scrolled, the stage's size as it's seen. */
   #sizer { position: relative; overflow: hidden; }
-  #stage { position: relative; display: flex; transform-origin: 0 0; transform: scale(var(--zoom)); }
+  /* (As wide as its columns, not the card: else what's scrolled is only the card's width.) */
+  #stage { position: relative; display: flex; width: max-content; transform-origin: 0 0; transform: scale(var(--zoom)); }
   #cols.panning, #cols.panning * { cursor: grabbing !important; }
   /* Its zoom, in the corner, as a canvas has (code.js's setZoom). */
   #zooms { position: fixed; right: 26px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--seg); box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); font-size: 11.5px; }
