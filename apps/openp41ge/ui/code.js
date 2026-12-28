@@ -440,6 +440,8 @@ function draw() {
     const most = Math.max(0, ...forks.map(switchWidth));
     c.col.style.minWidth = most ? `${Math.max(MIN_COL, most + 2 * SWITCH_IN)}px` : '';
   }
+  // (Before the parts are measured: their words wrap to the width they're given.)
+  fillWidth();
   const alt = shades(code.parts);
   const els = code.parts.map((p, i) => {
     const c = columns.find((x) => x.file === p.file), part = partEl(p, i, p.file, modeOf(i, p.file, mode));
@@ -926,15 +928,21 @@ function dashes() {
   // (Still where motion's reduced, as code.html has it.)
   dashStyle.textContent = `#links path.runs { stroke-dasharray: ${3 * k} ${13 * k}; } @media (prefers-reduced-motion: no-preference) { #links path.runs { animation-name: ${name}; } } @keyframes ${name} { to { stroke-dashoffset: ${-16 * k}; } }`;
 }
+// As wide as its columns at their own widths, or, if they'd leave room, as the card is at its usual
+// size, the columns sharing what's left (the user's ask, 2026-12-28: one file was a narrow column
+// with the card empty beside it). Zoomed out, it's narrower than the card, as before.
+function fillWidth() {
+  stage.style.width = '0px';
+  let w = 0;
+  for (const c of stage.children) if (c.id !== 'links') w = Math.max(w, c.offsetLeft + c.offsetWidth);
+  stage.style.width = `${Math.max(w, cols.clientWidth)}px`;
+}
 function fitSizer() {
   dashes();
   // As wide as its columns at their own widths, set (WebKit makes it as wide as what's in them, set
   // apart, which is next to nothing: so nothing scrolled sideways and a pinch couldn't keep its
   // point, the user found, 2026-12-28).
-  stage.style.width = '0px';
-  let w = 0;
-  for (const c of stage.children) if (c.id !== 'links') w = Math.max(w, c.offsetLeft + c.offsetWidth);
-  stage.style.width = `${w}px`;
+  fillWidth();
   const least = widest();
   if (zoom < least - 1e-4) { zoom = least; document.documentElement.style.setProperty('--zoom', zoom); tellState(); }
   // (Not as wide as the card at least: its columns grew to fill that, zoomed out, so it was never
