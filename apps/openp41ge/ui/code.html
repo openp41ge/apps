@@ -85,8 +85,10 @@
   .fmap i.lit { opacity: 1; }
   .fmap i.on { opacity: 1; outline: 1.5px solid var(--text); outline-offset: -1px; }
   .fmap { cursor: default; touch-action: none; }
-  .fmap .view { position: absolute; left: 0; right: 0; min-height: 8px; box-sizing: border-box; border: 1px solid light-dark(rgb(0 0 0 / 0.28), rgb(255 255 255 / 0.3)); border-radius: 2px; background: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1)); z-index: 1; }
-  .fmap:hover .view, .fmap.dragging .view { background: light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.18)); }
+  /* (No border, which the column's edge cut off on the right: a fill dark enough to see over the
+     marks, the user's ask, 2026-12-28.) */
+  .fmap .view { position: absolute; left: 0; right: 0; min-height: 8px; border-radius: 2px; background: light-dark(rgb(0 0 0 / 0.26), rgb(255 255 255 / 0.26)); z-index: 1; }
+  .fmap:hover .view, .fmap.dragging .view { background: light-dark(rgb(0 0 0 / 0.38), rgb(255 255 255 / 0.38)); }
   .fmap .view[hidden] { display: none; }
   /* (Its own vertical scroll bar not shown: the map is it. Sideways, it still has one.) */
   #cols::-webkit-scrollbar { width: 0; }
