@@ -134,7 +134,15 @@
   /* The line calling the next part (code.js's vias), and the name it calls. */
   /* A call, all its lines, one block behind them (code.js's callBlocks): each row tinted, they
    * overlapped at their edges, lines between them (the user's find, 2026-12-28). */
-  .code > .call-block { position: absolute; left: 24px; right: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+  .code > .call-block { position: absolute; left: 24px; right: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  /* Its left edge drawn as the lines are, its dashes running in from both ends to its middle, where
+     its line leaves, so the whole call seems to slide into it (the user's ask, 2026-12-28). */
+  .code > .call-block::before, .code > .call-block::after { content: ""; position: absolute; left: 0; width: 2px; height: 50%; background: repeating-linear-gradient(to bottom, var(--accent) 0 3px, transparent 3px 16px) 0 0 / 2px 16px, var(--line); animation: call-down 0.9s linear infinite; }
+  .code > .call-block::before { top: 0; }
+  .code > .call-block::after { bottom: 0; animation-name: call-up; }
+  @keyframes call-down { to { background-position: 0 16px, 0 0; } }
+  @keyframes call-up { to { background-position: 0 -16px, 0 0; } }
+  @media (prefers-reduced-motion: reduce) { .code > .call-block::before, .code > .call-block::after { animation: none; } }
   .code .via .n { color: var(--accent); }
   .code .call { text-decoration: underline 1.5px var(--accent); text-underline-offset: 3px; }
   /* What a part's inside of: its signature, above it. */
