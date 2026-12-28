@@ -151,15 +151,16 @@ function partEl(p, i, file, mode) {
       row.append(el('span', 'n', '⋮'), el('span', 't', ''));
       box.append(row);
     }
+    // (The call to the next part, all its lines when it runs over several: marked, and the line to
+    // that part leaves from their middle, the user's choice, 2026-12-28.)
+    const via = data.vias?.[i + 1], callTo = via?.line ? callEnd(f, via.line, via.calls) : null;
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
     for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
       const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
       if (!r.gap) row.dataset.n = r.n;
-      // (The line calling the next part: marked, its name too, and the line to it starts there.)
-      const via = data.vias?.[i + 1];
-      if (via?.line && !r.gap && r.n === via.line) row.classList.add('via');
+      if (callTo && !r.gap && r.n >= via.line && r.n <= callTo) row.classList.add('via');
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
-      if (row.classList.contains('via')) markCall(row, via.calls);
+      if (!r.gap && r.n === via?.line && callTo) markCall(row, via.calls);
       box.append(row);
     }
     part.append(box);
@@ -197,6 +198,35 @@ function coloured(text, tokens) {
   }
   if (at < text.length) line.append(text.slice(at));
   return line;
+}
+// The last line of the call to `name` on line `n` of a file: where the brackets opened after it
+// close, not counting those in strings or comments (as its tokens say); `n` if none open there.
+function callEnd(f, n, name) {
+  const skip = new Set(['str', 'com', 're', 'esc']);
+  let depth = 0, opened = false;
+  for (let k = n; k <= Math.min(f.total ?? n, n + 300); k++) {
+    const text = f.lines[k];
+    if (text == null) return k > n ? k - 1 : n;
+    const masked = [...text];
+    for (const [s, e, kind] of f.tokens?.[k] ?? []) if (skip.has(kind)) for (let j = s; j < e; j++) masked[j] = ' ';
+    let from = 0;
+    if (k === n) { const at = text.indexOf(name); if (at < 0) return n; from = at + name.length; }
+    for (let j = from; j < masked.length; j++) {
+      const c = masked[j];
+      if (c === '(' || c === '[' || c === '{') { depth++; opened = true; } else if (c === ')' || c === ']' || c === '}') { depth--; if (opened && depth <= 0) return k; }
+      // (Nothing opened straight after the name on its line: no more to it than that line.)
+      else if (!opened && k === n && c !== ' ' && c !== '<' && c !== '>' && !/[\w.?!]/.test(c)) return n;
+    }
+    if (!opened) return n;
+  }
+  return n;
+}
+// The middle of a part's marked call, all its lines, from the part's top (or null).
+function callMid(part) {
+  const rows = part.querySelectorAll('.code .via');
+  if (!rows.length) return null;
+  const a = rows[0], b = rows[rows.length - 1], top = (r) => r.parentElement.offsetTop + r.offsetTop;
+  return (top(a) + top(b) + b.offsetHeight) / 2;
 }
 // The name a marked line calls, picked out in it.
 function markCall(row, name) {
@@ -256,8 +286,8 @@ function draw() {
   // (A part reached by a call shown in the one before: its title level with that call.)
   const titleMid = 13;
   const pulls = code.parts.map((p, i) => {
-    const via = i && els[i - 1].querySelector('.code .via');
-    return via && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? via.parentElement.offsetTop + via.offsetTop + via.offsetHeight / 2 - titleMid : null;
+    const at = i ? callMid(els[i - 1]) : null;
+    return at != null && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? at - titleMid : null;
   });
   const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls);
   els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
@@ -323,7 +353,7 @@ function links() {
     const into = explained(els[i + 1]) ? mid(els[i + 1]) : null;
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
     if (from) {
-      const yv = topH + tops[i] + from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
+      const yv = topH + tops[i] + (callMid(els[i]) ?? from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2), right = b.col.offsetLeft > a.col.offsetLeft;
       const xs = right ? a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6 : a.col.offsetLeft + 6;
       // (Into an explained part from above: over its top when the call's level with it or below.)
       if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
