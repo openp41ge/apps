@@ -221,7 +221,9 @@ function callEnd(f, n, name) {
   }
   return n;
 }
-// Behind each marked call, one block over all its lines.
+// Behind each marked call, one block over all its lines, in from the column's left edge (CALL_IN, as
+// code.html's .call-block) so a line within the file runs down beside it.
+const CALL_IN = 24;
 function callBlocks() {
   for (const box of stage.querySelectorAll('.part .code')) {
     box.querySelector(':scope > .call-block')?.remove();
@@ -368,15 +370,17 @@ function links() {
       // next part's title, or over its top into its middle when it's explained (the user's ask,
       // 2026-12-28). Nothing for what just runs on.
       if (!data.vias?.[i + 1]?.calls) return;
-      const xg = a.col.offsetLeft + 14, at = callMid(els[i]);
-      const start = at != null ? `M${xb} ${topH + tops[i] + at}H${xg}` : `M${mid(els[i])} ${topH + tops[i] + els[i].offsetHeight}V${topH + tops[i] + els[i].offsetHeight + GAP / 2}H${xg}`;
+      // (Beside the call's block, never through it, which would look like one line of it joined:
+      // the user's find, 2026-12-28.)
+      const xg = a.col.offsetLeft + 12, at = callMid(els[i]);
+      const start = at != null ? `M${a.col.offsetLeft + CALL_IN} ${topH + tops[i] + at}H${xg}` : `M${mid(els[i])} ${topH + tops[i] + els[i].offsetHeight}V${topH + tops[i] + els[i].offsetHeight + GAP / 2}H${xg}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
     }
     const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
     if (from) {
       const yv = topH + tops[i] + (callMid(els[i]) ?? from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2), right = b.col.offsetLeft > a.col.offsetLeft;
-      const xs = right ? a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6 : a.col.offsetLeft + 6;
+      const xs = right ? a.col.offsetLeft + (a.room ?? a.map).offsetLeft - 6 : a.col.offsetLeft + (callMid(els[i]) != null ? CALL_IN : 6);
       // (Into an explained part from above: over its top when the call's level with it or below.)
       if (into != null) line(yv < y1 - 12 ? `M${xs} ${yv}H${into}V${y1}` : `M${xs} ${yv}H${b.col.offsetLeft + 14}V${y1 - 12}H${into}V${y1}`);
       else line(Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1}`);
