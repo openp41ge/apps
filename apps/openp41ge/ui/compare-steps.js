@@ -36,7 +36,7 @@ export function createSteps({ el, track }) {
       const button = (name, path, by) => {
         const b = node('button', 'icon');
         b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
-        Object.assign(b, { title: name, disabled: true });
+        b.disabled = true;
         b.setAttribute('aria-label', name);
         b.addEventListener('click', () => step(by));
         return b;

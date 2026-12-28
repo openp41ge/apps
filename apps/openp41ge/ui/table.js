@@ -224,7 +224,7 @@ function mark() {
     while (taken.some((o) => Math.abs(o.left - spot.left) < size && Math.abs(o.top - spot.top) < size)) spot.top += size + 3;
     taken.push(spot);
     const button = el('button', `to-thread${open ? ' shown' : ''}`);
-    Object.assign(button, { type: 'button', innerHTML: BUBBLE, title: `Open the thread: ${t.title}` });
+    Object.assign(button, { type: 'button', innerHTML: BUBBLE, ariaLabel: `Open the thread: ${t.title}` });
     Object.assign(button.style, { left: `${spot.left}px`, top: `${spot.top}px`, width: `${size}px`, height: `${size}px` });
     button.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
     all.push(button);
@@ -233,7 +233,7 @@ function mark() {
       spot.top += size + 3;
       taken.push({ ...spot });
       const card = el('button', 'to-card');
-      Object.assign(card, { type: 'button', innerHTML: CARD, title: `Open the card: ${c.title}` });
+      Object.assign(card, { type: 'button', innerHTML: CARD, ariaLabel: `Open the card: ${c.title}` });
       Object.assign(card.style, { left: `${spot.left}px`, top: `${spot.top}px`, width: `${size}px`, height: `${size}px` });
       card.addEventListener('click', () => emitTo('main', 'draft-open', { doc: c.doc }));
       all.push(card);
@@ -620,7 +620,6 @@ function draw() {
     const head = el('div', 'board-head');
     if (choices().length > 1) {
       head.append('Lanes by ', el('strong', '', choices().find((c) => c.id === by)?.name ?? ''));
-      head.title = 'Another column can be picked in its menu, in the table: click its name';
     }
     grid = null;
     document.body.classList.remove('as-table');
@@ -629,12 +628,10 @@ function draw() {
   } else {
     grid = gridOf(seen, names, goTo, scroll, { zoom: () => zoom, drawn: () => { paintFound(); mark(); framed(); }, widths: kept_widths() });
     for (const th of grid.table.tHead.rows[0].cells) {
-      const on = th.dataset.col === sort, name = th.querySelector('.name')?.textContent;
+      const on = th.dataset.col === sort;
       th.classList.add('sorts');
       const grip = el('span', 'grip');
-      grip.title = 'Drag to make the column wider or narrower';
       th.append(grip);
-      th.title = `${name}: click for its menu`;
       if (on) { th.classList.add('sorted'); th.append(Object.assign(el('span', `arrow ${dir}`), { innerHTML: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M3 6.5l3 3 3-3"/></svg>' })); }
     }
     document.body.classList.add('as-table');

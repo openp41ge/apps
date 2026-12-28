@@ -41,7 +41,6 @@ function onPage(g) {
   const to = g.to ?? g.bare ?? g.angle, a = el('a');
   a.append(g.name ? inline(g.name, null, true) : to);
   a.dataset.to = to;
-  a.title = to[0] === '#' ? 'Go to it on this page' : to.startsWith('openp41ge:') ? 'Open the card' : to;
   // (A file beside it, say: nothing here to open.)
   if (!/^(#.|https?:|openp41ge:)/.test(to)) a.className = 'nowhere';
   return a;
@@ -51,12 +50,12 @@ function link(name, address, go) {
   try { url = new URL(address); } catch { /* not an address */ }
   // One of the user's own cards: its name is enough, as its address is only an id, and it goes nowhere else.
   if (url?.protocol === 'openp41ge:') {
-    const a = Object.assign(el('a', name || 'Open the card'), { title: 'Open the card' });
+    const a = el('a', name || 'Open the card');
     a.addEventListener('click', (e) => { e.preventDefault(); if (getSelection().isCollapsed) go(url.href); });
     return [a];
   }
   if (!url || !/^https?:$/.test(url.protocol)) return [name ? `${name} (${address})` : address];
-  const a = Object.assign(el('a', url.href), { title: 'Open in a web card' });
+  const a = el('a', url.href);
   a.addEventListener('click', (e) => { e.preventDefault(); if (getSelection().isCollapsed) go(url.href); });
   return name && name !== address && name !== url.href ? [`${name} (`, a, ')'] : [a];
 }

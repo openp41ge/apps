@@ -114,7 +114,7 @@ function mark() {
     taken.push(spot);
     const open = el('button', `to-thread ${state ? `suggested ${state}` : ''}${shown.has(t.id) ? ' shown' : ''}`);
     open.style.cssText = over({ ...spot, right: spot.left + size, bottom: spot.top + size }, '').style.cssText;
-    Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, title: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
+    Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, ariaLabel: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
     open.addEventListener('click', () => { openThread(t.parts, t.id); emitTo('main', 'passage-let-go', { view: VIEW }); });
     all.push(open);
     // The cards made from it, beside it, each opening its own.
@@ -125,7 +125,7 @@ function mark() {
       taken.push(at);
       const card = el('button', 'to-card');
       card.style.cssText = over({ ...at, right: at.left + size, bottom: at.top + size }, '').style.cssText;
-      Object.assign(card, { type: 'button', innerHTML: CARD, title: `Open the card: ${c.title}` });
+      Object.assign(card, { type: 'button', innerHTML: CARD, ariaLabel: `Open the card: ${c.title}` });
       card.addEventListener('click', () => emitTo('main', 'draft-open', { doc: c.doc }));
       all.push(card);
     }

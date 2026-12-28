@@ -19,7 +19,7 @@ export function quoteCard({ text, breaks, start, end }, moved) {
     }
   };
   const pin = (edge) => {
-    const p = Object.assign(el('span', `pin ${edge}`), { tabIndex: 0, title: edge === 'start' ? 'Drag to change where it starts' : 'Drag to change where it ends' });
+    const p = Object.assign(el('span', `pin ${edge}`), { tabIndex: 0, ariaLabel: edge === 'start' ? 'Drag to change where it starts' : 'Drag to change where it ends' });
     p.dataset.edge = edge;
     p.setAttribute('role', 'slider');
     p.setAttribute('aria-label', edge === 'start' ? 'Where it starts' : 'Where it ends');

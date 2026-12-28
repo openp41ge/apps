@@ -93,7 +93,6 @@ listen('foot-pointer', ({ payload }) => {
   if (now === near) return;
   near = now;
   for (const card of cards) card.classList.toggle('near', card === near);
-  emitTo('main', 'foot-near', near ? { type: near.dataset.type, box: boxOf(near) } : {});
 });
 // Pressed, the window's page follows the pointer from here (this window grows and shrinks under it,
 // which ends a drag of its own).

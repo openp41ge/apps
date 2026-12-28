@@ -11,9 +11,9 @@ const BOX = `<form id="find" hidden>
   <svg class="grip" viewBox="0 0 12 20"><circle cx="3.5" cy="5" r="1.2"/><circle cx="8.5" cy="5" r="1.2"/><circle cx="3.5" cy="10" r="1.2"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="3.5" cy="15" r="1.2"/><circle cx="8.5" cy="15" r="1.2"/></svg>
   <input id="find-text" type="text" placeholder="Find" autocomplete="off" spellcheck="false">
   <span id="find-count"></span>
-  <button type="button" class="icon" id="find-back" title="Previous (⇧⌘G)"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
-  <button type="button" class="icon" id="find-on" title="Next (⌘G)"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-  <button type="button" class="icon" id="find-close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <button type="button" class="icon" id="find-back" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+  <button type="button" class="icon" id="find-on" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button type="button" class="icon" id="find-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </form>`;
 const EDGE = 12, KEY = 'pdf-find-at';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

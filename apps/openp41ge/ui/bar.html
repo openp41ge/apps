@@ -146,7 +146,6 @@
 <div id="strip" data-tauri-drag-region></div>
 <div id="tabs"></div>
 <div id="stage"></div>
-<script src="tooltips.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -1318,7 +1317,7 @@ function drawTabs() {
       // A house, with no close button: Home stays.
       node.classList.add('home');
       node.innerHTML = ICONS.home;
-      node.title = 'Home';
+      node.setAttribute('aria-label', 'Home');
       node.addEventListener('click', () => showTab(t));
       row.append(node);
       continue;
@@ -1338,7 +1337,7 @@ function drawTabs() {
     title.textContent = isTopic(t) ? t.topic.name : first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
     // A topic's, with its icon and tint, saying what it is (the tab, not the cards' room: the
     // user's choice, 2026-12-22).
-    if (isTopic(t)) { node.classList.add('topic'); node.title = `Topic: ${t.topic.name}`; node.append(el('span', 'kind', ICONS.topic)); }
+    if (isTopic(t)) { node.classList.add('topic'); node.append(el('span', 'kind', ICONS.topic)); }
     node.append(...signal(t), title, close);
     node.addEventListener('click', () => showTab(t));
     // (A Playground's right-click: Convert to.)
@@ -1354,14 +1353,13 @@ function drawTabs() {
   // New tab: just after the last tab (the user's choice), empty (the user's choice, 2026-12-14):
   // its cards are pulled up from the foot.
   const plus = el('div', `new-tab${tabDrop?.fresh ? ' drop' : ''}`, ICONS.plus);
-  plus.title = 'New tab (⌘T)';
+  plus.setAttribute('aria-label', 'New tab');
   plus.addEventListener('click', openNewTab);
   row.append(plus, fill);
   // A new version in place of this one (the updater's): restarting opens it.
   if (updateReady) {
     const update = el('div', 'update');
     update.textContent = 'Restart to Update';
-    update.title = `openp41ge ${updateReady} is installed. Restarting opens it (your tabs and cards close).`;
     update.addEventListener('click', () => invoke('update_restart'));
     row.append(update);
   }
@@ -1654,7 +1652,6 @@ function signal(t) {
   const now = signalOf(t);
   if (!now) return [];
   const dot = el('span', `signal ${now.state}`, SIGNALS[now.state] ?? '<i></i>');
-  dot.title = now.says;
   dot.setAttribute('role', now.show ? 'button' : 'img');
   dot.setAttribute('aria-label', now.says);
   // (The tabs are drawn again as anything changes: it goes on from where it was.)
@@ -2124,7 +2121,6 @@ let appActive = true;
 listen('app-active', ({ payload }) => {
   appActive = payload.on;
   if (appActive) return;
-  dropTip();
   unlightDivider();
   cancelLight();
   if (edgeLit && !resizing) { edgeLit = null; soon(); }
@@ -2743,40 +2739,6 @@ function hold(event, move, up) {
 // dragged to the top would go, or, while a focus bar is dragged, the focus area and the sides
 // (fainter). Each rect is the board's: { x, y, w, h, faint }.
 let overlaid = 'none', overlayRects = [], overlayLine = null;
-// What a page's tooltip says (tooltips.js), and where its button is on the board, from its place in
-// that page. It goes once the pointer's off it, asked of the app, as a page isn't always told.
-let tip = null, tipWatch = null;
-function pageRect(view) {
-  const { W, H } = board();
-  if (view === 'main') return { x: 0, y: -TOP, w: W, h: H + TOP };
-  if (tab()?.page === view) return { x: 0, y: 0, w: W, h: H };
-  const f = lastFrames.find((o) => o.card.view === view || o.card.head === view);
-  return !f ? null : f.card.head === view ? { x: f.x, y: f.y, w: f.w, h: f.head } : { x: f.x, y: f.y + f.head, w: f.w, h: f.h - f.head };
-}
-function showTip(next) {
-  if (!next && !tip) return;
-  tip = next;
-  clearInterval(tipWatch);
-  if (tip) tipWatch = setInterval(async () => {
-    const of = tip, at = await invoke('pointer_at').catch(() => null);
-    if (!of || of !== tip || !at) return;
-    const x = at[0], y = at[1] - TOP, near = 4;
-    if (x < of.x - near || x > of.x + of.w + near || y < of.y - near || y > of.y + of.h + near) dropTip();
-  }, 120);
-  syncOverlay();
-}
-function dropTip() {
-  if (!tip) return;
-  window.__TAURI__.event.emitTo(tip.view, 'tip-gone', {});
-  showTip(null);
-}
-listen('tip', ({ payload: { view, text, box } }) => {
-  if (!text) { if (tip?.view === view) showTip(null); return; }
-  const r = appActive && !dragging && !resizing && pageRect(view);
-  if (!r) return;
-  const [a, b, c, d] = box;
-  showTip({ view, text, x: r.x + a * r.w, y: r.y + b * r.h, w: (c - a) * r.w, h: (d - b) * r.h });
-});
 function showOverlay(rects) {
   rects = (Array.isArray(rects) ? rects : rects ? [rects] : []).filter((r) => r.w >= 4 && r.h >= 4);
   const { W } = board();
@@ -2821,12 +2783,12 @@ function syncOverlay() {
   // resting, as its size changes then, so a window moved meanwhile has it on it again.)
   // (What's drawn goes behind the pill of new cards, as it shows: `cut`.)
   const cut = foot.up ? pillRect() : null;
-  const key = JSON.stringify([W, H, overReach, cut && [r(cut.x), r(cut.y), cut.w], overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)]), tip && [tip.text, r(tip.x), r(tip.y), r(tip.w), r(tip.h)]]);
+  const key = JSON.stringify([W, H, overReach, cut && [r(cut.x), r(cut.y), cut.w], overlayRects.map((o) => [r(o.x), r(o.y), r(o.w), r(o.h), !!o.faint, o.card]), lines.map((l) => [r(l.x), r(l.y), r(l.w), r(l.h)])]);
   if (key === overlaid) return;
   overlaid = key;
   const M = overReach, at = (o) => ({ ...o, x: o.x + M, y: o.y + M });
   invoke('handles_place', { places: [{ label: 'overlay', x: -M, y: TOP - M, w: W + 2 * M, h: H + 2 * M, shown: true }] });
-  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), tip: tip && at(tip), cut: cut && at(cut), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
+  window.__TAURI__.event.emitTo('overlay', 'overlay-draw', { rects: overlayRects.map(at), lines: lines.map(at), cut: cut && at(cut), board: { x: M, y: M, w: W, h: H, round: windowRadius } });
 }
 let overReach = OVER_PAST, overShrink = 0; // how far the overlay reaches past the board now
 // The focus area and the two sides, as the zone is dragged.
@@ -3390,7 +3352,7 @@ let atTop = footAtTop();
 const NEW_CARDS = { web: 'Web card', pdf: 'PDF card', note: 'Markdown card', table: 'Table card', diagram: 'Diagram card', code: 'Code card', thread: 'Thread card' };
 // `up`: the new cards are up; `lift`, how far (0 to 1, as the bar's dragged: `held`); `tall`, its
 // window has room for them (from before they rise until they've sunk); `gone`, the one pulled out.
-const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0, tip: 0 };
+const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0 };
 const pillWide = () => { const n = Object.keys(NEW_CARDS).length; return n * FOOT.card + (n - 1) * FOOT.gap + 2 * FOOT.inset; };
 // (In the board's points.)
 const pillRect = () => ({ x: (viewW() - pillWide()) / 2, y: atTop ? FOOT.up : board().H - FOOT.up - FOOT.pill, w: pillWide(), h: FOOT.pill });
@@ -3412,7 +3374,6 @@ const footY = (from) => (atTop ? TOP - FOOT.past + from : viewH() + FOOT.past - 
 addEventListener('storage', (event) => {
   if (event.key !== 'card-bar' || atTop === footAtTop()) return;
   atTop = footAtTop();
-  dropTip();
   tellFoot();
   soon();
 });
@@ -3426,9 +3387,6 @@ function footTall(on) {
 }
 function raise(up) {
   const was = foot.up;
-  // (What the bar does, said or about to be, goes as it opens, however it's opened, and a new card's
-  // name as it closes.)
-  if (up !== was) footSays(null);
   Object.assign(foot, { up, held: false, lift: up ? 1 : 0 });
   syncOverlay();
   if (up) {
@@ -3449,7 +3407,6 @@ function lower() {
   if (spread) return endSpread();
   if (!foot.up || foot.empty) return;
   raise(false);
-  dropTip();
   const card = cardOf(focusedCard);
   if (card) invoke('view_focus', { label: card.view });
 }
@@ -3485,7 +3442,7 @@ function barPress(y) {
     move(_, my) {
       const up = (y - my) * (atTop ? -1 : 1);
       if (done || (!moved && Math.abs(up) < 4)) return;
-      if (!moved) { moved = true; dropTip(); clearTimeout(foot.tip); }
+      if (!moved) moved = true;
       if (!from && !canRaise()) return;
       if (!from && up >= PULL_UP) { done = true; return raise(true); }
       if (from && -up >= PUSH_DOWN) { done = true; foot.held = false; return lower(); }
@@ -3507,13 +3464,7 @@ listen('foot-away', () => lower());
 // (Its window's points to the main window's.)
 const footBox = (b) => ({ x: footFrame().x + b.x, y: footY(b.from), w: b.w, h: b.h });
 listen('foot-grab', ({ payload }) => { if (!pull) follow(startPull(payload.type, footBox(payload.box), footFrame().x + payload.x, footY(payload.from))); });
-// The pointer on it: nothing under it stays lit (`foot-hover`, from its tracking area), and it says
-// what it does after a moment, as a button's tooltip does.
-function footSays(text, box) {
-  clearTimeout(foot.tip);
-  if (tip?.view === 'foot') showTip(null);
-  if (text) foot.tip = setTimeout(() => { if (appActive && !dragging && !pull && !foot.held) showTip({ view: 'foot', text, x: box.x, y: box.y - TOP, w: box.w, h: box.h }); }, 450);
-}
+// The pointer on it: nothing under it stays lit (`foot-hover`, from its tracking area).
 // (The tracking area is its whole window's: while the pointer's in that, where it is is asked for.)
 let overIt = false, askingIt = false;
 listen('foot-hover', async ({ payload }) => {
@@ -3532,16 +3483,11 @@ function footHover(on) {
   if (foot.hover === on) return;
   foot.hover = on;
   tellFoot();
-  if (!foot.hover) { if (!foot.up) footSays(null); return; }
+  if (!foot.hover) return;
   unlightDivider();
   cancelLight();
   if (edgeLit && !resizing) { edgeLit = null; soon(); }
-  if (!foot.up && !foot.tall) footSays(`See all your cards (⇧⌘\\)\nPull ${atTop ? 'down' : 'up'} for a new one (⌘N)`, { ...footRect(), h: GAP });
 }
-listen('foot-near', ({ payload }) => {
-  const name = NEW_CARDS[payload.type];
-  footSays(name, name && footBox(payload.box));
-});
 async function watchFoot() {
   let last = '';
   while (foot.up) {
@@ -3616,7 +3562,6 @@ function toggleSpread() {
   const t = tab();
   if (spread) return endSpread();
   if (!t || t.page || !t.cards.length || t.mode !== 'focus' || dragging || holding || pull || resizing) return;
-  dropTip();
   closeMenu();
   cancelLight();
   edgeLit = null;
@@ -3634,7 +3579,6 @@ function comeOut(t, id) {
 function endSpread(pick = null) {
   const t = tab(), was = spread;
   if (!was) return;
-  dropTip();
   glide(t, () => {
     spread = null;
     const card = pick && cardOf(pick);
@@ -3763,8 +3707,6 @@ const PULL_OUT = 24, GIVE = 20;
 function startPull(type, box, x, y) {
   let out = false, moved = false, give = 0;
   const say = (y, type = null) => window.__TAURI__.event.emitTo('foot', 'foot-give', { type, y });
-  dropTip();
-  clearTimeout(foot.tip);
   say(0, type);
   return {
     move(mx, my) {

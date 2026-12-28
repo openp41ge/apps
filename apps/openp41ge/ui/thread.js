@@ -27,7 +27,7 @@ function putAway(ai, away) {
 for (const b of document.querySelectorAll('.tell')) b.addEventListener('click', () => { const its = thread ? tab?.ai ?? thread.ai : ai; putAway(its, !isAway(its)); });
 addEventListener('storage', (e) => { if (e.key?.startsWith('thread-notice-away-')) { showAi(); if (thread) showWho(); } });
 function sharing(where, ai, list) {
-  const words = el('span'), shut = Object.assign(el('button', 'shut'), { type: 'button', title: 'Put this away (the ⓘ below brings it back)', innerHTML: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' });
+  const words = el('span'), shut = Object.assign(el('button', 'shut'), { type: 'button', ariaLabel: 'Put this away (the ⓘ below brings it back)', innerHTML: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' });
   shut.setAttribute('aria-label', 'Put this away');
   shut.addEventListener('click', () => putAway(ai, true));
   where.innerHTML = TRIANGLE;
@@ -126,7 +126,6 @@ function noteLine(d) {
 function offerLine(m, d) {
   const box = el('div', 'did drafted offer'), keep = el('button', 'small go', 'Keep as a Card');
   keep.type = 'button';
-  keep.title = `Keep “${d.title}” as a card in this topic`;
   box.append(el('span', '', `“${d.title}”, as a card`), keep);
   keep.addEventListener('click', async () => {
     keep.disabled = true;
@@ -158,7 +157,6 @@ function repoAskLine(m, d) {
   };
   const refuse = el('button', 'small', 'Refuse'), allow = el('button', 'small go', 'Allow');
   for (const [b, yes] of [[refuse, false], [allow, true]]) { b.type = 'button'; b.addEventListener('click', () => decide(yes)); }
-  allow.title = `Download ${d.from} and open it`;
   row.append(refuse, allow);
   box.append(row);
   return box;
@@ -292,7 +290,7 @@ async function showList() {
     const go = () => invoke('thread_get', { id: t.id }).then(open, (error) => { showList(); $('problem').textContent = `${error}`; });
     row.addEventListener('click', go);
     row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); } });
-    const bin = Object.assign(el('button', 'bin'), { innerHTML: BIN, title: 'Delete the thread' });
+    const bin = Object.assign(el('button', 'bin'), { innerHTML: BIN, ariaLabel: 'Delete the thread' });
     bin.addEventListener('click', (e) => {
       e.stopPropagation();
       // Asked first, in its row.
@@ -360,7 +358,7 @@ const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 function showAbout(where, among = null) {
   if (!about) return where.replaceChildren();
   const pages = about.parts.map((p) => p.page), head = el('header');
-  const go = Object.assign(el('button', 'where', about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button', title: `Show it in the ${KIND_NAMES[about.kind] ?? 'PDF'}` });
+  const go = Object.assign(el('button', 'where', about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button' });
   go.addEventListener('click', () => inPdf(go, false));
   head.append(el('b', '', 'About'), go);
   // Cells of a table, among the rows round them (cells.js).
@@ -383,8 +381,7 @@ function showAbout(where, among = null) {
     }));
   }
   if (thread) {
-    const more = Object.assign(el('button', 'another'), { type: 'button', title: 'Start another thread about this', innerHTML: PLUS });
-    more.setAttribute('aria-label', more.title);
+    const more = Object.assign(el('button', 'another'), { type: 'button', ariaLabel: 'Start another thread about this', innerHTML: PLUS });
     more.addEventListener('click', () => inPdf(go, true));
     head.append(more);
   }
@@ -484,7 +481,6 @@ function show(t) {
     const box = el('div', 'trouble'), again = el('button', 'small', 'Try Again');
     again.addEventListener('click', () => { again.disabled = true; invoke('thread_retry', { id: t.id }).catch(() => { again.disabled = false; }); });
     box.append(el('span', '', words), again);
-    box.title = problem ?? '';
     return box;
   };
   const how = (m) => {

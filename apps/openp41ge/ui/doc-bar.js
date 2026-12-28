@@ -22,13 +22,13 @@ const GAP = 12; // the least space between the draft's button and the middle
 const ROW = `<div id="bar" role="toolbar" aria-label="Document" hidden>
   <div class="capsule"><button id="draft" aria-haspopup="menu" aria-expanded="false" aria-controls="drafts" hidden><span id="draft-label"></span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><button class="words" id="to-preview" hidden>Switch to draft preview</button></div>
   <div class="capsule" id="view-controls" role="group" aria-label="Zoom and pages">
-    <button class="icon" id="zoom-out" title="Zoom out (⌘−)" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
-    <button id="zoom-reset" title="Back to the fitted size (⌘0)">100%</button>
-    <button class="icon" id="zoom-in" title="Zoom in (⌘+)" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+    <button class="icon" id="zoom-out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button id="zoom-reset">100%</button>
+    <button class="icon" id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
     <span id="layout-divider" hidden></span>
-    <button class="icon" id="layout-two" title="Two pages side by side" aria-label="Two pages side by side" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button>
-    <button class="icon" id="layout-board" title="Board: the rows as cards, by a choice column" aria-label="Board" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg></button>
-    <button class="icon" id="layout-book" title="Book: facing pages, as printed" aria-label="Book: facing pages, as printed" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
+    <button class="icon" id="layout-two" aria-label="Two pages side by side" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="7.5" height="14" rx="1.5"/></svg></button>
+    <button class="icon" id="layout-board" aria-label="Board" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg></button>
+    <button class="icon" id="layout-book" aria-label="Book: facing pages, as printed" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M12 7v13"/><path d="M3 18a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
   </div>
   <div class="capsule" id="deciding" hidden><button class="words" id="to-decide" aria-haspopup="menu" aria-expanded="false" aria-controls="suggestions"></button></div>
   <div class="capsule" id="preview-controls" role="group" aria-label="Draft preview" hidden>
@@ -59,7 +59,6 @@ export function createDocBar({ draft, variation: chosen, act, goTo, compare, com
       const { doc, variation, n, preview } = shown, which = preview ? 'Draft preview' : nameOf(n, variation.drafts.length - 1);
       // (A variation other than the original is named before the draft.)
       label.textContent = variation.id === 'original' ? which : `${variation.name} · ${which}`;
-      button.title = (preview ? variation.preview : variation.drafts[n]).summary || (n ? doc.name : `${doc.name}, as it was added`);
     }
     const preview = !!shown?.preview;
     $('to-preview').hidden = preview || !shown?.variation.preview;
@@ -151,7 +150,6 @@ export function createDocBar({ draft, variation: chosen, act, goTo, compare, com
     const left = all.filter((s) => s.state === 'open').length;
     deciding.hidden = !left;
     toDecide.textContent = `${left} to decide`;
-    toDecide.title = 'Your AI’s suggestions still to accept or reject';
     showList(!list.hidden && !!left);
     place();
   }

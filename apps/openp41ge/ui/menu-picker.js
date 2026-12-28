@@ -66,10 +66,6 @@ export function createMenuPicker({ options, value, onChoose = () => {}, icon = '
         pill.textContent = option.detail;
         item.append(pill);
       }
-      if (option.title) {
-        item.title = option.title;
-        item.dataset.tipSide = 'right';
-      }
       item.addEventListener('click', () => {
         setOpen(false);
         button.focus();
@@ -86,7 +82,6 @@ export function createMenuPicker({ options, value, onChoose = () => {}, icon = '
     value = next;
     const chosen = options.find((option) => option.id === value);
     text.textContent = chosen?.label ?? '';
-    button.title = chosen?.title ?? '';
     button.setAttribute('aria-label', ariaLabel(chosen?.label ?? ''));
     items.forEach((item, i) => item.setAttribute('aria-checked', String(options[i].id === value)));
   }

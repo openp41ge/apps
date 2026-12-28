@@ -167,16 +167,15 @@
 <body>
 <main>
   <form class="search" id="go">
-    <div class="engine" id="engine" title="Search with…"><img alt=""><svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg></div>
+    <div class="engine" id="engine" aria-label="Search with…"><img alt=""><svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg></div>
     <input id="address" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
     <div class="menu" id="engines" hidden></div>
   </form>
-  <h2 class="with-add">Favourites<button class="add-fav" id="add-fav" title="Add a favourite" aria-label="Add a favourite"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></h2>
+  <h2 class="with-add">Favourites<button class="add-fav" id="add-fav" aria-label="Add a favourite"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></h2>
   <div class="strip" id="strip"><div class="track"></div></div>
   <section id="overview" hidden><div class="titles"><h2>Tabs</h2><button class="new" id="new-tab"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>New Tab</button></div><p class="no-tabs" id="no-tabs" hidden>No tabs open</p><div class="tabs" id="tiles"></div></section>
   <section id="last" hidden><div class="titles"><h2>Recently</h2></div><div class="tabs" id="last-tiles"></div><button class="more-last" id="more-last" hidden></button></section>
 </main>
-<script src="tooltips.js"></script>
 <script src="sites.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
@@ -213,7 +212,7 @@ function showEngine() {
   const img = engineButton.querySelector('img');
   img.removeAttribute('src');
   setIcon(img, engine.home);
-  engineButton.title = `Search with ${engine.name}`;
+  engineButton.setAttribute('aria-label', `Search with ${engine.name}`);
   document.getElementById('address').placeholder = `Search ${engine.name} or enter an address`;
 }
 for (const e of ENGINES) {
@@ -320,18 +319,17 @@ function tile(i) {
   }
   const edit = el('div', 'edit');
   edit.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-  edit.title = `Edit ${name}`;
+  edit.setAttribute('aria-label', `Edit ${name}`);
   edit.addEventListener('click', (event) => { event.stopPropagation(); editing = index; adding = false; redraw(); });
   const remove = el('div', 'remove');
   remove.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  remove.title = `Delete ${name}`;
+  remove.setAttribute('aria-label', `Delete ${name}`);
   remove.addEventListener('click', (event) => {
     event.stopPropagation();
     favourites = favourites.filter((f) => f.url !== url);
     saveFavourites();
   });
   node.append(ico, el('div', 'name', name), el('div', 'host', hostOf(url)), edit, remove);
-  node.title = url;
   node.dataset.fav = i - (adding ? 1 : 0);
   node.addEventListener('click', () => { if (!justDragged && editing !== index) open({ kind: 'web', url }); });
   return node;
@@ -550,11 +548,10 @@ if (HOME) {
     if (t.cards.length > 1) label.append(el('span', 'count', `${t.cards.length} cards`));
     const close = el('div', 'close');
     close.innerHTML = '<svg viewBox="0 0 16 16" width="10" height="10"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-    close.title = closeTitle;
+    close.setAttribute('aria-label', closeTitle);
     close.addEventListener('click', (event) => { event.stopPropagation(); onClose(); });
     tile.append(board, label);
     if (onClose) tile.append(close);
-    tile.title = t.cards.map((c) => c.title).join('\n');
     tile.addEventListener('click', onOpen);
     return tile;
   }

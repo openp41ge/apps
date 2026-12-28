@@ -88,8 +88,7 @@ function showKey(items) {
   const dress = () => {
     keyEl.classList.toggle('small', keySmall);
     size.innerHTML = keySmall ? ICON_BIG : ICON_SMALL;
-    size.title = keySmall ? 'Open the key' : 'Minimise the key';
-    size.setAttribute('aria-label', size.title);
+    size.setAttribute('aria-label', keySmall ? 'Open the key' : 'Minimise the key');
   };
   size.addEventListener('click', () => {
     keySmall = !keySmall;
@@ -218,7 +217,6 @@ for (const view of ['before', 'after']) {
   const b = el('button', '', view === 'before' ? 'Before' : 'After');
   b.type = 'button';
   b.dataset.view = view;
-  b.title = view === 'before' ? 'Every change as it was before' : 'Every change as it is in the draft preview';
   b.addEventListener('click', () => setAll(view));
   all.append(b);
 }

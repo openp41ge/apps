@@ -347,7 +347,7 @@ function addLink(p, link, viewport) {
   if (link.url && !/^(https?|openp41ge):/i.test(link.url)) return;
   const [x1, y1] = onPage(viewport, link.rect[0], link.rect[1]), [x2, y2] = onPage(viewport, link.rect[2], link.rect[3]);
   const a = el('div', 'link');
-  a.title = link.url ?? `Page ${link.page + 1}`;
+  a.setAttribute('aria-label', link.url ?? `Page ${link.page + 1}`);
   if (link.url) a.dataset.address = link.url; // (for its right-click menu: main.rs's `menus`)
   const share = (v, of) => `${(v / of) * 100}%`;
   Object.assign(a.style, { left: share(Math.min(x1, x2), p.w), top: share(Math.min(y1, y2), p.h), width: share(Math.abs(x2 - x1), p.w), height: share(Math.abs(y2 - y1), p.h) });
@@ -582,7 +582,7 @@ function markThreads(p) {
     spot.left = Math.min(spot.left, box.right - size - 4);
     taken.push(spot);
     const button = boxOver(p, { ...spot, right: spot.left + size, bottom: spot.top + size }, 'to-thread'), open = el('button', 'to-thread');
-    Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, title: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
+    Object.assign(open, { innerHTML: state ? SUGGESTION[state].icon : BUBBLE, ariaLabel: state ? `${state === 'open' ? 'Suggestion' : `${SUGGESTION[state].name} suggestion`}: ${t.title}` : `Open the thread: ${t.title}` });
     if (state) open.classList.add('suggested', state);
     open.classList.toggle('shown', shownThreads.has(t.id));
     open.dataset.thread = t.id;
@@ -596,7 +596,7 @@ function markThreads(p) {
       const at = { left: Math.min(next, box.right - size - 4), top: spot.top };
       taken.push(at);
       const place = boxOver(p, { ...at, right: at.left + size, bottom: at.top + size }, 'to-card'), card = el('button', 'to-card');
-      Object.assign(card, { type: 'button', innerHTML: CARD, title: `Open the card: ${c.title}` });
+      Object.assign(card, { type: 'button', innerHTML: CARD, ariaLabel: `Open the card: ${c.title}` });
       for (const k of ['left', 'top', 'width', 'height']) card.style[k] = place.style[k];
       card.addEventListener('click', () => emitTo('main', 'draft-open', { doc: c.doc }));
       p.el.append(card);

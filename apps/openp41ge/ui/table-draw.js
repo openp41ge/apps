@@ -43,7 +43,6 @@ export function cellOf(column, value, names, go) {
         if (name === undefined) { chips.append(node('span', 'pill plain gone-to', names ? 'Not there' : id)); continue; }
         const chip = node('button', 'pill', name || 'Untitled');
         chip.type = 'button';
-        chip.title = `Open “${name || 'Untitled'}”`;
         chip.addEventListener('click', () => go?.(column.table, id));
         chips.append(chip);
       }
@@ -118,7 +117,6 @@ export function drawCompared(before, after, names) {
       const name = th.querySelector('.name');
       if (c.renamed) name.replaceChildren(mark(node('del', '', c.was.name), 'removed'), mark(node('ins', '', c.it.name), 'added'));
       else name.replaceWith(mark(node('ins', 'name', c.it.name), 'added'));
-      th.title = c.retyped ? (c.it.type === 'choice' ? `Its options were ${list(c.was, 'options').join(', ')}` : 'It links to another table now') : '';
       byColumn[i].push(...th.querySelectorAll('.change'));
     }
     line.append(th);

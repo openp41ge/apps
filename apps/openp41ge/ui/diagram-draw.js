@@ -117,7 +117,6 @@ function canvas() {
       else Object.assign(row.style, { left: `${x}px`, width: `${w}px`, top: `${at === 'top' ? y + 4 : y + h - 26}px` });
       const sign = el('span', `sign ${signOf(item)}`);
       sign.append(el('b', '', item.mark.sign), ...(word ? [{ '+': 'Added', '−': 'Removed', '~': 'Changed' }[item.mark.sign]] : []));
-      sign.title = { '+': 'Added in the draft preview', '−': 'Removed in the draft preview', '~': 'Changed in the draft preview' }[item.mark.sign];
       row.append(sign, switchOf(item, onView));
       things.append(row);
     },
@@ -138,7 +137,6 @@ function switchOf(item, onView) {
     const b = el('button', '', v[0].toUpperCase() + v.slice(1));
     b.type = 'button';
     b.setAttribute('aria-pressed', String(v === item.view));
-    b.title = { before: 'As it was before', after: 'As it is in the draft preview', changed: 'What changed in its words' }[v];
     b.addEventListener('click', (e) => { e.stopPropagation(); onView(item.id, v); });
     seg.append(b);
   }
@@ -280,7 +278,6 @@ function drawFlow(d, c, cmp, onView) {
     if (shape === 'decision') box.append(svgDiamond(), words(n, 'label', 'label'));
     else box.append(words(n, 'label', 'label'));
     if (shape === 'step' && (n.it.description || n.mark?.before?.description)) box.append(words(n, 'description', 'about'));
-    if (n.it.description && shape !== 'step') box.title = n.it.description;
   }
   c.size(PAD * 2 + cols * CW + LANES, PAD * 2 + rows * CH);
   return [
@@ -506,13 +503,12 @@ function drawTree(d, c, cmp, onView, { folded = new Set(), onFold = () => {} } =
           const fold = el('button', `fold${shut ? ' shut' : ''}`);
           fold.type = 'button';
           fold.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-          fold.title = shut ? `Show the ${count(n.id)} under it` : 'Fold what’s under it';
+          fold.setAttribute('aria-label', shut ? `Show the ${count(n.id)} under it` : 'Fold what’s under it');
           fold.setAttribute('aria-expanded', String(!shut));
           fold.addEventListener('click', (e) => { e.stopPropagation(); onFold(n.id); });
           box.append(fold);
         }
         const label = words(n, 'label', 'label');
-        label.title = n.it.label ?? '';
         box.append(label);
         if (has && shut) box.append(el('span', 'count', `${count(n.id)}`));
       });

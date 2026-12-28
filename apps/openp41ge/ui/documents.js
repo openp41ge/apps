@@ -167,7 +167,7 @@ function column(key, title, sorts, fill, { tools = [] } = {}) {
     c.el.append(c.head, c.tools, c.list);
     columns.set(key, c);
   }
-  c.name.textContent = c.title.title = title;
+  c.name.textContent = title;
   c.el.setAttribute('aria-label', title);
   const at = c.list.scrollTop;
   c.list.replaceChildren();
@@ -177,7 +177,6 @@ function column(key, title, sorts, fill, { tools = [] } = {}) {
 }
 function tool(name, label, act) {
   const b = el('button', 'tool');
-  b.title = label;
   b.setAttribute('aria-label', label);
   b.append(icon(name));
   b.addEventListener('click', act);
@@ -193,7 +192,6 @@ function row(list, { glyph, title, pill, meta, summary, pressed = false, leads =
   const arrow = icon(leads ? 'arrow' : 'open');
   arrow.classList.add('arrow');
   r.append(arrow);
-  r.title = title;
   r.dataset.leads = leads;
   r.setAttribute('aria-pressed', pressed);
   r.addEventListener('click', act);

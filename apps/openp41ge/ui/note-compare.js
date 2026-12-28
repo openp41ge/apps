@@ -73,7 +73,7 @@ export function markChanges(before, after) {
   }
   // One changed into the other: false if there's no showing it within, so it's one gone and one new.
   function blend(x, y) {
-    if (x.tagName === 'INPUT') { y.title = y.checked ? 'Ticked' : 'No longer ticked'; changes.push([mark(y, 'added')]); return true; }
+    if (x.tagName === 'INPUT') { y.setAttribute('aria-label', y.checked ? 'Ticked' : 'No longer ticked'); changes.push([mark(y, 'added')]); return true; }
     if (isLeaf(x)) return words(x, y);
     if (x.tagName === 'TABLE' && kids(x)[0]?.childNodes.length !== kids(y)[0]?.childNodes.length) return false;
     if (x.tagName !== 'TR') return merge(x, y);
@@ -110,7 +110,7 @@ export function markChanges(before, after) {
     const put = (t, into) => {
       if (last?.into !== into || last.chain !== t.chain) {
         let at = into;
-        for (const c of t.chain) { const one = node(c.tagName.toLowerCase(), c.className); if (c.dataset?.to) { one.dataset.to = c.dataset.to; one.title = c.title; } at.append(one); at = one; }
+        for (const c of t.chain) { const one = node(c.tagName.toLowerCase(), c.className); if (c.dataset?.to) one.dataset.to = c.dataset.to; at.append(one); at = one; }
         last = { into, chain: t.chain, at };
       }
       last.at.append(t.it ?? t.data);
