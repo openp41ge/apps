@@ -92,3 +92,20 @@ test("a fork inside another fork's way is shown too, the innermost way its parts
   assert.deepEqual(waysOf(parts, {}, { '#2': 1 }).parts.map((x) => x.from), [1, 2, 3, 30, 5]);
   assert.deepEqual(waysOf(parts, {}, { '#0': 1 }).parts.map((x) => x.from), [1, 20, 5]);
 });
+
+// A thread's code card (code-ref.js): levels of statements, stepped into, picked whole.
+import { levelPath, partsOf, rowsOver, shownLines } from '../ui/code-ref.js';
+test('code is picked a statement at a time, at the level that holds it', () => {
+  // (1 const a; 2–8 a for loop, its block 3–7 holding an if, 4–6, whose block is 5.)
+  const inner = [{ f: 5, t: 5, in: [] }];
+  const loop = [{ f: 3, t: 3, in: [] }, { f: 4, t: 6, in: [{ f: 5, t: 5, rows: inner }] }, { f: 7, t: 7, in: [] }];
+  const top = [{ f: 1, t: 1, in: [] }, { f: 2, t: 8, in: [{ f: 3, t: 7, rows: loop }] }];
+  assert.equal(levelPath(top, 5, 5).length, 3);
+  assert.equal(levelPath(top, 3, 4).at(-1).rows, loop);
+  assert.equal(levelPath(top, 1, 3).length, 1);
+  assert.deepEqual(rowsOver(loop, 4, 7), [1, 2]);
+  const lines = ['a', 'for', 'x', 'if', 'go', '}', 'y', '}'];
+  assert.deepEqual(partsOf(loop, new Set([2, 0]), lines, 'f.ts'), [{ file: 'f.ts', from: 3, to: 3, text: 'x' }, { file: 'f.ts', from: 7, to: 7, text: 'y' }]);
+  assert.deepEqual(partsOf(loop, new Set([1, 0]), lines, 'f.ts'), [{ file: 'f.ts', from: 3, to: 6, text: 'x\nif\ngo\n}' }]);
+  assert.deepEqual(shownLines(top[1]).map((s) => s.n ?? 'fold'), [2, 'fold', 8]);
+});

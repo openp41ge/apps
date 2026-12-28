@@ -7,6 +7,7 @@ import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
 import { FILE_COLOURS, FLOW_COLOURS, WAY_COLOURS, cameFrom, codeRows, filesOf, gutter, paint, seenParts, shades, stack, waysOf, yOfLine } from './code-lay.js';
 import { pinches } from './zoom.js';
+import { longPress } from './press.js';
 
 const { invoke } = window.__TAURI__.core;
 const { emitTo, listen } = window.__TAURI__.event;
@@ -513,6 +514,7 @@ function draw() {
   laid = { tops, els, columns, topH, height, titleMid };
   links();
   mark();
+  markAsked();
   same = null;
   drawPicked();
   fitSizer();
@@ -716,6 +718,91 @@ function showSame(now) {
   }
 }
 document.addEventListener('selectionchange', () => { showSame(sameAt()); drawPicked(); });
+
+// A thread about some of the code, by a long press (the user's choice, 2026-12-28): on a name, about
+// that name; elsewhere on a line, its statement; on a part's explanation or title, the whole part.
+// Its card (code-ref.js) picks whole statements, a level at a time, from there.
+const NOT_NAMES = new Set(['com', 'str', 'esc', 'pun', 'op', 'num', 're']);
+function pressedAt(target) {
+  const part = target?.closest?.('.part'), file = part?.closest('.col')?.getAttribute('aria-label');
+  const p = part && data?.code.parts[+part.dataset.n];
+  if (!p || !file || DRAFT) return null;
+  const row = target.closest('.code > div[data-n]');
+  if (row) {
+    const n = +row.dataset.n, line = row.querySelector('.t'), tok = target.closest('.t > span');
+    let token = null;
+    if (tok && !NOT_NAMES.has(tok.className.replace(/^k-/, '')) && /\w/.test(tok.textContent)) {
+      let start = 0;
+      for (const c of line.childNodes) { if (c === tok) break; start += c.textContent.length; }
+      token = { line: n, start, end: start + tok.textContent.length, text: tok.textContent };
+    }
+    return { file, from: n, to: n, token, on: (tok ?? line).getBoundingClientRect() };
+  }
+  if (target.closest('.code')) return null; // (a gap, or a fold)
+  return { file, from: p.from, to: p.to, token: null, on: part.getBoundingClientRect() };
+}
+function askAbout(at) {
+  const { file, from, to, token, on } = at, lines = data.files[file]?.lines ?? {};
+  lastPress = at;
+  const text = Array.from({ length: to - from + 1 }, (_, k) => lines[from + k] ?? '').join('\n');
+  pressed = [{ file, from, to, token }];
+  markAsked();
+  emitTo('main', 'passage-open', { view: VIEW, wide: innerWidth, on: { left: on.left, right: on.right, top: on.top, bottom: on.bottom }, thread: null,
+    take: { from: VIEW, about: { doc: DOC, kind: 'code', title: data.code.title ?? 'Code', repo: data.code.repo ?? REPO, commit: data.code.commit ?? COMMIT, parts: [{ file, from, to, text, ...(token && { token }) }] },
+      among: { code: { id: DOC, file, from, to, token } } } });
+}
+if (DOC) longPress({
+  view: VIEW, on: cols,
+  can: (down) => !down.target.closest?.('button, .way-lane, .fmap, a'),
+  highlighted: () => null,
+  guess: (x, y, target) => pressedAt(target),
+  picked: (at) => askAbout(at),
+});
+// What a thread being started is about (`pressed`), marked in the card: its lines, and the name if it's about one.
+let pressed = null;
+function markAsked() {
+  for (const e of stage.querySelectorAll('.asked, .asked-name')) e.classList.remove('asked', 'asked-name', 'asked-first', 'asked-last');
+  for (const a of pressed ?? []) {
+    const col = [...stage.querySelectorAll('.col')].find((c) => c.getAttribute('aria-label') === a.file);
+    for (const row of col?.querySelectorAll('.code > div[data-n]') ?? []) {
+      const n = +row.dataset.n;
+      if (n < a.from || n > a.to) continue;
+      if (a.token) {
+        if (n !== a.token.line) continue;
+        let at = 0;
+        for (const c of row.querySelector('.t').childNodes) { if (at === a.token.start && c.nodeType === 1) { c.classList.add('asked-name'); break; } at += c.textContent.length; }
+        continue;
+      }
+      row.classList.add('asked');
+      if (n === a.from || !row.previousElementSibling?.classList.contains('asked')) row.classList.add('asked-first');
+    }
+    for (const row of col?.querySelectorAll('.code > div.asked') ?? []) if (!row.nextElementSibling?.classList.contains('asked')) row.classList.add('asked-last');
+  }
+}
+// (Asked again once the card's back from filling the window, from where it was pressed, in sight.)
+let lastPress = null;
+listen('passage-again', ({ payload }) => {
+  if (payload.view !== VIEW || !lastPress) return;
+  const c = mapped.find((x) => x.file === lastPress.file);
+  if (c) scrollToY(yOfLine(c.spans, lastPress.token?.line ?? lastPress.from) - viewRange().h / 3);
+  requestAnimationFrame(() => {
+    const row = [...stage.querySelectorAll('.col')].find((x) => x.getAttribute('aria-label') === lastPress.file)?.querySelector(`.code > div[data-n="${lastPress.token?.line ?? lastPress.from}"]`);
+    askAbout({ ...lastPress, on: (row ?? cols).getBoundingClientRect() });
+  });
+});
+listen('passage-moved', ({ payload }) => { if (payload.view === VIEW) { pressed = payload.parts; markAsked(); } });
+listen('passage-done', ({ payload }) => { if (payload.view === VIEW) { pressed = null; markAsked(); } });
+// Its place, asked of a thread about it: the card in front, its first line in sight, marked.
+listen('passage-show', ({ payload }) => {
+  if (payload.doc !== DOC || payload.kind !== 'code') return;
+  window.__TAURI__.event.emit('passage-here', { card: payload.card });
+  emitTo('main', 'card-front', { view: VIEW });
+  const [p] = payload.parts, c = mapped.find((x) => x.file === p.file);
+  if (c) { scrollToY(yOfLine(c.spans, p.token?.line ?? p.from) - viewRange().h / 3); showView(); }
+  asked = payload.parts;
+  markAsked();
+  setTimeout(() => { asked = null; markAsked(); }, 2500);
+});
 
 // What's picked out of the code, drawn as the old code editor drew it (the user's ask, 2026-12-28;
 // its selection-renderer.ts, as VS Code's): each line's stretch to its text's end, a character more

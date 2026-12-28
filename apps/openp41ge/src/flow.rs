@@ -119,7 +119,9 @@ impl<'a> File<'a> {
 
   /// The last line of the statement a line starts: on until a line ends with every bracket closed
   /// and nothing to go on with (a trailing operator, or a next line that starts with one).
-  pub fn statement_end(&self, line: usize) -> usize {
+  pub fn statement_end(&self, line: usize) -> usize { self.statement_end_within(line, 300) }
+  /// The same, however far on it goes (a class's).
+  fn statement_end_within(&self, line: usize, most: usize) -> usize {
     let mut depth = 0i32;
     let mut last = line;
     let mut tail = "";
@@ -127,16 +129,70 @@ impl<'a> File<'a> {
       let l = self.line_of(t.start);
       let w = self.word(t);
       if l > last {
-        let goes_on = matches!(tail, "," | "." | "=" | "+" | "-" | "*" | "/" | "&&" | "||" | "??" | "?" | ":" | "=>" | "|" | "&" | "(" | "[" | "{")
-          || matches!(w, "." | "?." | "?" | ":" | "&&" | "||" | "??" | "+" | "|" | ")" | "]" | "}");
+        // (A type's arguments over lines, `extends Base<` to `> {`, go on too: a class's header
+        // ended there, so its body wasn't one statement, the user's find, 2026-12-28.)
+        let goes_on = matches!(tail, "," | "." | "=" | "+" | "-" | "*" | "/" | "&&" | "||" | "??" | "?" | ":" | "=>" | "|" | "&" | "(" | "[" | "{" | "<")
+          || matches!(w, "." | "?." | "?" | ":" | "&&" | "||" | "??" | "+" | "|" | ")" | "]" | "}" | ">");
         if depth <= 0 && !goes_on { return last; }
-        if l > line + 300 { return last; }
+        if l > line.saturating_add(most) { return last; }
         last = l;
       }
       if t.kind != Kind::Comment { tail = w; }
       match w { "(" | "[" | "{" | "${" | "#{" => depth += 1, ")" | "]" | "}" => depth -= 1, _ => {} }
     }
     last
+  }
+
+  /// The file's statements, level by level, for a thread about some of its code (the user's choice,
+  /// 2026-12-28: picked as whole statements at one level, stepping into a block or back out of it,
+  /// rather than a passage's pins): each row { f, t (its first and last lines), in: the blocks in it,
+  /// each { f, t (the lines inside its brackets, or a line ending ":"'s indented ones), rows } }.
+  pub fn levels(&self) -> Value { self.level(1, self.lines.len(), 0) }
+  fn level(&self, from: usize, to: usize, depth: usize) -> Value {
+    let mut rows = Vec::new();
+    let mut n = from;
+    while n <= to {
+      let t = self.line(n).trim();
+      if t.is_empty() || is_closing(t) { n += 1; continue; }
+      // (Comments run on into the statement they're over.)
+      let start = n;
+      while n < to && is_comment(self.line(n).trim()) { n += 1; }
+      let lead = self.line(n).trim();
+      let end = if lead.ends_with(':') && !lead.contains('{') { self.indented_end(n) } else { self.statement_end_within(n, usize::MAX) }.clamp(n, to);
+      let kids: Vec<Value> = if depth >= 16 { vec![] } else { self.blocks(n, end).into_iter().map(|(f, t)| json!({ "f": f, "t": t, "rows": self.level(f, t, depth + 1) })).collect() };
+      rows.push(json!({ "f": start, "t": end, "in": kids }));
+      n = end + 1;
+    }
+    Value::Array(rows)
+  }
+  /// The last line indented further than a line, after it.
+  fn indented_end(&self, line: usize) -> usize {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let own = indent(self.line(line));
+    let mut end = line;
+    for n in line + 1..=self.lines.len() { let l = self.line(n); if l.trim().is_empty() { continue; } if indent(l) > own { end = n; } else { break; } }
+    end
+  }
+  /// The blocks a statement on lines from..=to holds, outermost: the lines inside each pair of braces
+  /// with lines between them (by tokens: none in a string or comment counts), or with none, a line
+  /// ending ":"'s indented lines.
+  fn blocks(&self, from: usize, to: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let (mut depth, mut inside, mut opened) = (0, 0, 0);
+    for t in self.tokens_from(from) {
+      let l = self.line_of(t.start);
+      if l > to { break; }
+      if !matches!(t.kind, Kind::Punctuation | Kind::Operator) { continue; }
+      match self.word(t) {
+        "${" | "#{" => inside += 1,
+        "}" if inside > 0 => inside -= 1,
+        "{" => { if depth == 0 { opened = l; } depth += 1; }
+        "}" if depth > 0 => { depth -= 1; if depth == 0 && l > opened + 1 { out.push((opened + 1, l - 1)); } }
+        _ => {}
+      }
+    }
+    if out.is_empty() && self.line(from).trim_end().ends_with(':') && to > from { out.push((from + 1, to)); }
+    out
   }
 
   /// The nearest declaration holding a line (not one on it): its line and name.
@@ -156,6 +212,9 @@ const NOT_NAMES: &[&str] = &["if", "for", "while", "switch", "catch", "with", "r
 /// What a line declares, a function, method or class, in the languages read: function n, fn n, def
 /// n, func n / func (r T) n, class n, a method (n(...) { at a line's start, or n(...): T {), or
 /// n = (...) =>, n = function, n: function.
+/// A line that only closes what's open (`}`, `})`, `end`): part of the statement before.
+fn is_closing(t: &str) -> bool { t == "end" || t.chars().all(|c| matches!(c, '}' | ')' | ']' | ';' | ',')) }
+fn is_comment(t: &str) -> bool { ["//", "/*", "*", "#", "--", "<!--"].iter().any(|c| t.starts_with(c)) && !t.starts_with("#[") && !t.starts_with("#!") && !t.starts_with("#include") }
 pub fn decl_name(line: &str) -> Option<&str> {
   const MODS: &[&str] = &["export", "default", "async", "static", "public", "private", "protected", "pub", "pub(crate)", "override", "get", "set", "abstract", "readonly", "unsafe", "const", "let", "var", "final", "virtual", "inline", "extern", "declare"];
   let word_end = |s: &str| s.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).unwrap_or(s.len());
@@ -436,6 +495,23 @@ mod tests {
     assert_eq!(decl_name("  } catch (e) {"), None);
   }
 
+  #[test]
+  fn statements_come_in_levels_to_step_into() {
+    let text = "// top\nconst a = 1\nfor (const x of y) {\n  // why\n  if (x) {\n    go(x)\n  }\n  stop()\n}\nconst s = `${a}`\n";
+    let f = File::new("a.ts", text);
+    let top = f.levels();
+    let spans: Vec<(u64, u64)> = top.as_array().unwrap().iter().map(|r| (r["f"].as_u64().unwrap(), r["t"].as_u64().unwrap())).collect();
+    assert_eq!(spans, vec![(1, 2), (3, 9), (10, 10)]);
+    let inner = &top[1]["in"][0];
+    assert_eq!((inner["f"].as_u64(), inner["t"].as_u64()), (Some(4), Some(8)));
+    let rows: Vec<(u64, u64)> = inner["rows"].as_array().unwrap().iter().map(|r| (r["f"].as_u64().unwrap(), r["t"].as_u64().unwrap())).collect();
+    assert_eq!(rows, vec![(4, 7), (8, 8)]);
+    assert_eq!(inner["rows"][0]["in"][0]["f"].as_u64(), Some(6));
+    let class = File::new("a.ts", "export class A extends B<\n  C,\n> {\n  go() {\n    x()\n  }\n}\n");
+    assert_eq!((class.levels()[0]["t"].as_u64(), class.levels()[0]["in"][0]["f"].as_u64()), (Some(7), Some(4)));
+    let py = File::new("a.py", "def f():\n    if x:\n        go()\n    stop()\n");
+    assert_eq!(py.levels()[0]["in"][0]["rows"][0]["in"][0]["f"].as_u64(), Some(3));
+  }
   #[test]
   fn statements_and_bodies_end_where_they_do() {
     let a = File::new("a.ts", A);

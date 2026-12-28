@@ -229,6 +229,16 @@ pub fn code_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
 static DRAFTS: std::sync::Mutex<Option<std::collections::HashMap<String, Value>>> = std::sync::Mutex::new(None);
 pub fn draft_set(task: &str, d: Value) { DRAFTS.lock().unwrap().get_or_insert_with(Default::default).insert(task.into(), d); }
 pub fn draft_drop(task: &str) -> bool { DRAFTS.lock().unwrap().get_or_insert_with(Default::default).remove(task).is_some() }
+/// A file of a card, for a thread about some of it (the user's choice, 2026-12-28): its lines and its
+/// statements level by level (flow.rs's levels), to pick whole ones from.
+#[tauri::command(async)]
+pub fn code_levels(app: tauri::AppHandle, id: String, file: String) -> Result<Value, String> {
+  let d = parse(&std::fs::read_to_string(crate::doc_file(&app, &id, EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)?;
+  if !files_of(&d).contains(&file) { return Err(format!("{file} isn’t in this card")); }
+  let text = crate::repo::text(&app, d["repo"].as_str().unwrap_or(""), d["commit"].as_str().unwrap_or(""), &file)?;
+  let lines: Vec<String> = text.lines().map(|l| l.chars().take(SHOWN).collect()).collect();
+  Ok(json!({ "lines": lines, "rows": crate::flow::File::new(&file, &text).levels(), "repo": d["repo"], "commit": d["commit"] }))
+}
 #[tauri::command]
 pub fn code_draft(app: tauri::AppHandle, task: String) -> Result<Value, String> {
   let Some(mut d) = DRAFTS.lock().unwrap().get_or_insert_with(Default::default).get(&task).cloned() else { return Err("it’s no longer being written".into()) };

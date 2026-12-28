@@ -2,6 +2,7 @@
 // AI: it shows a history the app keeps and the tab's manager, an AI, curates (src/manager.rs).
 import { cellsCard } from './cells.js';
 import { quoteCard } from './quote.js';
+import { codeCard } from './code-ref.js';
 import { SUGGESTION } from './suggest-icons.js';
 import { cellWords } from './table-draw.js';
 import { diffText } from './word-diff.js';
@@ -358,7 +359,8 @@ const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 function showAbout(where, among = null) {
   if (!about) return where.replaceChildren();
   const pages = about.parts.map((p) => p.page), head = el('header');
-  const go = Object.assign(el('button', 'where', about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button' });
+  const span = (p) => (p.from === p.to ? `line ${p.from}` : `lines ${p.from}–${p.to}`);
+  const go = Object.assign(el('button', 'where', about.kind === 'code' ? `${about.parts[0].file.split('/').pop()}, ${about.parts[0].token ? `${about.parts[0].token.text}, line ${about.parts[0].token.line}` : span(about.parts[0])}` : about.kind === 'note' || about.kind === 'table' ? about.title : `${about.title}, page${pages.at(-1) > pages[0] ? `s ${pages[0]}–${pages.at(-1)}` : ` ${pages[0]}`}`), { type: 'button' });
   go.addEventListener('click', () => inPdf(go, false));
   head.append(el('b', '', 'About'), go);
   // Cells of a table, among the rows round them (cells.js).
@@ -369,6 +371,23 @@ function showAbout(where, among = null) {
       ask.placeholder = cells.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…';
       emit('passage-moved', { view: from, parts: about.parts });
     }));
+  }
+  // Code, picked a statement at a time, a level at a time (code-ref.js).
+  if (among?.code) {
+    head.append(el('span', 'hint', 'Click statements to take them in, or step into a block'));
+    const box = el('div', 'among code-ref', 'Reading the file…');
+    where.replaceChildren(head, box);
+    invoke('code_levels', { id: among.code.id, file: among.code.file }).then(({ lines, rows }) => {
+      if (!box.isConnected) return;
+      box.replaceWith(codeCard({ ...among.code, lines, rows }, (parts) => {
+        about.parts = parts;
+        const [p] = parts;
+        go.textContent = `${p.file.split('/').pop()}, ${p.token ? `${p.token.text}, line ${p.token.line}` : parts.length > 1 ? `${parts.length} pieces` : span(p)}`;
+        ask.placeholder = p.token ? `Ask about ${p.token.text}…` : 'Ask about this code…';
+        emit('passage-moved', { view: from, parts });
+      }));
+    }, (error) => { box.textContent = `The file can’t be read: ${error}`; });
+    return;
   }
   if (among) {
     head.append(el('span', 'hint', 'Drag the pins to change it'));
@@ -408,7 +427,7 @@ function takeLeft() {
   ({ about, from } = left);
   document.body.classList.add('asking');
   showAbout($('about'), left.among);
-  ask.placeholder = about.kind === 'table' ? (about.parts.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…') : 'Ask about this passage…';
+  ask.placeholder = about.kind === 'code' ? (about.parts[0]?.token ? `Ask about ${about.parts[0].token.text}…` : 'Ask about this code…') : about.kind === 'table' ? (about.parts.length > 1 ? 'Ask about these cells…' : 'Ask about this cell…') : 'Ask about this passage…';
   showAi();
   ask.focus({ preventScroll: true });
   return true;

@@ -208,6 +208,26 @@
   .among.cells td.chosen { color: var(--text); background: color-mix(in srgb, #2882ff 22%, var(--bg)); border-radius: 0; } /* (square: a passage's words' are rounded) */
   .cells-outline { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
   .cells-outline path { fill: none; stroke: #0a6cff; stroke-width: 2; stroke-linecap: square; }
+  /* Code (code-ref.js): one level of the file's statements, each a row picked whole; a block folded to a line to step into, the trail above to step out. */
+  .among.code-ref { height: auto; max-height: 260px; padding: 0; display: flex; flex-direction: column; overflow: hidden; font-size: 12px; line-height: 1.5; }
+  .code-ref .trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--border); color: var(--text); }
+  .code-ref .trail .sep { opacity: 0.45; }
+  .code-ref .trail .up { padding: 1px 6px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--text) 8%, transparent); color: inherit; font: inherit; cursor: pointer; }
+  .code-ref .trail .up:hover { background: color-mix(in srgb, var(--text) 15%, transparent); }
+  .code-ref .trail .here { font-weight: 600; }
+  .code-ref .rows { font-family: ui-monospace, Menlo, monospace; flex: 1; overflow: auto; overscroll-behavior: contain; padding: 4px 0; -webkit-user-select: none; user-select: none; }
+  .code-ref .rows-in { width: max-content; min-width: 100%; }
+  .code-ref .stmt { padding: 1px 12px 1px 0; border-left: 3px solid transparent; cursor: pointer; }
+  .code-ref .stmt:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .code-ref .stmt.chosen { color: var(--text); background: color-mix(in srgb, #2882ff 22%, transparent); border-left-color: #2882ff; }
+  .code-ref .stmt.has { color: var(--text); }
+  .code-ref .line, .code-ref .fold { display: flex; gap: 10px; white-space: pre; }
+  .code-ref .n { flex: none; position: sticky; left: 0; z-index: 1; width: 3.5em; padding-right: 8px; text-align: right; color: color-mix(in srgb, var(--text) 40%, var(--bg, Canvas)); background: var(--bg, Canvas); }
+  .code-ref .stmt.chosen .n { background: color-mix(in srgb, #2882ff 22%, var(--bg, Canvas)); }
+  .code-ref .fold { width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .code-ref .fold .t { position: sticky; left: calc(3.5em + 18px); padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+  .code-ref .fold:hover .t { background: color-mix(in srgb, #2882ff 30%, transparent); color: var(--text); }
+  .code-ref mark.name { color: var(--text); background: color-mix(in srgb, #2882ff 40%, transparent); border-radius: 3px; outline: 1px solid #2882ff; }
   .pin { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: -0.2em; outline: 0; cursor: grab; touch-action: none; }
   .pin::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: #2882ff; pointer-events: none; }
   /* (Taken hold of by its knob, with room round it wider than what's drawn.) */
