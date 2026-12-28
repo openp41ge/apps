@@ -79,11 +79,14 @@
   .part.first { border-top: 1px solid var(--border); } .part.last { border-bottom: 1px solid var(--border); }
   .part.lead { border-top: 0; }
   .band { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; }
-  .title { display: flex; align-items: center; height: 26px; padding-right: 12px; }
+  /* Its title and switch on one row, where it came from on the next (the user's choice, 2026-12-28:
+   * the title not cut short for it). */
+  .title { display: flex; flex-wrap: wrap; align-items: center; min-height: 26px; padding-right: 12px; }
+  .title > * { line-height: 26px; }
   .way { flex: none; width: 78px; box-sizing: border-box; padding-right: 14px; display: flex; justify-content: flex-end; color: var(--faint); }
   .way svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .title b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; font-weight: 600; }
-  .title em { flex: none; margin-left: 12px; font-style: normal; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+  .title em { order: 9; flex: 0 0 calc(100% - 78px); box-sizing: border-box; margin: -5px 0 3px 78px; line-height: 16px; font-style: normal; font-size: 11.5px; color: var(--faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .title .flows { display: flex; gap: 4px; margin-left: 10px; } .title .flows i { width: 7px; height: 7px; border-radius: 50%; }
   /* What it does, one line if it can, beside its first and last lines (the user's, 2026-12-23). */
   .explain { display: flex; align-items: center; padding: 4px 0 6px; }

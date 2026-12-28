@@ -154,6 +154,7 @@ function partEl(p, i, file, mode) {
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
     for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
       const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
+      if (!r.gap) row.dataset.n = r.n;
       // (The line calling the next part: marked, its name too, and the line to it starts there.)
       const via = data.vias?.[i + 1];
       if (via?.line && !r.gap && r.n === via.line) row.classList.add('via');
@@ -278,36 +279,9 @@ function draw() {
     c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight, n: i }] : []));
   }
   mapped = columns;
-  // What runs going from one file to another: a line from the end of one part to the next's start.
-  if (!one) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    svg.id = 'links';
-    svg.setAttribute('width', stage.scrollWidth);
-    svg.setAttribute('height', height + topH + 24);
-    let d = '';
-    code.parts.forEach((p, i) => {
-      const q = code.parts[i + 1];
-      if (!q || q.file === p.file) return;
-      const a = columns.find((x) => x.file === p.file), b = columns.find((x) => x.file === q.file);
-      const x1 = b.col.offsetLeft + 39, y1 = topH + tops[i + 1];
-      // From the line that calls it, if it's shown: out to that column's edge, then along to the next
-      // part's title; else from the part's end, as before.
-      const via = els[i].querySelector('.code .via');
-      if (via) {
-        // From the call: straight across to the next part's title when it's level (pulls, above), or
-        // across to its column and down inside it, to the title (the user's choice, 2026-12-28).
-        const yv = topH + tops[i] + via.parentElement.offsetTop + via.offsetTop + via.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
-        const xs = right ? a.col.offsetLeft + a.map.offsetLeft - 6 : a.col.offsetLeft + 6, xb = b.col.offsetLeft + 39;
-        d += Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1 + 4}`;
-      } else {
-        const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
-        d += `M${x0} ${y0}V${ym}H${x1}V${y1}`;
-      }
-    });
-    path.setAttribute('d', d);
-    svg.append(path);
-    stage.append(svg);
-  }
+  // What runs going from one file to another: links(), drawn again as columns are dragged wider.
+  laid = { tops, els, columns, topH, height, titleMid };
+  links();
   mark();
   same = null;
   drawPicked();
@@ -316,11 +290,48 @@ function draw() {
   showView();
 }
 
+// The lines from one file's part to the next's (laid: what draw() laid out). From the line that calls
+// it, or, back from a call, the part's last line that runs (not the faded lines after it: the user's
+// find, 2026-12-28), in code; straight across to the next part's title when it's level with it, or
+// across into its column and down inside it to the title (the user's choice, 2026-12-28). From a
+// part's end when it's explained, not shown.
+let laid = null;
+function links() {
+  stage.querySelector('#links')?.remove();
+  const { code } = data;
+  if (!laid || filesOf(code).length === 1) return;
+  const { tops, els, columns, topH, height, titleMid } = laid;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.id = 'links';
+  svg.setAttribute('width', stage.scrollWidth);
+  svg.setAttribute('height', height + topH + 24);
+  let d = '';
+  code.parts.forEach((p, i) => {
+    const q = code.parts[i + 1];
+    if (!q || q.file === p.file) return;
+    const a = columns.find((x) => x.file === p.file), b = columns.find((x) => x.file === q.file);
+    const y1 = topH + tops[i + 1], xb = b.col.offsetLeft + 39;
+    const from = els[i].querySelector('.code .via') ?? els[i].querySelector(`.code > div[data-n="${p.to}"]`);
+    if (from) {
+      const yv = topH + tops[i] + from.parentElement.offsetTop + from.offsetTop + from.offsetHeight / 2, right = b.col.offsetLeft > a.col.offsetLeft;
+      const xs = right ? a.col.offsetLeft + a.map.offsetLeft - 6 : a.col.offsetLeft + 6;
+      d += Math.abs(y1 + titleMid - yv) < 2 ? `M${xs} ${yv}H${xb}` : `M${xs} ${yv}H${xb}V${y1 + 4}`;
+    } else {
+      const x0 = a.col.offsetLeft + 39, y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2);
+      d += `M${x0} ${y0}V${ym}H${xb}V${y1}`;
+    }
+  });
+  path.setAttribute('d', d);
+  svg.append(path);
+  stage.append(svg);
+}
+
 // Columns made wider or narrower by dragging their right edges (the user's ask, 2026-12-28): one
 // column, or with Shift held every one at once, the card scrolling sideways as far as they need;
 // never under the width a column starts at. A double click puts it back (with Shift, all of them).
 // Kept for each card.
 const MIN_COL = 340;
+let linking = false;
 const WIDTHS = `code-widths:${DOC}`;
 let widths = DOC ? kept(WIDTHS, {}) : {};
 function setWidth(col, w) { col.style.flex = `0 0 ${w}px`; }
@@ -338,6 +349,8 @@ stage.addEventListener('pointerdown', (e) => {
     w = Math.max(MIN_COL, Math.round(start.w + (m.clientX - start.x) / zoom));
     each = m.shiftKey;
     for (const c of all) if (c === col || each) setWidth(c, w);
+    // (The lines between parts follow, as the columns move.)
+    if (!linking) { linking = true; requestAnimationFrame(() => { linking = false; links(); }); }
     // (Those let go of with Shift, back to what they were.)
     if (!each) for (const c of all) if (c !== col) c.style.flex = widths[c.getAttribute('aria-label')] ? `0 0 ${widths[c.getAttribute('aria-label')]}px` : '';
   };
