@@ -179,13 +179,13 @@ pub fn decl_name(line: &str) -> Option<&str> {
   if NOT_NAMES.contains(&w) || w.chars().next().is_some_and(|c| c.is_ascii_digit()) { return None; }
   if let Some(v) = r.strip_prefix('=').filter(|v| !v.starts_with('=') && !v.starts_with('>')) {
     let v = v.trim_start();
-    return (v.starts_with("async") || v.starts_with("function") || v.contains("=>")).then_some(w);
+    return (v.starts_with("function") || v.starts_with("async function") || is_arrow(v)).then_some(w);
   }
   // (After a colon, a function only with a body: `name: () => void` is a type, as in a signature's
   // options, which was taken for what a part's inside of: the user's find, 2026-12-28.)
   if let Some(v) = r.strip_prefix(':') {
     let (v, end) = (v.trim_start(), v.trim_end());
-    return (v.starts_with("async") || v.starts_with("function") || v.contains("=>") && (end.ends_with('{') || end.ends_with("=>") || end.ends_with('('))).then_some(w);
+    return (v.starts_with("function") || v.starts_with("async function") || is_arrow(v) && (end.ends_with('{') || end.ends_with("=>") || end.ends_with('('))).then_some(w);
   }
   let end = line.trim_end();
   // (A method marked as one, its parameters over the lines after: `private async createServer(`.)
@@ -193,6 +193,24 @@ pub fn decl_name(line: &str) -> Option<&str> {
   let method = (r.starts_with('(') || r.starts_with('<')) && end.ends_with('{') && !line.contains("=>")
     && end.rfind(')').is_some_and(|c| { let rest = end[c + 1..end.len() - 1].trim(); rest.is_empty() || rest.starts_with(':') || rest.starts_with("->") || rest.starts_with("throws") });
   method.then_some(w)
+}
+/// Whether a value is itself an arrow function, `(a) => …`, `async x => …`, `<T>(a: T) => …`, its
+/// parameters perhaps going on to the lines after: not one with an arrow function somewhere in it,
+/// as `items.map((item) =>`, which was taken for a function declared, so the lines it went on over
+/// were taken for its signature, the user's find, 2026-12-28.
+fn is_arrow(v: &str) -> bool {
+  let v = v.strip_prefix("async").filter(|r| r.starts_with([' ', '(', '<'])).map(str::trim_start).unwrap_or(v);
+  if v.starts_with('<') { return v.contains("=>") || !v.contains('>'); }
+  if v.starts_with('(') {
+    let mut depth = 0;
+    for (i, c) in v.char_indices() {
+      match c { '(' => depth += 1, ')' => { depth -= 1; if depth == 0 { let rest = v[i + 1..].trim_start(); return rest.starts_with("=>") || rest.starts_with(':') && rest.contains("=>"); } } _ => {} }
+    }
+    // (Its parameters over the lines after.)
+    return true;
+  }
+  let e = v.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).unwrap_or(v.len());
+  e > 0 && v[e..].trim_start().starts_with("=>")
 }
 pub fn declares(line: &str, name: &str) -> bool { decl_name(line) == Some(name) }
 
@@ -381,6 +399,13 @@ mod tests {
     assert_eq!(decl_name("    def handle(self, req):"), Some("handle"));
     assert_eq!(decl_name("  const start = async (opts) => {"), Some("start"));
     assert_eq!(decl_name("  logStartInfo({"), None);
+    assert_eq!(decl_name("  const headers = customRoutes.headers.map((item) =>"), None);
+    assert_eq!(decl_name("  const run = async () => {"), Some("run"));
+    assert_eq!(decl_name("  const each = item => item.x"), Some("each"));
+    assert_eq!(decl_name("  const make = ("), Some("make"));
+    assert_eq!(decl_name("  const ok = (a: string): boolean => {"), Some("ok"));
+    assert_eq!(decl_name("  const n = (a + b) * 2"), None);
+    assert_eq!(decl_name("  const load = async function (dir) {"), Some("load"));
     assert_eq!(decl_name("  run(() => {"), None);
     assert_eq!(decl_name("  if (ready) {"), None);
     assert_eq!(decl_name("  onDevServerCleanup: ((listener: () => Promise<void>) => void) | undefined"), None);
