@@ -197,12 +197,20 @@ function partEl(p, i, file, mode) {
     // that part leaves from their middle, the user's choice, 2026-12-28.)
     const via = data.vias?.[i + 1], callTo = via?.line ? callEnd(f, via.line, via.calls) : null;
     const prev = code.parts[i - 1], next = code.parts[i + 1], joins = (a, b) => a && b && a.file === b.file && a.to + 1 === b.from;
-    for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: joins(prev, p) ? 0 : 2, after: joins(p, next) ? 0 : 2 })) {
-      const row = el('div', r.gap ? 'gap' : r.faded ? 'faded' : '');
+    // (Back from a call: the call it comes back from, just above it, marked as where it was left, the
+    // user's ask, 2026-12-28; shown, if it's a few lines up, however far.)
+    const ret = data.vias?.[i]?.returns;
+    let back = null;
+    if (ret) for (let j = i - 1; j >= 1 && !back; j--) { const v = data.vias?.[j]; if (v?.line && v.calls === ret && code.parts[j - 1].file === file && v.line < p.from && p.from - v.line <= 12) back = [v.line, callEnd(f, v.line, v.calls), v.calls]; }
+    const shownBefore = joins(prev, p) ? 0 : back ? Math.max(2, p.from - back[0]) : 2;
+    for (const r of codeRows(f.lines, p.from, p.to, f.total, { before: shownBefore, after: joins(p, next) ? 0 : 2 })) {
+      const left = back && !r.gap && r.n >= back[0] && r.n <= back[1];
+      const row = el('div', r.gap ? 'gap' : left ? 'back' : r.faded ? 'faded' : '');
       if (!r.gap) row.dataset.n = r.n;
       if (callTo && !r.gap && r.n >= via.line && r.n <= callTo) row.classList.add('via');
       row.append(el('span', 'n', r.gap ? '⋮' : r.n), r.gap ? el('span', 't', '') : coloured(r.text, f.tokens?.[r.n]));
       if (!r.gap && r.n === via?.line && callTo) markCall(row, via.calls);
+      if (left && r.n === back[0]) markCall(row, back[2]);
       box.append(row);
     }
     part.append(box);
@@ -268,12 +276,15 @@ function callEnd(f, n, name) {
 const CALL_IN = 24;
 function callBlocks() {
   for (const box of stage.querySelectorAll('.part .code')) {
-    box.querySelector(':scope > .call-block')?.remove();
-    const rows = box.querySelectorAll(':scope > .via');
-    if (!rows.length) continue;
-    const a = rows[0], b = rows[rows.length - 1], block = el('div', 'call-block');
-    Object.assign(block.style, { top: `${a.offsetTop}px`, height: `${b.offsetTop + b.offsetHeight - a.offsetTop}px` });
-    box.prepend(block);
+    for (const b of box.querySelectorAll(':scope > .call-block, :scope > .back-block')) b.remove();
+    // (And the call a part comes back from, as its own, quieter block.)
+    for (const [cls, kind] of [['via', 'call-block'], ['back', 'back-block']]) {
+      const rows = box.querySelectorAll(`:scope > .${cls}`);
+      if (!rows.length) continue;
+      const a = rows[0], b = rows[rows.length - 1], block = el('div', kind);
+      Object.assign(block.style, { top: `${a.offsetTop}px`, height: `${b.offsetTop + b.offsetHeight - a.offsetTop}px` });
+      box.prepend(block);
+    }
   }
 }
 // The middle of a part's marked call, all its lines, from the part's top (or null).
