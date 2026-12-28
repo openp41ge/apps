@@ -232,6 +232,18 @@ fn leads_to(b: &File, name: &str, from: usize, to: usize) -> Option<String> {
   None
 }
 
+/// Whether what runs in lines from..=to of a file is done with its function there: it ends at a
+/// return or throw, or nothing's left of that function after it but closing brackets and comments.
+/// If not, the function's line and name, and the first line of what's left.
+fn leaves<'a>(f: &File<'a>, from: usize, to: usize) -> Result<(), (usize, &'a str, usize)> {
+  let Some((decl, name)) = f.enclosing(to) else { return Ok(()) };
+  let end = f.body_end(decl);
+  let idle = |t: &str| t.is_empty() || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') || t.chars().all(|c| matches!(c, '}' | ')' | ']' | ';' | ',' | ' '));
+  let Some(rest) = (to + 1..end.max(to + 1)).find(|&n| !idle(f.line(n).trim())) else { return Ok(()) };
+  let ends = (from..=to).any(|n| { let t = f.line(n).trim_start(); (t.starts_with("return") || t.starts_with("throw ")) && f.statement_end(n) >= to });
+  if ends { Ok(()) } else { Err((decl, name, rest)) }
+}
+
 /// The parts of what runs checked, each after the first saying how it's reached; what each says, as
 /// kept (`via`), or what's wrong, for the AI to put right.
 pub fn check(parts: &[Value], files: &HashMap<String, File>) -> Result<Vec<Value>, String> {
@@ -260,6 +272,12 @@ pub fn check(parts: &[Value], files: &HashMap<String, File>) -> Result<Vec<Value
           return Err(say(format!("\"returns\" is back in a file after a call made there earlier returns, but no call in {} before line {from_b} is still running: {open}", short(fb))));
         };
         let name = running[k].2.clone();
+        // (Back only once what ran has finished: the part before ends at a return or throw, or with
+        // nothing left of its function after it. One ending part way, its function going on, was
+        // taken back, the rest of it never shown: the user's find, 2026-12-28.)
+        if let Err((decl, f_name, rest)) = leaves(ca, from_a, to_a) {
+          return Err(format!("part {i} ({} lines {from_a}–{to_a}) is followed by \"returns\", but {f_name} (declared on line {decl}) goes on after line {to_a}, at line {rest}, and returns later: add parts for what runs from line {rest} on to where it returns or throws (with via \"next\", or a call's), or end part {i} at a return or throw", short(fa)));
+        }
         running.truncate(k);
         out.push(json!({ "returns": name }));
       }
@@ -451,6 +469,8 @@ mod tests {
     assert!(check(&[part("a.ts", 5, 5, Value::Null), part("b.ts", 8, 10, json!({ "line": 5, "calls": "other" }))], &f).unwrap_err().contains("inside loadImpl, declared on line 7"));
     assert!(check(&[part("a.ts", 1, 4, Value::Null), part("b.ts", 8, 10, Value::Null)], &f).unwrap_err().contains("via is needed"));
     assert!(check(&[part("a.ts", 1, 4, Value::Null), part("a.ts", 5, 6, json!("returns"))], &f).unwrap_err().contains("still running"));
+    // (Back from loadImpl while it's still going: line 8 isn't its end.)
+    assert!(check(&[part("a.ts", 1, 4, Value::Null), part("b.ts", 8, 8, json!({ "line": 2, "calls": "loadConfig" })), part("a.ts", 5, 6, json!("returns"))], &f).unwrap_err().contains("goes on after line 8"));
     assert!(check(&[part("a.ts", 1, 2, Value::Null), part("a.ts", 5, 6, json!("next"))], &f).is_ok());
   }
 
