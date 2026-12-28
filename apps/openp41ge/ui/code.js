@@ -5,7 +5,7 @@
 // 2026-12-23: a card is tied to a repository at one commit, and later commits are forgotten.)
 import { ask } from './ask.js';
 import { createColumnBrowser } from './columns.js';
-import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, linesInView, paint, shades, stack, yOfLine } from './code-lay.js';
+import { FILE_COLOURS, FLOW_COLOURS, cameFrom, codeRows, filesOf, gutter, lineBetween, linesInView, paint, shades, stack, yOfLine } from './code-lay.js';
 import { ZOOMS, zoomIn, zoomOut } from './zoom.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -169,8 +169,6 @@ function draw() {
       m.title = `${p.title}: lines ${p.from} to ${p.to}`;
       c.map.append(m);
     });
-    c.view = el('b', 'view');
-    c.map.append(c.view);
     c.total = total;
     c.spans = code.parts.flatMap((p, i) => (p.file === c.file ? [{ from: p.from, to: p.to, y: tops[i], h: els[i].offsetHeight }] : []));
   }
@@ -199,9 +197,10 @@ function draw() {
   showView();
 }
 
-// The file map is the column's scroll bar (the user's choice, 2026-12-28): a see-through box over
-// the lines in view, dragged to move it; a press elsewhere on the map brings that line to the
-// middle. The card's own vertical scroll bar isn't shown (code.html), so there's one strip.
+// The file map is the column's scroll bar (the user's choice, 2026-12-28): a box over the lines in
+// view (one for each stretch of the file on screen: a flow's parts jump about it), dragged to move
+// the view; a press elsewhere on the map brings that line to the middle. The card's own vertical
+// scroll bar isn't shown (code.html), so there's one strip.
 function viewRange() {
   const top = cols.scrollTop / zoom;
   const h = cols.clientHeight / zoom - (parseFloat(stage.style.getPropertyValue('--top-h')) || 37);
@@ -210,15 +209,20 @@ function viewRange() {
 function showView() {
   const { top, bottom } = viewRange();
   for (const c of mapped) {
-    const seen = linesInView(c.spans, top, bottom);
-    c.view.hidden = !seen;
-    if (!seen) continue;
-    c.view.style.top = `${(100 * seen.from) / c.total}%`;
-    c.view.style.height = `${(100 * (seen.to - seen.from)) / c.total}%`;
+    // (None of its parts in view: a thin bar where the view is between them.)
+    const runs = linesInView(c.spans, top, bottom), between = !runs.length;
+    const boxes = between ? [{ from: lineBetween(c.spans, top), to: lineBetween(c.spans, top) }] : runs;
+    c.map.querySelectorAll('.view').forEach((v) => v.remove());
+    for (const r of boxes) {
+      const v = el('b', between ? 'view between' : 'view');
+      v.style.top = `${(100 * r.from) / c.total}%`;
+      v.style.height = `${(100 * (r.to - r.from)) / c.total}%`;
+      c.map.append(v);
+    }
   }
 }
-let viewing = 0;
-cols.addEventListener('scroll', () => { cancelAnimationFrame(viewing); viewing = requestAnimationFrame(showView); }, { passive: true });
+// (Straight away: a scroll event comes at most once a frame already.)
+cols.addEventListener('scroll', showView, { passive: true });
 // The line of the file at a point on a column's map.
 const lineAt = (c, y) => (c.total * (y - c.map.getBoundingClientRect().top)) / c.map.getBoundingClientRect().height;
 const scrollToY = (y) => { cols.scrollTop = Math.max(0, y) * zoom; };
@@ -227,18 +231,13 @@ stage.addEventListener('pointerdown', (e) => {
   if (!c || e.button !== 0) return;
   e.preventDefault();
   e.stopPropagation();
-  const { top, bottom, h } = viewRange(), seen = linesInView(c.spans, top, bottom);
-  let grab;
-  if (e.target === c.view && seen) {
-    grab = lineAt(c, e.clientY) - seen.from;
-  } else {
-    scrollToY(yOfLine(c.spans, lineAt(c, e.clientY)) - h / 2);
-    const after = viewRange(), now = linesInView(c.spans, after.top, after.bottom);
-    grab = now ? lineAt(c, e.clientY) - now.from : 0;
-  }
+  // (Pressed off a box: that line to the middle first. Then dragged, the view moves as far down the
+  // card as the pointer moves down the map, in proportion: smooth, though a flow's parts jump about.)
+  if (!e.target.classList.contains('view') || e.target.classList.contains('between')) { scrollToY(yOfLine(c.spans, lineAt(c, e.clientY)) - viewRange().h / 2); showView(); }
+  const from = { y: e.clientY, scroll: cols.scrollTop }, per = cols.scrollHeight / c.map.getBoundingClientRect().height;
   try { c.map.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
   c.map.classList.add('dragging');
-  const move = (m) => scrollToY(yOfLine(c.spans, lineAt(c, m.clientY) - grab));
+  const move = (m) => { cols.scrollTop = from.scroll + (m.clientY - from.y) * per; showView(); };
   const done = () => { c.map.classList.remove('dragging'); c.map.removeEventListener('pointermove', move); };
   c.map.addEventListener('pointermove', move);
   c.map.addEventListener('pointerup', done, { once: true });
