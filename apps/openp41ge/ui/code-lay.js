@@ -47,11 +47,12 @@ export function paint(colours, width = 6) {
 // `pulls`: for a part reached by a call shown in the part before, how far down that part the call is
 // (its title put level with it, so the line between goes straight across: the user's choice,
 // 2026-12-28), as far up as its own column leaves room for, and never above the part before.
-export function stack(parts, heights, gap, pulls = []) {
+// `spaced`: parts given the gap after the one before in their own file too (a call's line drawn in it).
+export function stack(parts, heights, gap, pulls = [], spaced = []) {
   const tops = [], ends = {};
   let at = 0, height = 0;
   parts.forEach((p, i) => {
-    let top = at + (i && parts[i - 1].file !== p.file ? gap : 0);
+    let top = at + (i && (parts[i - 1].file !== p.file || spaced[i]) ? gap : 0);
     if (pulls[i] != null && i) top = Math.max(tops[i - 1] + pulls[i], tops[i - 1]);
     top = Math.max(top, ends[p.file] ?? 0);
     tops.push(top);

@@ -303,7 +303,11 @@ function draw() {
     const at = i ? callMid(els[i - 1]) : null;
     return at != null && data.vias?.[i]?.calls && code.parts[i - 1].file !== p.file ? at - titleMid : null;
   });
-  const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls);
+  // (A call to the next part in the same file, either of them explained: a gap between them for its
+  // line, out of one's bottom or into the other's top; the user's ask, 2026-12-28.)
+  const plain = (e) => !e.querySelector('.code');
+  const spaced = code.parts.map((p, i) => !!(i && data.vias?.[i]?.calls && code.parts[i - 1].file === p.file && (plain(els[i - 1]) || plain(els[i]))));
+  const { tops, height } = stack(code.parts, els.map((e) => e.offsetHeight), GAP, pulls, spaced);
   els.forEach((e, i) => { e.style.top = `${tops[i]}px`; });
   for (const c of columns) c.parts.style.height = `${height + 24}px`;
   const topH = columns[0].col.querySelector('.top').offsetHeight;
@@ -370,10 +374,17 @@ function links() {
       // next part's title, or over its top into its middle when it's explained (the user's ask,
       // 2026-12-28). Nothing for what just runs on.
       if (!data.vias?.[i + 1]?.calls) return;
+      // (From an explained part, straight down out of its bottom's middle, as between files: going
+      // round by the column's edge drew a box in the gap, the user's find, 2026-12-28.)
+      if (explained(els[i])) {
+        const x0 = mid(els[i]), y0 = topH + tops[i] + els[i].offsetHeight, ym = Math.round((y0 + y1) / 2), x1 = into ?? xb;
+        if (y1 > y0) line(x0 === x1 ? `M${x0} ${y0}V${y1}` : `M${x0} ${y0}V${ym}H${x1}V${y1}`);
+        return;
+      }
       // (Beside the call's block, never through it, which would look like one line of it joined:
       // the user's find, 2026-12-28.)
       const xg = a.col.offsetLeft + 12, at = callMid(els[i]);
-      const start = at != null ? `M${a.col.offsetLeft + CALL_IN} ${topH + tops[i] + at}H${xg}` : `M${mid(els[i])} ${topH + tops[i] + els[i].offsetHeight}V${topH + tops[i] + els[i].offsetHeight + GAP / 2}H${xg}`;
+      const start = at != null ? `M${a.col.offsetLeft + CALL_IN} ${topH + tops[i] + at}H${xg}` : `M${a.col.offsetLeft + 39} ${topH + tops[i] + els[i].offsetHeight}H${xg}`;
       line(into != null ? `${start}V${y1 - 12}H${into}V${y1}` : `${start}V${y1 + titleMid}H${xb}`);
       return;
     }
