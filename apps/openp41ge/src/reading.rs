@@ -339,7 +339,7 @@ impl Desk {
     if name == "new_diagram" {
       self.can_fill(asked, "diagram")?;
       let d = crate::diagram::make(&asked["diagram"])?;
-      let (doc, called) = crate::library::new_diagram(app, asked["name"].as_str().unwrap_or(""), &crate::diagram::to_text(&d)?, self.topic())?;
+      let (doc, called) = crate::library::new_diagram(app, asked["name"].as_str().unwrap_or(""), &crate::diagram::to_text(&d)?, self.topic(), &self.tab)?;
       self.link_passage(app, &doc, &called);
       let links = links_in_markdown(&crate::diagram::words(&d));
       let shown = self.fill(app, asked, "diagram", &doc, &called);
@@ -668,7 +668,7 @@ impl Desk {
         if let Some((subject, when)) = crate::repo::about(app, &r.repo, &r.commit) { d["subject"] = subject.into(); d["when"] = when.into(); }
         // (The version making it, for a notice should it be from before what's come since.)
         d["app"] = json!(app.package_info().version.to_string());
-        let (doc, called) = crate::library::new_code(app, asked["name"].as_str().unwrap_or(""), &crate::code::to_text(&d)?, self.topic())?;
+        let (doc, called) = crate::library::new_code(app, asked["name"].as_str().unwrap_or(""), &crate::code::to_text(&d)?, self.topic(), &self.tab)?;
         self.link_passage(app, &doc, &called);
         let mut shown = self.fill(app, asked, "code", &doc, &called);
         // (Not put in an empty card: opened in a card of its own in the thread's tab, as asking for one

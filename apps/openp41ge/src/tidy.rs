@@ -84,9 +84,8 @@ fn kept_cards(app: &AppHandle) -> Option<Vec<Value>> {
     Err(_) => json!({}),
   };
   let mut cards: Vec<Value> = session["tabs"].as_array().into_iter().flatten().flat_map(|t| t["cards"].as_array().cloned().unwrap_or_default()).collect();
-  let space = crate::space_dir(app)?;
-  for f in fs::read_dir(space.join("topics")).into_iter().flatten().flatten() {
-    let Ok(text) = fs::read_to_string(f.path()) else { continue };
+  for (_, at) in crate::place::every_tab(app) {
+    let Ok(text) = fs::read_to_string(at.join("topic.json")) else { continue };
     let Ok(topic) = serde_json::from_str::<Value>(&text) else { return None };
     cards.extend(topic["layout"]["cards"].as_array().cloned().unwrap_or_default());
   }

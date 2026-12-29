@@ -10,7 +10,7 @@
 //!
 //! A topic's tab is known by its key, the topic's id (`topic-…`), so a thread's tab says whether
 //! it's in one.
-use crate::{plain_key, space_dir};
+use crate::plain_key;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Emitter};
@@ -20,14 +20,14 @@ static KEEPING: Mutex<()> = Mutex::new(());
 
 /// Whether a tab's key is a topic's.
 pub fn is_topic(tab: &str) -> bool { tab.starts_with("topic-") }
-fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("topics")) }
+/// (In its tab's folder, tabs/<id>/topic.json, place.rs, since 2026-12-29: topics/<id>.json before.)
 fn file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
   if !plain_key(id) || !is_topic(id) { return Err("bad topic".into()); }
-  Ok(dir(app)?.join(format!("{id}.json")))
+  Ok(crate::place::tab(app, id)?.join("topic.json"))
 }
 fn write(app: &AppHandle, topic: &Value) -> Result<(), String> {
   let file = file(app, topic["id"].as_str().unwrap_or(""))?;
-  fs::create_dir_all(dir(app)?).map_err(|e| e.to_string())?;
+  fs::create_dir_all(file.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
   let part = file.with_extension("json.part");
   fs::write(&part, topic.to_string()).and_then(|_| fs::rename(&part, &file)).map_err(|e| e.to_string())
 }
@@ -41,7 +41,7 @@ pub fn name(app: &AppHandle, id: &str) -> Option<String> {
 /// Every topic in the space.
 #[tauri::command(async)]
 pub fn topics(app: AppHandle) -> Result<Vec<Value>, String> {
-  let mut all: Vec<Value> = fs::read_dir(dir(&app)?).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json"))
+  let mut all: Vec<Value> = crate::place::every_tab(&app).into_iter().map(|(_, d)| d.join("topic.json"))
     .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["id"].as_str().is_some_and(is_topic)).collect();
   all.sort_by_key(|t| t["name"].as_str().unwrap_or("").to_lowercase());
   Ok(all)
@@ -88,7 +88,7 @@ pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<String, String> {
 pub fn topic_delete(app: AppHandle, id: String) -> Result<(), String> {
   let file = file(&app, &id)?;
   crate::library::delete_own(&app, &id)?;
-  let threads: Vec<String> = fs::read_dir(crate::threads::dir(&app)?).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json"))
+  let threads: Vec<String> = crate::threads::every(&app).into_iter()
     .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["tab"] == id.as_str()).filter_map(|t| t["id"].as_str().map(String::from)).collect();
   for thread in threads { crate::manager::thread_delete(app.clone(), thread)?; }
   crate::manager::forget_tab(&app, &id);

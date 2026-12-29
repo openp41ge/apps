@@ -25,7 +25,7 @@
 //! library/folders/<id>.json in its space (space.rs), so two Macs syncing one space and changing
 //! different documents never change the same file. (Until 2026-12-22, all in one, library.json:
 //! `split`.) It's read and written whole, as one, and only the files of what's changed are written.
-use crate::{doc_file, docs_dir, space_dir, write_doc};
+use crate::{doc_file, docs_dir, write_doc, write_doc_in};
 use serde_json::{json, Value};
 use std::{collections::HashSet, fs, path::Path, sync::Mutex};
 use tauri::Emitter;
@@ -73,10 +73,24 @@ fn given_at(id: &str, info: &Value) -> u64 {
 }
 
 /// The library's folder, in the space.
-fn dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("library")) }
+/// The shared library, the files' and the tables' (resources/library), and each tab's own, its
+/// diagrams' and code cards' (tabs/<key>/library): place.rs. Read as one, each of a tab's own marked
+/// with its tab (`tab`), and each written back where its files are.
+fn dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(crate::place::resources(app)?.join("library")) }
 /// What's kept a file each: the documents, and their folders.
 const PARTS: [&str; 2] = ["documents", "folders"];
-fn write(app: &tauri::AppHandle, library: &Value) -> Result<(), String> { write_at(&dir(app)?, library) }
+fn write(app: &tauri::AppHandle, library: &Value) -> Result<(), String> {
+  let own = |d: &Value| d["tab"].as_str().map(String::from);
+  let shared: Vec<Value> = list(library, "documents").iter().filter(|d| own(d).is_none()).cloned().collect();
+  write_at(&dir(app)?, &json!({ "documents": shared, "folders": list(library, "folders") }))?;
+  let mut keys: HashSet<String> = list(library, "documents").iter().filter_map(own).collect();
+  keys.extend(crate::place::every_tab(app).into_iter().filter(|(_, d)| d.join("library").exists()).map(|(k, _)| k));
+  for key in keys {
+    let theirs: Vec<Value> = list(library, "documents").iter().filter(|d| own(d).as_deref() == Some(key.as_str())).cloned().collect();
+    write_at(&crate::place::tab(app, &key)?.join("library"), &json!({ "documents": theirs, "folders": [] }))?;
+  }
+  Ok(())
+}
 /// Each document's and folder's file, written if it's changed (beside it, then put in its place, so
 /// it's never half written), and those of any gone, deleted.
 fn write_at(dir: &Path, library: &Value) -> Result<(), String> {
@@ -101,7 +115,19 @@ fn write_at(dir: &Path, library: &Value) -> Result<(), String> {
 }
 /// The library, with any document kept before there was one (or whose file can't be read, which is
 /// put aside, never written over).
-fn read(app: &tauri::AppHandle) -> Result<Value, String> { read_at(&dir(app)?, &docs_dir(app)?) }
+fn read(app: &tauri::AppHandle) -> Result<Value, String> {
+  let mut library = read_at(&dir(app)?, &docs_dir(app)?)?;
+  for (_, at) in crate::place::every_tab(app).into_iter().filter(|(_, d)| d.join("library").exists() || d.join("docs").exists()) {
+    let theirs = read_at(&at.join("library"), &at.join("docs"))?;
+    list_mut(&mut library, "documents").extend(theirs["documents"].as_array().cloned().unwrap_or_default());
+  }
+  // (Whose each is: where its files are, so one just made in a tab's folder is that tab's.)
+  for d in list_mut(&mut library, "documents") {
+    match d["id"].as_str().and_then(|id| crate::place::doc_tab(app, id)) { Some(key) => d["tab"] = key.into(), None => { if let Some(o) = d.as_object_mut() { o.remove("tab"); } } }
+  }
+  list_mut(&mut library, "documents").sort_by(|a, b| (a["added"].as_u64(), a["id"].as_str()).cmp(&(b["added"].as_u64(), b["id"].as_str())));
+  Ok(library)
+}
 pub fn read_at(dir: &Path, docs: &Path) -> Result<Value, String> {
   let mut library = empty();
   for what in PARTS {
@@ -235,7 +261,9 @@ pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: 
   let last = list(variation, "drafts").last().ok_or("that document has no drafts")?["id"].clone();
   let before = variation["preview"]["id"].as_str().map(String::from);
   if before.as_deref().or(last.as_str()) != Some(was) { return Err("the document has changed since you read it: read its source again and make your change to that".into()); }
-  let id = match pdf { Some(pdf) => write_doc(app, &name, "pdf", json!([]), "pdf", pdf), None => write_doc(app, &name, kind, json!([]), ext_of(kind), source.as_bytes()) }?.0;
+  // (A tab's own document's drafts are that tab's too.)
+  let tab = crate::place::doc_tab(app, draft);
+  let id = match pdf { Some(pdf) => write_doc(app, &name, "pdf", json!([]), "pdf", pdf), None => write_doc_in(app, &name, kind, json!([]), ext_of(kind), source.as_bytes(), tab.as_deref()) }?.0;
   let html = if pdf.is_some() { doc_file(app, &id, "html").and_then(|f| fs::write(f, source).map_err(|e| e.to_string())) } else { Ok(()) };
   let kept = html.and_then(|_| {
     variation["preview"] = json!({ "id": id, "at": now_ms(), "from": last, "summary": summary, "thread": thread });
@@ -349,16 +377,17 @@ pub fn new_table(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&
   Ok((id, name))
 }
 /// A diagram the AI's made, as the user asked: its id.
-pub fn new_diagram(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>) -> Result<(String, String), String> {
+/// (A tab's own, the tab it's made in: `tab`.)
+pub fn new_diagram(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>, tab: &str) -> Result<(String, String), String> {
   let name = clean(&name.into())?;
-  let id = write_doc(app, &name, "diagram", json!([]), crate::diagram::EXT, text.as_bytes())?.0;
+  let id = write_doc_in(app, &name, "diagram", json!([]), crate::diagram::EXT, text.as_bytes(), Some(tab))?.0;
   made(app, &id, topic);
   Ok((id, name))
 }
 /// A code card the AI's made, as the user asked (code.rs): its id.
-pub fn new_code(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>) -> Result<(String, String), String> {
+pub fn new_code(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>, tab: &str) -> Result<(String, String), String> {
   let name = clean(&name.into())?;
-  let id = write_doc(app, &name, "code", json!([]), crate::code::EXT, text.as_bytes())?.0;
+  let id = write_doc_in(app, &name, "code", json!([]), crate::code::EXT, text.as_bytes(), Some(tab))?.0;
   made(app, &id, topic);
   Ok((id, name))
 }

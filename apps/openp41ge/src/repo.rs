@@ -25,7 +25,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 /// The most of a file that's read: anything bigger isn't code a person wrote.
 pub const MOST_FILE: usize = 2 << 20;
 
-fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(crate::space_dir(app).ok_or("no data folder")?.join("repos")) }
+/// (Shared, a resource: resources/repos, place.rs, since 2026-12-29.)
+fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(crate::place::resources(app)?.join("repos")) }
 fn git_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
   if !crate::plain_key(id) { return Err("bad id".into()); }
   Ok(dir(app)?.join(format!("{id}.git")))

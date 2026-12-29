@@ -9,8 +9,8 @@ use std::{collections::HashMap, fs, sync::Mutex};
 use tauri::{AppHandle, Webview};
 
 fn all(app: &AppHandle) -> Vec<Value> {
-  threads::dir(app).ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok()).filter(|t| t["suggestion"].is_object()).collect()
+  threads::every(app).into_iter()
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["suggestion"].is_object()).collect()
 }
 /// Those asked for in a thread.
 pub fn asked_in(app: &AppHandle, thread: &str) -> Vec<String> { all(app).iter().filter(|t| t["suggestion"]["thread"] == thread).filter_map(|t| t["id"].as_str().map(String::from)).collect() }
@@ -74,8 +74,8 @@ pub fn suggestions_open(app: AppHandle, drafts: Vec<String>) -> Vec<String> {
 /// and its tab), and the suggestions waiting for the user, about the library's drafts.
 #[tauri::command(async)]
 pub fn threads_stand(app: AppHandle, drafts: Vec<String>) -> Value {
-  let every: Vec<Value> = threads::dir(&app).ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok()).collect();
+  let every: Vec<Value> = threads::every(&app).into_iter()
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).collect();
   let tabs: serde_json::Map<String, Value> = every.iter().filter(|t| t["tab"].is_string()).filter_map(|t| Some((t["id"].as_str()?.to_string(), t["tab"].clone()))).collect();
   let open: Vec<Value> = waiting(&app, every.into_iter().filter(|t| t["suggestion"].is_object()).collect(), &drafts).into_iter()
     .map(|(draft, t)| json!({ "id": t["id"], "title": t["title"], "tab": t["tab"], "draft": draft })).collect();

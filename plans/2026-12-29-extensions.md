@@ -28,6 +28,18 @@ and the user hasn't seen it yet.
   - how the AI's changes come: a preview a card, or one draft of the whole tab, accepted together;
   - its name, icon and tint, and what the AI should know in it.
 - **(proposed)** The topics made so far become tabs of a "Topic" type made for them, as they are.
+- **Saved tabs and Playgrounds** (the user's choice, 2026-12-29): a tab of any type but the Playground
+  is saved: closing it puts it away on Home, kept until it's deleted (**(proposed)** in its menu,
+  asking first, naming its cards; never the files, databases and repositories they use). A Playground
+  is for playing: put away on Home as it closes, but short lived, a week at most (in place of 30
+  days), then gone with its cards. **(proposed)** Home says how long one has left ("Goes in 2 days"),
+  and its menu has Save as…, to make it a tab of a type that's saved, as it is.
+- **On disk** (built 2026-12-29, src/place.rs; the user's choice: the files moved, not marked): each
+  space has resources/ (docs/ and library/ for the files and tables, repos/) and tabs/<key>/ (its
+  diagrams' and code cards' docs/ and library/, its threads/, manager.json and .jsonl, topic.json).
+  What was there before is put aside whole in before-tabs/, until the user says it can go. One shown
+  in two tabs went to the newest's (none was); those shown in none, and threads with no tab, to
+  tabs/tab-earlier/, which part 2 makes a saved tab.
 
 ## Extensions
 

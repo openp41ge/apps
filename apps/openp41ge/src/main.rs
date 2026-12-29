@@ -7,6 +7,7 @@ mod connect;
 mod flow;
 mod diagram;
 mod library;
+mod place;
 mod manager;
 mod reading;
 mod render;
@@ -27,10 +28,12 @@ use tauri::{
 /// until the user deletes it (library.rs), beside what's known of it (docs/<id>.json: its
 /// name, its kind, and what didn't come out as it is when it was converted). A card's page asks for
 /// its document by that id, never by a path, so our pages can read only what the user gave them.
-fn docs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("docs")) }
+/// (Since 2026-12-29, the shared ones in resources/docs/, and a tab's own, its diagrams and code cards,
+/// in its own: place.rs.)
+fn docs_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(place::resources(app)?.join("docs")) }
 fn doc_file(app: &tauri::AppHandle, id: &str, ext: &str) -> Result<std::path::PathBuf, String> {
   if !plain_key(id) { return Err("bad id".into()); }
-  Ok(docs_dir(app)?.join(format!("{id}.{ext}")))
+  Ok(place::docs_of(app, id)?.join(format!("{id}.{ext}")))
 }
 
 /// The files that can be a document: kept as PDFs, converted if they aren't one, but for Markdown,
@@ -60,11 +63,14 @@ fn keep_doc(app: &tauri::AppHandle, bytes: Vec<u8>, name: &str) -> Result<Value,
   Ok(info)
 }
 /// A PDF's files in docs/, or Markdown's (`ext`), under an id of its own: the id, and what's known of it.
-fn write_doc(app: &tauri::AppHandle, title: &str, kind: &str, notes: Value, ext: &str, bytes: &[u8]) -> Result<(String, Value), String> {
+fn write_doc(app: &tauri::AppHandle, title: &str, kind: &str, notes: Value, ext: &str, bytes: &[u8]) -> Result<(String, Value), String> { write_doc_in(app, title, kind, notes, ext, bytes, None) }
+/// The same, a tab's own if it names one (a diagram or code card made there).
+fn write_doc_in(app: &tauri::AppHandle, title: &str, kind: &str, notes: Value, ext: &str, bytes: &[u8], tab: Option<&str>) -> Result<(String, Value), String> {
   let id = space::new_id("d");
+  if let Some(tab) = tab { place::own_doc(app, &id, tab); }
   let added = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
   let info = json!({ "doc": id, "name": title, "kind": kind, "notes": notes, "added": added });
-  fs::create_dir_all(docs_dir(app)?).map_err(|e| e.to_string())?;
+  fs::create_dir_all(place::docs_of(app, &id)?).map_err(|e| e.to_string())?;
   fs::write(doc_file(app, &id, ext)?, bytes).map_err(|e| e.to_string())?;
   fs::write(doc_file(app, &id, "json")?, info.to_string()).map_err(|e| e.to_string())?;
   Ok((id, info))

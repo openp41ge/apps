@@ -32,10 +32,21 @@ fn live<T>(f: impl FnOnce(&mut HashMap<String, Live>) -> T) -> T { f(LIVE.lock()
 /// What a task has written so far.
 pub fn so_far(task: &str) -> Option<String> { live(|l| l.get(task).map(|l| l.text.clone())) }
 
-pub fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("threads")) }
+/// Each kept in its tab's folder (tabs/<key>/threads, place.rs, since 2026-12-29), moved with it.
+fn tab_dir(app: &AppHandle, thread: &Value) -> Result<PathBuf, String> {
+  crate::place::threads_in(app, thread["tab"].as_str().filter(|t| plain_key(t)).unwrap_or(crate::place::LOOSE))
+}
 pub fn file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
   if !plain_key(id) { return Err("bad id".into()); }
-  Ok(dir(app)?.join(format!("{id}.json")))
+  Ok(crate::place::threads_in(app, &crate::place::thread_tab(app, id).unwrap_or_else(|| crate::place::LOOSE.into()))?.join(format!("{id}.json")))
+}
+/// Every thread's file, in every tab.
+pub fn every(app: &AppHandle) -> Vec<PathBuf> { crate::place::every_thread(app) }
+/// A thread's file deleted.
+pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
+  fs::remove_file(file(app, id)?).map_err(|e| e.to_string())?;
+  crate::place::own_thread(app, id, None);
+  Ok(())
 }
 pub fn read(app: &AppHandle, id: &str) -> Result<Value, String> {
   let mut thread: Value = serde_json::from_str(&fs::read_to_string(file(app, id)?).map_err(|_| "This thread is no longer kept on this Mac.")?).map_err(|_| "This thread’s file is damaged.")?;
@@ -49,13 +60,20 @@ pub fn read(app: &AppHandle, id: &str) -> Result<Value, String> {
 }
 /// Written whole and swapped in, so a quit mid-write never leaves half a file. The user's alone.
 pub fn write(app: &AppHandle, thread: &Value) -> Result<(), String> {
-  let path = file(app, thread["id"].as_str().unwrap_or(""))?;
-  fs::create_dir_all(dir(app)?).map_err(|e| e.to_string())?;
-  only_mine(&dir(app)?, 0o700);
+  let id = thread["id"].as_str().unwrap_or("");
+  let was = file(app, id)?;
+  let dir = tab_dir(app, thread)?;
+  let path = dir.join(format!("{id}.json"));
+  fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+  only_mine(&dir, 0o700);
   let part = path.with_extension("part");
   fs::write(&part, thread.to_string()).map_err(|e| e.to_string())?;
   only_mine(&part, 0o600);
-  fs::rename(&part, &path).map_err(|e| e.to_string())
+  fs::rename(&part, &path).map_err(|e| e.to_string())?;
+  // (Moved to another tab: out of the one it was in.)
+  crate::place::own_thread(app, id, dir.parent().and_then(|t| t.file_name()).map(|t| t.to_string_lossy()).as_deref());
+  if was != path && was.exists() { let _ = fs::remove_file(&was); }
+  Ok(())
 }
 pub fn only_mine(path: &Path, mode: u32) {
   #[cfg(unix)]
@@ -79,9 +97,8 @@ pub fn change(app: &AppHandle, id: &str, f: impl FnOnce(&mut Value)) -> Result<V
 /// Every thread, the one used last first: its name, its AI, when, and the last thing said.
 #[tauri::command(async)]
 pub fn threads_list(app: AppHandle) -> Vec<Value> {
-  let Some(list) = dir(&app).ok().and_then(|d| fs::read_dir(d).ok()) else { return Vec::new() };
-  let mut all: Vec<Value> = list.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok())
+  let mut all: Vec<Value> = every(&app).into_iter()
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok())
     .filter(|t| !t["suggestion"].is_object()) // (in the list of the thread it was asked for in)
     .map(|t| {
       let last = t["messages"].as_array().and_then(|m| m.iter().rev().find(|m| m["text"].as_str().is_some_and(|t| !t.is_empty()))).cloned().unwrap_or_default();

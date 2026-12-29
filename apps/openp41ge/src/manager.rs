@@ -14,7 +14,7 @@
 // answers it: a message `to` it, which while it waits is the manager's, saying so (`waiting`), and
 // then becomes the reply.
 use crate::threads::{self, change, now, only_mine, read, write, Ask, KEEPING};
-use crate::{plain_key, reading::{self, Desk}, space_dir};
+use crate::reading::{self, Desk};
 use serde_json::{json, Value};
 use std::{
   collections::{HashMap, HashSet},
@@ -91,27 +91,15 @@ pub fn new_id(kind: &str) -> String { crate::space::new_id(kind) }
 
 // --- What the tab keeps: its AI, and the record -------------------------------------------------
 
-fn dir(app: &AppHandle) -> Result<PathBuf, String> { Ok(space_dir(app).ok_or("no data folder")?.join("managers")) }
-fn kept(app: &AppHandle, tab: &str, kind: &str) -> Result<PathBuf, String> {
-  if !plain_key(tab) { return Err("bad tab".into()); }
-  Ok(dir(app)?.join(format!("{tab}.{kind}")))
-}
-/// What a tab kept (its AI, and the record), kept under another key: a Playground made a topic's.
-pub fn rekey(app: &AppHandle, from: &str, to: &str) {
-  let Ok(dir) = dir(app) else { return };
-  if !plain_key(from) || !plain_key(to) { return; }
-  for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
-    let name = f.file_name().to_string_lossy().into_owned();
-    if let Some(kind) = name.strip_prefix(&format!("{from}.")) { let _ = fs::rename(f.path(), dir.join(format!("{to}.{kind}"))); }
-  }
-}
+/// (Its tab's folder: tabs/<key>/manager.json and manager.jsonl, place.rs, since 2026-12-29.)
+fn kept(app: &AppHandle, tab: &str, kind: &str) -> Result<PathBuf, String> { Ok(crate::place::tab(app, tab)?.join(format!("manager.{kind}"))) }
+fn dir_of(app: &AppHandle, tab: &str) -> Result<PathBuf, String> { crate::place::tab(app, tab) }
+/// What a tab kept (its AI, the record, and its cards' own data), kept under another key: a
+/// Playground made a topic's. (Its threads move as they're kept, by the tab they say.)
+pub fn rekey(app: &AppHandle, from: &str, to: &str) { crate::place::rekey(app, from, to); }
 /// What a tab kept (its AI, and the record), gone with it: a topic deleted.
 pub fn forget_tab(app: &AppHandle, tab: &str) {
-  let Ok(dir) = dir(app) else { return };
-  if !plain_key(tab) { return; }
-  for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
-    if f.file_name().to_string_lossy().starts_with(&format!("{tab}.")) { let _ = fs::remove_file(f.path()); }
-  }
+  for kind in ["json", "jsonl"] { if let Ok(f) = kept(app, tab, kind) { let _ = fs::remove_file(f); } }
   if let Some(all) = TABS.lock().unwrap().as_mut() { all.remove(tab); }
 }
 /// The tab's AI, for its manager and its sub agents: one, so that one company sees what's in it
@@ -122,8 +110,8 @@ fn ai_of(app: &AppHandle, tab: &str) -> Option<String> {
 }
 fn set_ai(app: &AppHandle, tab: &str, ai: &str) -> Result<(), String> {
   let file = kept(app, tab, "json")?;
-  fs::create_dir_all(dir(app)?).map_err(|e| e.to_string())?;
-  only_mine(&dir(app)?, 0o700);
+  fs::create_dir_all(dir_of(app, tab)?).map_err(|e| e.to_string())?;
+  only_mine(&dir_of(app, tab)?, 0o700);
   fs::write(&file, json!({ "manager": ai, "agents": ai }).to_string()).map_err(|e| e.to_string())?;
   only_mine(&file, 0o600);
   let _ = app.emit("tab-ai", tab);
@@ -135,8 +123,8 @@ fn record(app: &AppHandle, tab: &str, entry: Value) {
   let _recording = RECORDING.lock().unwrap();
   let add = || -> Result<(), String> {
     let file = kept(app, tab, "jsonl")?;
-    fs::create_dir_all(dir(app)?).map_err(|e| e.to_string())?;
-    only_mine(&dir(app)?, 0o700);
+    fs::create_dir_all(dir_of(app, tab)?).map_err(|e| e.to_string())?;
+    only_mine(&dir_of(app, tab)?, 0o700);
     let mut to = fs::OpenOptions::new().create(true).append(true).open(&file).map_err(|e| e.to_string())?;
     only_mine(&file, 0o600);
     writeln!(to, "{entry}").map_err(|e| e.to_string())
@@ -148,8 +136,7 @@ fn record(app: &AppHandle, tab: &str, entry: Value) {
 /// of others too, kept without what was given or said.
 fn forget(app: &AppHandle, thread: &str) {
   let _recording = RECORDING.lock().unwrap();
-  let Some(files) = dir(app).ok().and_then(|d| fs::read_dir(d).ok()) else { return };
-  for file in files.flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "jsonl")) {
+  for file in crate::place::every_tab(app).into_iter().map(|(_, d)| d.join("manager.jsonl")).filter(|f| f.exists()) {
     let Ok(all) = fs::read_to_string(&file) else { continue };
     if !all.contains(thread) { continue; }
     let left: Vec<String> = all.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|e| without(e, thread)).map(|e| e.to_string()).collect();
@@ -435,9 +422,8 @@ fn about_key(about: &Value) -> &'static str { match about["kind"].as_str() { Som
 #[tauri::command(async)]
 pub fn threads_about(app: AppHandle, doc: String) -> Vec<Value> {
   let library = crate::library::library(app.clone()).unwrap_or_default();
-  let Some(list) = threads::dir(&app).ok().and_then(|d| fs::read_dir(d).ok()) else { return Vec::new() };
-  let mut all: Vec<Value> = list.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json"))
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f.path()).ok()?).ok()).filter(|t| t["about"]["doc"] == *doc)
+  let mut all: Vec<Value> = threads::every(&app).into_iter()
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["about"]["doc"] == *doc)
     .map(|t| json!({ "id": t["id"], "title": t["title"], "used": t["used"], "parts": t["about"]["parts"], "suggestion": t["suggestion"], "cards": kept_cards(&library, &t["cards"]) })).collect();
   all.sort_by_key(|t| std::cmp::Reverse(t["used"].as_u64().unwrap_or(0)));
   all
@@ -548,7 +534,7 @@ pub fn thread_delete(app: AppHandle, id: String) -> Result<(), String> {
   let thread = read(&app, &id);
   {
     let _keeping = KEEPING.lock().unwrap();
-    fs::remove_file(threads::file(&app, &id)?).map_err(|e| e.to_string())?;
+    threads::remove(&app, &id)?;
   }
   if let Ok(thread) = thread {
     for m in messages(&thread).iter().filter(|m| m["state"] == "working") { threads::stop(text(&m["task"])); }
@@ -568,9 +554,7 @@ pub fn thread_record(app: AppHandle, webview: Webview, id: Option<String>, run: 
   if let Some(run) = &run {
     // (A thread since moved to another tab: where it was answered.)
     if !all.iter().any(|e| e["id"] == **run) {
-      if let Some(files) = dir(&app).ok().and_then(|d| fs::read_dir(d).ok()) {
-        all = files.flatten().filter_map(|f| f.path().file_stem().map(|n| n.to_string_lossy().into_owned())).map(|t| find(&t)).find(|all| all.iter().any(|e| e["id"] == **run)).unwrap_or_default();
-      }
+      all = crate::place::every_tab(&app).into_iter().map(|(t, _)| find(&t)).find(|all| all.iter().any(|e| e["id"] == **run)).unwrap_or_default();
     }
     let by = all.iter().find(|e| e["id"] == **run).map(|e| e["by"].clone()).unwrap_or_default();
     all.retain(|e| e["id"] == **run || (!by.is_null() && e["id"] == by));

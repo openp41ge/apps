@@ -44,6 +44,116 @@ fn make_ready(store: &Path, dir: &Path) -> Result<(), String> {
     if !library.exists() { crate::library::split(&old, &library)?; }
     fs::rename(&old, dir.join("library-before-spaces.json")).map_err(|e| e.to_string())?;
   }
+  tabs_apart(store, dir)
+}
+
+/// What was the whole space's, before tabs kept their cards (2026-12-29: place.rs), and is put aside
+/// in before-tabs/ once it's been copied to where it goes now, never deleted.
+const BEFORE_TABS: &[&str] = &["docs", "library", "repos", "threads", "managers", "topics", "library-before-spaces.json"];
+/// The tab threads and cards' own data with no tab are kept in.
+pub const LOOSE: &str = "tab-earlier";
+
+/// The space laid out as tabs keep it (the user's choice, 2026-12-29: plans/2026-12-29-extensions.md):
+/// the files, tables and repositories in resources/, and each tab's own in tabs/<key>/, its
+/// diagrams and code cards (the tab whose card shows one, or the topic it was made in; one shown in
+/// none, in `LOOSE`), its threads (by the tab each says), its manager's files and, a topic's, its
+/// topic. Made beside it (next-tabs/, copies: on this Mac's disks, clones, which take no room),
+/// then what it was put in before-tabs/ and the new put in its place. Each step's done only if it
+/// isn't already, so one stopped part way is finished by the next start.
+fn tabs_apart(store: &Path, dir: &Path) -> Result<(), String> {
+  let next = dir.join("next-tabs");
+  let done = next.join("done");
+  if dir.join("resources").exists() { return Ok(()); }
+  if !done.exists() {
+    if !BEFORE_TABS.iter().any(|p| dir.join(p).exists()) { return Ok(()); }
+    if next.exists() { fs::remove_dir_all(&next).map_err(|e| e.to_string())?; }
+    lay_out(store, dir, &next)?;
+    fs::write(&done, "").map_err(|e| e.to_string())?;
+  }
+  let aside = dir.join("before-tabs");
+  fs::create_dir_all(&aside).map_err(|e| e.to_string())?;
+  for p in BEFORE_TABS {
+    if dir.join(p).exists() && !aside.join(p).exists() { fs::rename(dir.join(p), aside.join(p)).map_err(|e| format!("{p}: {e}"))?; }
+  }
+  if next.join("tabs").exists() && !dir.join("tabs").exists() { fs::rename(next.join("tabs"), dir.join("tabs")).map_err(|e| e.to_string())?; }
+  fs::rename(next.join("resources"), dir.join("resources")).map_err(|e| e.to_string())?;
+  let _ = fs::remove_dir_all(&next);
+  Ok(())
+}
+fn copy_all(from: &Path, to: &Path) -> Result<(), String> {
+  if from.is_dir() {
+    fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for f in fs::read_dir(from).map_err(|e| e.to_string())?.flatten() { copy_all(&f.path(), &to.join(f.file_name()))?; }
+    Ok(())
+  } else {
+    if let Some(up) = to.parent() { fs::create_dir_all(up).map_err(|e| e.to_string())?; }
+    fs::copy(from, to).map(|_| ()).map_err(|e| format!("{}: {e}", from.display()))
+  }
+}
+fn json_of(file: &Path) -> Option<serde_json::Value> { serde_json::from_str(&fs::read_to_string(file).ok()?).ok() }
+fn lay_out(store: &Path, dir: &Path, next: &Path) -> Result<(), String> {
+  use serde_json::Value;
+  use std::collections::HashMap;
+  let (res, tabs) = (next.join("resources"), next.join("tabs"));
+  fs::create_dir_all(res.join("docs")).map_err(|e| e.to_string())?;
+  fs::create_dir_all(&tabs).map_err(|e| e.to_string())?;
+  // (Threads and records are the user's alone, as they were.)
+  crate::threads::only_mine(&tabs, 0o700);
+  let ok = |k: &str| crate::plain_key(k);
+  // The tabs' cards: the window's (the newest used first, so one shown in two is the newest's), then the topics'.
+  let mut shown: Vec<(String, u64, Vec<Value>)> = Vec::new();
+  if let Some(session) = json_of(&store.join("session.json")) {
+    for t in session["tabs"].as_array().into_iter().flatten() {
+      if let Some(k) = t["key"].as_str().filter(|k| ok(k)) { shown.push((k.into(), t["used"].as_u64().unwrap_or(0), t["cards"].as_array().cloned().unwrap_or_default())); }
+    }
+  }
+  for f in fs::read_dir(dir.join("topics")).into_iter().flatten().flatten() {
+    let Some(topic) = json_of(&f.path()) else { continue };
+    let Some(k) = topic["id"].as_str().filter(|k| ok(k)) else { continue };
+    shown.push((k.into(), topic["used"].as_u64().unwrap_or(0), topic["layout"]["cards"].as_array().cloned().unwrap_or_default()));
+    copy_all(&f.path(), &tabs.join(k).join("topic.json"))?;
+  }
+  shown.sort_by_key(|(_, used, _)| std::cmp::Reverse(*used));
+  // Each document: shared, or a tab's own, and its files with it.
+  let mut drafts_of: HashMap<String, String> = HashMap::new();
+  let docs: Vec<(std::path::PathBuf, Value)> = fs::read_dir(dir.join("library/documents")).into_iter().flatten().flatten().filter_map(|f| Some((f.path(), json_of(&f.path())?))).collect();
+  for (_, d) in &docs {
+    let id = d["id"].as_str().unwrap_or("").to_string();
+    for v in d["variations"].as_array().into_iter().flatten() {
+      for draft in v["drafts"].as_array().into_iter().flatten().chain(std::iter::once(&v["preview"])) { if let Some(i) = draft["id"].as_str() { drafts_of.insert(i.into(), id.clone()); } }
+    }
+    drafts_of.insert(id.clone(), id);
+  }
+  let mut owner: HashMap<String, String> = HashMap::new();
+  for (_, d) in &docs {
+    if !matches!(d["kind"].as_str(), Some("diagram") | Some("code")) { continue; }
+    let id = d["id"].as_str().unwrap_or("");
+    let tab = shown.iter().find(|(_, _, cards)| cards.iter().any(|c| c["doc"].as_str().and_then(|i| drafts_of.get(i)).is_some_and(|of| of == id))).map(|(k, _, _)| k.clone())
+      .or_else(|| d["topic"].as_str().filter(|k| ok(k)).map(String::from)).unwrap_or_else(|| LOOSE.into());
+    owner.insert(id.into(), tab);
+  }
+  for (file, d) in &docs {
+    let id = d["id"].as_str().unwrap_or("");
+    let at = match owner.get(id) { Some(tab) => tabs.join(tab), None => res.clone() };
+    copy_all(file, &at.join("library/documents").join(file.file_name().unwrap()))?;
+  }
+  copy_all(&dir.join("library/folders"), &res.join("library/folders")).or_else(|e| if dir.join("library/folders").exists() { Err(e) } else { Ok(()) })?;
+  for f in fs::read_dir(dir.join("docs")).into_iter().flatten().flatten() {
+    let name = f.file_name().to_string_lossy().into_owned();
+    let of = name.split('.').next().and_then(|i| drafts_of.get(i));
+    let at = match of.and_then(|d| owner.get(d)) { Some(tab) => tabs.join(tab).join("docs"), None => res.join("docs") };
+    copy_all(&f.path(), &at.join(&name))?;
+  }
+  if dir.join("repos").exists() { copy_all(&dir.join("repos"), &res.join("repos"))?; }
+  for f in fs::read_dir(dir.join("threads")).into_iter().flatten().flatten() {
+    let tab = json_of(&f.path()).and_then(|t| t["tab"].as_str().filter(|k| ok(k)).map(String::from)).unwrap_or_else(|| LOOSE.into());
+    copy_all(&f.path(), &tabs.join(tab).join("threads").join(f.file_name()))?;
+  }
+  for f in fs::read_dir(dir.join("managers")).into_iter().flatten().flatten() {
+    let name = f.file_name().to_string_lossy().into_owned();
+    let Some((tab, kind)) = name.rsplit_once('.').filter(|(t, k)| ok(t) && matches!(*k, "json" | "jsonl")) else { continue };
+    copy_all(&f.path(), &tabs.join(tab).join(format!("manager.{kind}")))?;
+  }
   Ok(())
 }
 
@@ -82,16 +192,50 @@ mod tests {
     fs::write(store.join("session.json"), "{}").unwrap();
     let dir = store.join("spaces").join(LOCAL);
     make_ready(&store, &dir).unwrap();
-    assert!(dir.join("docs/d1-0.pdf").exists() && dir.join("threads").is_dir() && !store.join("docs").exists());
-    assert!(dir.join("library/documents/d1-0.json").exists() && dir.join("library/folders/f1.json").exists());
-    assert!(dir.join("library-before-spaces.json").exists() && !store.join("library.json").exists());
+    assert!(dir.join("resources/docs/d1-0.pdf").exists() && !store.join("docs").exists());
+    assert!(dir.join("resources/library/documents/d1-0.json").exists() && dir.join("resources/library/folders/f1.json").exists());
+    assert!(dir.join("before-tabs/library-before-spaces.json").exists() && !store.join("library.json").exists());
     // (The window's own stays.)
     assert!(store.join("session.json").exists());
-    let library = crate::library::read_at(&dir.join("library"), &dir.join("docs")).unwrap();
+    let library = crate::library::read_at(&dir.join("resources/library"), &dir.join("resources/docs")).unwrap();
     assert_eq!(library["documents"][0]["name"], "CV");
     assert_eq!(library["folders"][0]["name"], "Work");
     // (Again: nothing more to do.)
     make_ready(&store, &dir).unwrap();
+    let _ = fs::remove_dir_all(&store);
+  }
+  #[test]
+  fn tabs_keep_their_cards_and_share_the_rest() {
+    let store = std::env::temp_dir().join(format!("openp41ge-tabs-{}", new_id("t")));
+    let dir = store.join("spaces").join(LOCAL);
+    let w = |p: &str, t: &str| { let f = dir.join(p); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(f, t).unwrap(); };
+    // A PDF (shared), a diagram shown in a Playground, a code card made in a topic, and one shown nowhere.
+    w("library/documents/d-pdf.json", r#"{"id":"d-pdf","kind":"pdf","variations":[{"id":"o","drafts":[{"id":"d-pdf"}]}]}"#);
+    w("library/documents/d-dia.json", r#"{"id":"d-dia","kind":"diagram","variations":[{"id":"o","drafts":[{"id":"d-dia"},{"id":"d-dia2"}]}]}"#);
+    w("library/documents/d-code.json", r#"{"id":"d-code","kind":"code","topic":"topic-a","variations":[{"id":"o","drafts":[{"id":"d-code"}]}]}"#);
+    w("library/documents/d-lost.json", r#"{"id":"d-lost","kind":"code","variations":[{"id":"o","drafts":[{"id":"d-lost"}]}]}"#);
+    w("library/folders/f1.json", r#"{"id":"f1"}"#);
+    for f in ["d-pdf.pdf", "d-pdf.json", "d-dia.diagram", "d-dia2.diagram", "d-code.code", "d-lost.code"] { w(&format!("docs/{f}"), "x"); }
+    w("threads/t-1.json", r#"{"id":"t-1","tab":"p-1"}"#);
+    w("threads/t-2.json", r#"{"id":"t-2"}"#);
+    w("managers/p-1.json", "{}");
+    w("managers/p-1.jsonl", "");
+    w("topics/topic-a.json", r#"{"id":"topic-a","layout":{"cards":[]}}"#);
+    w("repos/r-1.git/HEAD", "ref");
+    fs::write(store.join("session.json"), r#"{"tabs":[{"key":"p-1","used":5,"cards":[{"kind":"diagram","doc":"d-dia2"}]}]}"#).unwrap();
+    make_ready(&store, &dir).unwrap();
+    let has = |p: &str| dir.join(p).exists();
+    assert!(has("resources/docs/d-pdf.pdf") && has("resources/library/documents/d-pdf.json") && has("resources/library/folders/f1.json") && has("resources/repos/r-1.git/HEAD"));
+    assert!(has("tabs/p-1/docs/d-dia.diagram") && has("tabs/p-1/docs/d-dia2.diagram") && has("tabs/p-1/library/documents/d-dia.json"));
+    assert!(has("tabs/topic-a/docs/d-code.code") && has("tabs/topic-a/topic.json"));
+    assert!(has("tabs/tab-earlier/docs/d-lost.code") && has("tabs/tab-earlier/threads/t-2.json"));
+    assert!(has("tabs/p-1/threads/t-1.json") && has("tabs/p-1/manager.json") && has("tabs/p-1/manager.jsonl"));
+    // (What it was, put aside whole.)
+    for p in ["docs/d-dia.diagram", "library/documents/d-pdf.json", "threads/t-1.json", "managers/p-1.json", "topics/topic-a.json", "repos/r-1.git/HEAD"] { assert!(has(&format!("before-tabs/{p}")), "{p}"); }
+    assert!(!has("docs") && !has("threads") && !has("next-tabs"));
+    // (Again: nothing more to do.)
+    make_ready(&store, &dir).unwrap();
+    assert!(has("tabs/p-1/threads/t-1.json"));
     let _ = fs::remove_dir_all(&store);
   }
 }
