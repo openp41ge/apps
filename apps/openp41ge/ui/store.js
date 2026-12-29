@@ -40,7 +40,8 @@ async function look() {
     b.addEventListener('click', () => { showing = f.id; say('front-said'); look(); });
     return b;
   }), Object.assign(el('button', 'front', 'Add Storefront…'), { onclick: () => { $('adding').hidden = false; $('address').focus(); } }));
-  $('front-actions').hidden = front.builtin;
+  $('front-actions').hidden = false;
+  $('front-remove').hidden = front.builtin;
   $('tiles').replaceChildren(...front.extensions.map((x) => {
     const tile = el('button', 'tile');
     if (x.icon) tile.append(Object.assign(el('img'), { src: x.icon, alt: '' }));

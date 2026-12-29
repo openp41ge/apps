@@ -135,6 +135,11 @@ and the user hasn't seen it yet.
   installed, its tools run and offered to the AI; 1.1.0 found and updated, the old version gone; two
   bad ones refused with their reasons; a sticky note made the AI's way and opened in a Playground, in
   its own sandboxed card. The diagram as before.
+- openp41ge/storefront made (the user's yes, 2026-12-29), public, with the diagram and storefront.json,
+  which gives its address. The app's copy (`extensions/`) is the built-in storefront's tree until
+  it's first fetched (Check for Updates), so a new install works with no network; its extensions are
+  installed from the copy only the first time, and newer ones offered, never installed unasked. (A
+  development build always shows the copy.)
 - Not yet: the first run's onboarding; an "Installed" list across every storefront; menus made again
   when an extension's installed (the File menu's new cards are made as the app starts).
 

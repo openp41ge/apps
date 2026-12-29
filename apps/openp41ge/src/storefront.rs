@@ -8,8 +8,10 @@
 //! Each is kept in the app's data folder, `storefronts/<id>/`: a bare clone of it (`git/`), and its
 //! tree at the newest commit (`tree/`), which its store pages are shown from and its extensions
 //! installed from (extension.rs). An extension installed stays at its commit until the person updates
-//! it. The openp41ge storefront is built in: the extensions this repository holds (`extensions/`),
-//! written out as its tree as the app starts, until openp41ge/storefront is made.
+//! it. The openp41ge storefront is built in: its home is openp41ge/storefront (made 2026-12-29, the
+//! user's yes), whose address its storefront.json gives; the app holds a copy of it (`extensions/`),
+//! its tree until it's first fetched, so it works with no network, and its extensions are installed
+//! from that copy the first time the app opens. Check for Updates fetches it, as any other's.
 
 use crate::extension;
 use serde_json::{json, Value};
@@ -26,6 +28,20 @@ pub fn builtin_tree(app: &AppHandle) -> Option<PathBuf> { root(app).map(|r| r.jo
 /// What the built-in storefront calls itself, in its storefront.json.
 pub fn builtin_name() -> String {
   extension::BUNDLED.iter().find(|(p, _)| *p == "storefront.json").and_then(|(_, b)| serde_json::from_slice::<Value>(b).ok()).and_then(|v| v["name"].as_str().map(String::from)).filter(|n| !n.trim().is_empty()).map(|n| n.chars().take(40).collect()).unwrap_or_else(|| "Store".into())
+}
+
+/// Where the built-in storefront's repository is (its storefront.json's `address`).
+fn builtin_address() -> Option<String> {
+  extension::BUNDLED.iter().find(|(p, _)| *p == "storefront.json").and_then(|(_, b)| serde_json::from_slice::<Value>(b).ok()).and_then(|v| v["address"].as_str().map(String::from))
+}
+/// Whether the built-in storefront's been fetched from its repository: its tree is then that, not the
+/// app's copy (but in a development build, always the copy, being what's worked on).
+pub fn builtin_fetched(app: &AppHandle) -> bool { !cfg!(debug_assertions) && root(app).is_some_and(|r| r.join(BUILTIN).join("git").is_dir()) }
+/// The commit a storefront's tree is at, if it's a repository's.
+fn commit_of(app: &AppHandle, id: &str) -> Option<String> {
+  let git = root(app)?.join(id).join("git");
+  if !git.is_dir() || (id == BUILTIN && !builtin_fetched(app)) { return None; }
+  crate::repo::run(crate::repo::git().arg("-C").arg(&git).args(["rev-parse", "--verify", "HEAD^{commit}"])).ok().map(|o| String::from_utf8_lossy(&o).trim().to_string())
 }
 
 /// The storefronts registered (storefronts.json, beside their folders): each one's id and the address
@@ -152,12 +168,24 @@ pub fn storefront_add(app: AppHandle, from: String) -> Result<Value, String> {
 }
 
 /// Looks for what's new in a storefront: fetched, its tree its newest commit's. (The built-in one is
-/// the app's own, new with the app.)
+/// cloned from its address the first time.)
 #[tauri::command(async)]
 pub fn storefront_refresh(app: AppHandle, id: String) -> Result<(), String> {
-  if id == BUILTIN { return Ok(()); }
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let dir = tree(&app, &id)?.parent().ok_or("no folder")?.to_path_buf();
+  if id == BUILTIN && !dir.join("git").is_dir() {
+    let from = crate::repo::checked(&builtin_address().ok_or("the openp41ge storefront’s address isn’t known")?)?;
+    let made = dir.join(".git-new");
+    let _ = fs::remove_dir_all(&made);
+    crate::repo::run(crate::repo::git().args(["clone", "--bare", "--quiet", "--"]).arg(&from).arg(&made))?;
+    fs::rename(&made, dir.join("git")).map_err(|e| e.to_string())?;
+  }
+  if id == BUILTIN && cfg!(debug_assertions) {
+    // (A development build shows the app's copy, which is what's being worked on: fetched, not shown.)
+    crate::repo::run(crate::repo::git().arg("-C").arg(dir.join("git")).args(["fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/heads/*"]))?;
+    let _ = app.emit("storefronts-changed", ());
+    return Ok(());
+  }
   crate::repo::run(crate::repo::git().arg("-C").arg(dir.join("git")).args(["fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]))?;
   let commit = checkout(&dir)?;
   let mut all = registered(&app);
@@ -188,8 +216,7 @@ pub fn storefront_remove(app: AppHandle, id: String) -> Result<bool, String> {
 pub fn extension_install(app: AppHandle, id: String, folder: String) -> Result<Value, String> {
   if !plain(&folder) { return Err("there’s no such extension".into()); }
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-  let commit = registered(&app).iter().find(|s| s["id"] == id.as_str()).and_then(|s| s["commit"].as_str().map(String::from));
-  extension::install(&app, &id, &tree(&app, &id)?.join(&folder), commit.as_deref())
+  extension::install(&app, &id, &tree(&app, &id)?.join(&folder), commit_of(&app, &id).as_deref())
 }
 
 /// Removes an extension, after asking.

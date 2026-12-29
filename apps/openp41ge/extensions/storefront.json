@@ -2,5 +2,6 @@
   "name": "openp41ge store",
   "publisher": "openp41ge",
   "summary": "The kinds of card openp41ge makes, beside web pages and threads.",
+  "address": "https://github.com/openp41ge/storefront",
   "home": "https://github.com/openp41ge/storefront"
 }

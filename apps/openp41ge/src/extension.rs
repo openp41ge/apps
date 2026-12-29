@@ -39,7 +39,8 @@ pub fn ready(app: &AppHandle) {
   let Some(root) = root(app) else { return };
   // (The built-in storefront's tree, written out as a registered one's is: storefront.rs.)
   let tree = crate::storefront::builtin_tree(app);
-  if let Some(tree) = &tree {
+  // (Once it's been fetched from its repository, its tree is that, not this copy: storefront.rs.)
+  if let Some(tree) = tree.as_ref().filter(|_| !crate::storefront::builtin_fetched(app)) {
     let _ = fs::remove_dir_all(tree);
     for (path, bytes) in BUNDLED {
       let to = tree.join(path);
@@ -54,11 +55,13 @@ pub fn ready(app: &AppHandle) {
       let Some(manifest) = fs::read_to_string(folder.join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
       let (Some(id), Some(version)) = (manifest["id"].as_str(), manifest["version"].as_str()) else { continue };
       if removed.iter().any(|r| r == id) { continue; }
-      // (Never over one from another storefront; in a development build, always as the repository
-      // has it, as it's what's being worked on.)
+      // (Only the first time, never over one from another storefront, and never updated without the
+      // person's say: a newer one's offered in the store. In a development build, always as the
+      // repository has it, as it's what's being worked on.)
       let had = installed.iter().find(|k| k["id"] == id);
       if had.is_some_and(|k| k["from"] != crate::storefront::BUILTIN) { continue; }
-      if had.is_some_and(|k| k["version"] == version) && root.join(id).join(version).exists() && !cfg!(debug_assertions) { continue; }
+      if had.is_some_and(|k| root.join(id).join(k["version"].as_str().unwrap_or("")).exists()) && !cfg!(debug_assertions) { continue; }
+      let _ = version;
       if let Err(e) = install(app, crate::storefront::BUILTIN, &folder, None) { eprintln!("extension {id} not installed: {e}"); }
     }
   }
