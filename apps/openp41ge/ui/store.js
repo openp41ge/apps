@@ -47,7 +47,8 @@ async function look() {
     return b;
   }), (() => { const b = el('button', 'front', 'Installed'); b.setAttribute('aria-pressed', String(showing === 'installed')); b.addEventListener('click', () => { showing = 'installed'; say('front-said'); look(); }); return b; })(),
   Object.assign(el('button', 'front', 'Add Storefront…'), { onclick: () => { $('adding').hidden = false; $('address').focus(); } }));
-  $('front-actions').hidden = showing === 'installed';
+  $('front-actions').hidden = showing === 'installed' || showing === 'local';
+  $('making').hidden = showing !== 'local';
   $('front-remove').hidden = front.builtin;
   $('tiles').replaceChildren(...front.extensions.map((x) => {
     const tile = el('button', 'tile');
@@ -60,7 +61,7 @@ async function look() {
     tile.addEventListener('click', () => open(x.folder));
     return tile;
   }));
-  if (!front.extensions.length) $('tiles').replaceChildren(el('p', 'hint', showing === 'installed' ? 'Nothing’s installed yet: pick a storefront above.' : 'There’s nothing in this storefront yet.'));
+  if (!front.extensions.length) $('tiles').replaceChildren(el('p', 'hint', showing === 'installed' ? 'Nothing’s installed yet: pick a storefront above.' : showing === 'local' ? 'Nothing’s been made here yet.' : 'There’s nothing in this storefront yet.'));
   if (opened) open(opened, false);
 }
 
@@ -159,6 +160,8 @@ $('back').addEventListener('click', closeOne);
 
 listen('storefronts-changed', look);
 listen('extensions-changed', look);
+// (A new tab, with an extension card waiting to be filled and a thread to ask the AI in: bar.html.)
+$('make').addEventListener('click', () => emitTo('main', 'maker-new', {}));
 // (The first run's welcome, until it's put away.)
 invoke('store_welcome').then((shown) => { $('welcome').hidden = !shown; }, () => {});
 $('welcome-done').addEventListener('click', async () => { $('welcome').hidden = true; await invoke('store_welcomed').catch(() => {}); });

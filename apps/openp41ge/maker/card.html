@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Extension</title>
+<link rel="stylesheet" href="/_app/1/scrollbars.css">
+<link rel="stylesheet" href="/_app/1/ask.css">
+<link rel="stylesheet" href="/_app/1/buttons.css">
+<link rel="stylesheet" href="/_app/1/doc-bar.css">
+<link rel="stylesheet" href="maker.css">
+</head>
+<body>
+<div id="room">
+  <section id="try" aria-label="Tried with its sample data">
+    <div class="bar"><b id="named">Extension</b><span id="said"></span></div>
+    <iframe id="frame" sandbox="allow-scripts" title="The card, tried"></iframe>
+    <p id="empty" class="note" hidden></p>
+  </section>
+  <section id="files" aria-label="Its files">
+    <div class="bar"><b>Files</b><button type="button" class="button" id="finder">Show in Finder</button></div>
+    <ul id="list" role="listbox" aria-label="Its files"></ul>
+    <pre id="text" tabindex="0" aria-label="The file"></pre>
+  </section>
+</div>
+<script type="module" src="maker.js"></script>
+</body>
+</html>

@@ -18,6 +18,7 @@ use tauri::{ipc::Channel, AppHandle, Listener, Webview};
 
 pub const SCHEME: &str = "openp41ge-x";
 // (BUNDLED: [(path in extensions/, its bytes)], made by build.rs.)
+// (And MAKER, maker/'s: src/maker.rs.)
 include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
 /// An extension installed: its manifest, and its folder.
@@ -31,7 +32,7 @@ static VIEWS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 fn root(app: &AppHandle) -> Option<PathBuf> { crate::store_dir(app).map(|d| d.join("extensions")) }
 /// An id or a version as a folder's name: letters, digits, dots, dashes and underscores.
-fn plain(s: &str) -> bool { !s.is_empty() && s.len() <= 80 && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) }
+pub fn plain(s: &str) -> bool { !s.is_empty() && s.len() <= 80 && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) }
 
 /// Installs those this repository holds, as the openp41ge storefront's (storefront.rs), if they aren't
 /// already at their version and the person hasn't removed them, and reads every one installed.
@@ -73,6 +74,7 @@ pub fn ready(app: &AppHandle) {
       if let Err(e) = install(app, crate::storefront::BUILTIN, &folder, None) { eprintln!("extension {id} not installed: {e}"); }
     }
   }
+  crate::maker::ready(app);
   load(app);
   reap(app.clone());
   // What changes in the library, told to each extension page about its own document only.
@@ -203,6 +205,7 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
   let root = root(app).ok_or("there’s no data folder")?;
   let ext = by_id(id).ok_or("it isn’t installed")?;
   let mut kept = kept_file(&root);
+  if kept["installed"].as_array().into_iter().flatten().any(|k| k["id"] == id && k["from"] == crate::maker::APP) { return Err("it’s the app’s own".into()); }
   let builtin = kept["installed"].as_array().into_iter().flatten().any(|k| k["id"] == id && k["from"] == crate::storefront::BUILTIN);
   if let Some(all) = kept["installed"].as_array_mut() { all.retain(|k| k["id"] != id); }
   if builtin { match kept["removed"].as_array_mut() { Some(r) => r.push(json!(id)), None => kept["removed"] = json!([id]) } }
@@ -312,8 +315,10 @@ fn policy(id: &str, path: &str, shown: bool) -> String {
   let store = shown || path == "store.html";
   let connect = if store { "'none'" } else { "ipc: http://ipc.localhost" };
   // (Sandboxed, its origin is opaque, which 'self' never matches: its own address, named.)
+  // (The maker's card shows a draft tried, in a frame: maker.rs.)
+  let frames = if id == crate::maker::ID && !store { format!("{SCHEME}:") } else { "'none'".into() };
   let own = if store { format!("{SCHEME}://{id}") } else { "'self'".into() };
-  format!("default-src 'none'; script-src {own}; style-src {own}; img-src {own} data: blob:; font-src {own}; media-src {own}; connect-src {connect}; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'{}", if store { "; sandbox allow-scripts" } else { "" })
+  format!("default-src 'none'; script-src {own}; style-src {own}; img-src {own} data: blob:; font-src {own}; media-src {own}; connect-src {connect}; base-uri 'none'; form-action 'none'; frame-src {frames}; object-src 'none'{}", if store { "; sandbox allow-scripts" } else { "" })
 }
 fn answer(status: u16, kind: &str, csp: Option<String>, body: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
   let r = tauri::http::Response::builder().status(status).header("Content-Type", kind).header("X-Content-Type-Options", "nosniff").header("Cache-Control", "no-store");
@@ -336,6 +341,11 @@ fn serve_file(app: &AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri
   // (An extension installed, or one of a storefront's shown before it is, only as a store page is.)
   let (dir, shown) = match by_id(id) { Some(e) => (e.dir, false), None => match PREVIEWS.lock().unwrap().as_ref().and_then(|p| p.get(id).cloned()) { Some(d) => (d, true), None => return answer(404, "text/plain", None, b"no such extension".to_vec()) } };
   if let Some(name) = path.strip_prefix("_app/1/") {
+    // (A draft tried in the maker's card answers from its sample data only: maker.rs.)
+    if shown && id.starts_with("p-try-") {
+      if name == "sample.js" { return answer(200, mime(name), Some(policy(id, name, shown)), crate::maker::sample_module(&dir)); }
+      if name == "card.js" { return match app.asset_resolver().get("extension-sample.js".to_string()) { Some(a) => answer(200, mime(name), Some(policy(id, name, shown)), a.bytes), None => answer(404, "text/plain", None, vec![]) }; }
+    }
     let Some((_, file)) = APP_FILES.iter().find(|(n, _)| *n == name) else { return answer(404, "text/plain", None, vec![]) };
     return match app.asset_resolver().get(file.to_string()) { Some(a) => answer(200, mime(name), Some(policy(id, name, shown)), a.bytes), None => answer(404, "text/plain", None, vec![]) };
   }
@@ -410,7 +420,23 @@ pub fn extension_call(app: AppHandle, webview: Webview, what: String, args: Opti
     "library_change" => {
       let change = &args["what"];
       if !matches!(change["do"].as_str(), Some("draft-accept" | "draft-discard")) || change["id"] != document["id"] { return Err("not this card’s to change".into()); }
-      crate::library::library_change(app.clone(), change.clone()).map(|_| Value::Null)
+      crate::library::library_change(app.clone(), change.clone())?;
+      // (An extension made here, accepted, is installed as it is: maker.rs.)
+      if ext.id == crate::maker::ID && change["do"] == "draft-accept" { crate::maker::install_doc(&app, &draft).map_err(|e| format!("It’s accepted, but not installed: {e}"))?; }
+      Ok(Value::Null)
+    }
+    // The maker's own, answered only for its card (maker.rs): a draft of this card's tried, its folder
+    // shown in the Finder, or what's changed there made a draft.
+    "maker_try" | "maker_finder" | "maker_sync" => {
+      let own = ext.id == crate::maker::ID && kept(&app).iter().any(|k| k["id"] == crate::maker::ID && k["from"] == crate::maker::APP);
+      if !own { return Err("not this extension’s to ask".into()); }
+      let id = args["id"].as_str().unwrap_or(&draft).to_string();
+      if !files(&document).contains(&id) { return Err("that isn’t one of this card’s drafts".into()); }
+      match what.as_str() {
+        "maker_try" => crate::maker::try_out(&app, &id),
+        "maker_finder" => crate::maker::finder(&app, &id).map(|_| Value::Null),
+        _ => crate::maker::sync(&app, &id).map(Value::Bool),
+      }
     }
     // What its head and row show, as a document card's page says it (pdf-state).
     "state" => {
@@ -574,6 +600,11 @@ pub fn about_known(kind: &str) -> Value { ABOUT.lock().unwrap().as_ref().and_the
 static ABOUT: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 
 /// The address a view of an extension's may go to: its own pages only.
+/// Whether the view's the maker's card, and the address a draft tried in it (maker.rs's `try_out`).
+pub fn may_frame(label: &str, url: &str) -> bool {
+  let maker = VIEWS.lock().unwrap().as_ref().and_then(|v| v.get(label).cloned()).is_some_and(|id| id == crate::maker::ID);
+  maker && tauri::Url::parse(url).ok().is_some_and(|u| u.scheme() == SCHEME && u.host_str().is_some_and(|h| h.starts_with("p-try-") && PREVIEWS.lock().unwrap().as_ref().is_some_and(|p| p.contains_key(h))))
+}
 pub fn may_go(label: &str, url: &str) -> bool {
   VIEWS.lock().unwrap().as_ref().and_then(|v| v.get(label).cloned()).is_some_and(|id| of_url(url).as_deref() == Some(id.as_str()))
 }

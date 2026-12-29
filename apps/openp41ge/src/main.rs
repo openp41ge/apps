@@ -5,6 +5,7 @@ mod agent;
 mod code;
 mod connect;
 mod extension;
+mod maker;
 mod storefront;
 mod flow;
 mod library;
@@ -1017,6 +1018,8 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
         if is_card_link(url.as_str()) { card_link(&app, &label, url.to_string()); return false; }
         // An extension's view goes to its own pages only; a card going between an app page and an
         // extension's goes into another view, made by the window's page (`card-swap`).
+        // (The maker's card frames a draft tried, which has no way to the app: maker.rs.)
+        if label.starts_with("x-") && extension::may_frame(&label, url.as_str()) { return true; }
         if label.starts_with("x-") && !extension::may_go(&label, url.as_str()) {
           if url.scheme() == "tauri" || extension::of_url(url.as_str()).is_some() { let _ = app.emit_to("main", "card-swap", json!({ "label": label, "url": url.as_str() })); }
           return false;
@@ -2945,6 +2948,19 @@ fn main() {
           if let Some(tab) = js.strip_prefix("tools ").map(|t| t.trim().to_string()) {
             let app = handle.clone();
             std::thread::spawn(move || { let (desk, _) = reading::Desk::new(&app, &tab, reading::Who { thread: String::new(), ai: String::new(), run: String::new() }, None); eprintln!("eval tools {tab}: {}", desk.tools().iter().filter_map(|t| t["name"].as_str().map(String::from)).collect::<Vec<_>>().join(",")); });
+            continue;
+          }
+          // (`calls <tab> [[name, {…}], …]`: several, in order, as one thread would, so a change can
+          // follow its read.)
+          if let Some((tab, rest)) = js.strip_prefix("calls ").and_then(|t| t.trim().split_once(' ')) {
+            let (tab, rest, app) = (tab.to_string(), rest.to_string(), handle.clone());
+            std::thread::spawn(move || {
+              let desk = reading::Desk::new(&app, &tab, reading::Who { thread: String::new(), ai: String::new(), run: String::new() }, None).0;
+              for c in serde_json::from_str::<Value>(&rest).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+                let said = desk.call(&app, c[0].as_str().unwrap_or(""), &c[1]);
+                eprintln!("eval calls {}: {}", c[0], match said { Ok((parts, _)) => parts.iter().map(|p| match p { threads::Part::Text(t) => t.chars().take(300).collect(), _ => "(a picture)".into() }).collect::<Vec<String>>().join(" "), Err(e) => format!("refused: {e}") });
+              }
+            });
             continue;
           }
           if let Some((tab, rest)) = js.strip_prefix("call ").and_then(|t| t.trim().split_once(' ')) {

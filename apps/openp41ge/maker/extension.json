@@ -1,0 +1,27 @@
+{
+  "id": "openp41ge.maker",
+  "name": "Extension",
+  "version": "1.0.0",
+  "app": 1,
+  "card": "card.html",
+  "icon": "icon.svg",
+  "data": { "kind": "extension", "ext": "p41ext", "letter": "X", "called": "extension", "plural": "Extensions" },
+  "tools": [
+    {
+      "name": "read_extension", "does": "read", "run": "read",
+      "description": "An extension being made in the tab: a kind of card for openp41ge, as its files. Without a path, every file's path and size, then extension.json and the card's page in full; with one, that file. Read it before changing it.",
+      "input": { "path": { "type": "string", "description": "One file to read, such as card.js. Left out, every file listed and the main ones given" } }
+    },
+    {
+      "name": "change_extension", "does": "change", "run": "change",
+      "description": "Writes an extension's next draft: files written whole (or taken out, as null), the rest staying as they are. The user tries the draft in its card, against its sample data, then accepts it (which installs it) or discards it. Read it first. Its id stays as it is.",
+      "input": { "files": { "type": "object", "additionalProperties": { "type": ["string", "null"] }, "description": "By path, such as card.js: each file's whole new text, or null to take it out" } }
+    },
+    {
+      "name": "new_extension", "does": "make", "run": "make",
+      "description": "Makes a new extension: a kind of card for openp41ge, which the user asked for, installed as it's made. Its files: extension.json (id local.<kind>, name, version, \"app\": 1, card, icon, data: { kind, ext, letter, called, plural }, tools, asks: []), its card's page (card.html, with its scripts and styles as files of their own: nothing inline, no network), tools.js if it has AI tools (each tool named a verb and _<kind>, saying whether it does read, change or make, and run: the function in tools.js it calls), and sample.json, sample data its card is tried with. The card's page imports { card, row } from '/_app/1/card.js': await card.data() is its data; card.on('library-changed', f) when it changes. tools.js exports each run function (given its data, then each input, in order; a change gives back { data }), and words(data) and size(data), saying it in words.",
+      "input": { "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "By path: each file's whole text" } }
+    }
+  ],
+  "asks": []
+}

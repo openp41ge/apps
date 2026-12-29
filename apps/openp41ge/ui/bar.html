@@ -287,6 +287,17 @@ async function openStore() {
   showTab(t);
 }
 listen('store-open', openStore);
+// Making an extension (maker.rs): a tab of its own, with an extension card waiting for the AI to fill
+// it, and a thread to ask it in.
+listen('maker-new', async () => {
+  if (!EMPTY.extension) return;
+  const t = newTab();
+  showTab(t);
+  await addCard(t, { kind: EMPTY.extension.kind, title: EMPTY.extension.title });
+  await addCard(t, { kind: 'thread', title: 'New thread card' });
+  render();
+  saveSession();
+});
 // A link from outside (another app, or Home): always a new tab, with a web card of it (the
 // user's rule: never into a tab already open; a link dragged into a tab is a card there).
 async function openLink(url) {

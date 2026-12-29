@@ -36,11 +36,16 @@ fn main() {
       if p.is_dir() { walk(&p, all) } else { all.push(p) }
     }
   }
-  let mut files = Vec::new();
-  walk(std::path::Path::new("extensions"), &mut files);
-  files.sort();
   let here = std::env::current_dir().expect("the crate's folder");
-  let rows: String = files.iter().map(|f| format!("  ({:?}, include_bytes!({:?})),\n", f.strip_prefix("extensions").unwrap().to_string_lossy(), here.join(f).to_string_lossy())).collect();
-  std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("bundled.rs"), format!("pub static BUNDLED: &[(&str, &[u8])] = &[\n{rows}];\n")).expect("bundled.rs");
+  // (And the extension maker, maker/: the app's own, never a storefront's: src/maker.rs.)
+  println!("cargo:rerun-if-changed=maker");
+  let table = |from: &str, name: &str| {
+    let mut files = Vec::new();
+    walk(std::path::Path::new(from), &mut files);
+    files.sort();
+    let rows: String = files.iter().map(|f| format!("  ({:?}, include_bytes!({:?})),\n", f.strip_prefix(from).unwrap().to_string_lossy(), here.join(f).to_string_lossy())).collect();
+    format!("pub static {name}: &[(&str, &[u8])] = &[\n{rows}];\n")
+  };
+  std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("bundled.rs"), table("extensions", "BUNDLED") + &table("maker", "MAKER")).expect("bundled.rs");
   tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands))).expect("tauri build");
 }

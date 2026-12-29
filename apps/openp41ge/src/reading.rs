@@ -350,12 +350,16 @@ impl Desk {
       self.can_fill(asked, &t.kind)?;
       let given: Vec<Value> = t.manifest["input"].as_object().into_iter().flatten().map(|(k, _)| asked[k.as_str()].clone()).collect();
       let d = crate::extension::run_for(app, &t.kind, &t.run, given)?;
+      // (An extension made here is checked as it'd be installed: maker.rs.)
+      if t.kind == crate::maker::KIND { crate::maker::check(app, &d, None)?; }
       let (doc, called) = crate::library::new_of(app, &t.kind, asked["name"].as_str().unwrap_or(""), &kept_text(&d)?, self.topic(), &self.tab)?;
+      // (And installed as it's made, its card's kind offered with the rest.)
+      let installed = if t.kind == crate::maker::KIND { match crate::maker::install_doc(app, &doc) { Ok(n) => format!(" It’s installed: {n} cards can be made now."), Err(e) => format!(" It isn’t installed: {e}.") } } else { String::new() };
       self.link_passage(app, &doc, &called);
       let links = links_in_markdown(&told(app, &t.kind, "words", d.clone()).unwrap_or_default());
       let shown = self.fill(app, asked, &t.kind, &doc, &called);
       let size = told(app, &t.kind, "size", d).map(|s| format!(", {s}")).unwrap_or_default();
-      return Ok((vec![Part::Text(format!("It’s kept {} as {}{size}, {shown}. Its link is openp41ge://card/{doc}.", self.kept_in(&format!("{}s", t.called)), json!(called)))], Some(json!({ "what": "make", "kind": t.kind, "title": called, "doc": doc, "links": links }))));
+      return Ok((vec![Part::Text(format!("It’s kept {} as {}{size}, {shown}. Its link is openp41ge://card/{doc}.{installed}", self.kept_in(&format!("{}s", t.called)), json!(called)))], Some(json!({ "what": "make", "kind": t.kind, "title": called, "doc": doc, "links": links }))));
     }
     if name == "open_repo" { return self.open_repo(app, asked); }
     if matches!(name, "list_code" | "read_code" | "search_code" | "new_code") { return self.code_tool(app, name, asked); }
@@ -430,6 +434,7 @@ impl Desk {
         let changed = crate::extension::run_for(app, &t.kind, &t.run, given)?;
         let (next, added): (Value, Vec<String>) = (changed["data"].clone(), changed["added"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default());
         if next == now { return Err("that changes nothing".into()); }
+        if t.kind == crate::maker::KIND { crate::maker::check(app, &next, crate::maker::id_of(&now).as_deref())?; }
         let ending = crate::extension::ending(&t.kind).ok_or("its extension isn’t installed")?;
         let had = match std::fs::read_to_string(crate::doc_file(app, &l.accepted, &ending)?).ok().and_then(|t| parsed(&t).ok()) { Some(d) => links_in_markdown(&told(app, &t.kind, "words", d).unwrap_or_default()), None => Vec::new() };
         let mut links: Vec<String> = Vec::new();

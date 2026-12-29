@@ -81,6 +81,25 @@ and the user hasn't seen it yet.
   than the person's own, then accepted or discarded, as everything the AI writes.
 - No publishing through openp41ge in the first version (the user's choice).
 
+**Made on this Mac, built 2026-12-29** (`src/maker.rs`, `maker/`)
+- The maker is an extension of the app's own (built into the program, installed from "app", never
+  removed or listed as installed): its cards, kind `extension`, are extensions being made, each a
+  document of the library whose data is its files by path, so its drafts, previews, accept and
+  discard are every document's. Its AI tools, `new_extension`, `read_extension` and
+  `change_extension`, are checked as it'd be installed, and more: an id `local.…` kept as it was, its
+  card's page and tools.js among its files, a kind no other extension has.
+- Its card tries a draft on the left: its files written out and served at `p-try-<draft>` as a store
+  page is (sandboxed, no IPC, no network), its `/_app/1/card.js` answering from its `sample.json`
+  only (`ui/extension-sample.js`); the maker's card alone may frame one. Its files on the right, a
+  preview's marked against the draft it was written from.
+- Made, it's installed at once; a draft accepted is installed, from "Made on this Mac" (the store's,
+  with Make an Extension…: a tab with an empty extension card and a thread). Each version accepted is
+  written to its folder, `spaces/local/extensions/<id>/` (Show in Finder); what's changed there since
+  is the next draft's preview, "Changed in its folder", as the card's looked at again (not while
+  another's waiting).
+- Not yet: its tools tried against the sample before it's accepted; an extension made in one tab is
+  that tab's own document, listed only there.
+
 ## Storefronts
 
 - A **storefront** is a git repository holding any number of extensions (the user's choice: "a single

@@ -73,6 +73,8 @@ fn host(id: &str, folder: &str) -> String { format!("p-{id}-{folder}").to_ascii_
 #[tauri::command]
 pub fn storefronts(app: AppHandle) -> Vec<Value> {
   let mut all = Vec::new();
+  // (What's made on this Mac first after the built-in one: maker.rs.)
+  let made = json!({ "id": crate::maker::FROM, "name": MADE_HERE, "builtin": true, "local": true });
   for id in ids(&app) {
     let Ok(t) = tree(&app, &id) else { continue };
     let mut c = catalogue(&t);
@@ -80,8 +82,27 @@ pub fn storefronts(app: AppHandle) -> Vec<Value> {
     c["builtin"] = json!(id == BUILTIN);
     c["from"] = registered(&app).iter().find(|s| s["id"] == id.as_str()).map(|s| s["from"].clone()).unwrap_or(Value::Null);
     all.push(c);
+    if id == BUILTIN { all.push(made.clone()); }
   }
   all
+}
+
+/// The extensions made on this Mac, by the person's AI (maker.rs), as a storefront: each installed,
+/// as it is.
+const MADE_HERE: &str = "Made on this Mac";
+fn made_here(app: &AppHandle) -> Result<Value, String> {
+  let mut all = Vec::new();
+  for k in extension::kept(app).into_iter().filter(|k| k["from"] == crate::maker::FROM) {
+    let id = k["id"].as_str().unwrap_or("");
+    let Some(e) = extension::installed().into_iter().find(|e| e.id == id) else { continue };
+    let Some(mut i) = extension::store_info(&e.dir, id) else { continue };
+    i["folder"] = json!(id);
+    i["installed"] = k["version"].clone();
+    i["elsewhere"] = json!(false);
+    if i["summary"].as_str().is_none_or(str::is_empty) { i["summary"] = json!("Made on this Mac, by your AI."); }
+    all.push(i);
+  }
+  Ok(json!({ "id": crate::maker::FROM, "name": MADE_HERE, "summary": "Kinds of card your AI has made for you, kept on this Mac.", "builtin": true, "local": true, "installed": all.len(), "extensions": all }))
 }
 
 /// One storefront (the built-in one, with no id), and its extensions: each one's folder, what its
@@ -90,6 +111,7 @@ pub fn storefronts(app: AppHandle) -> Vec<Value> {
 pub fn storefront(app: AppHandle, id: Option<String>) -> Result<Value, String> {
   let id = id.unwrap_or_else(|| BUILTIN.into());
   if id == INSTALLED { return installed_all(&app); }
+  if id == crate::maker::FROM { return made_here(&app); }
   let t = tree(&app, &id)?;
   let mut c = catalogue(&t);
   let kept = extension::kept(&app);
@@ -124,7 +146,7 @@ pub const INSTALLED: &str = "installed";
 fn installed_all(app: &AppHandle) -> Result<Value, String> {
   let mut all = Vec::new();
   let fronts = storefronts(app.clone());
-  for k in extension::kept(app) {
+  for k in extension::kept(app).into_iter().filter(|k| k["from"] != crate::maker::APP) {
     let (id, from) = (k["id"].as_str().unwrap_or(""), k["from"].as_str().unwrap_or(""));
     let offered = storefront(app.clone(), Some(from.to_string())).ok().and_then(|f| f["extensions"].as_array()?.iter().find(|e| e["id"] == id).cloned());
     let mut info = match offered {

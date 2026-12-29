@@ -33,6 +33,8 @@
   .front[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .front:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #adding { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  #making { align-items: center; }
+  #making .hint { margin: 0; }
   #adding[hidden], .actions[hidden], .said[hidden], .button[hidden] { display: none; }
   #address { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: inherit; font: inherit; font-size: 13px; outline: 0; -webkit-user-select: text; user-select: text; }
   #address:focus { border-color: var(--accent); }
@@ -87,6 +89,7 @@
   <div class="fronts" id="fronts" role="group" aria-label="Storefronts"></div>
   <div id="adding" hidden><input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="The storefront’s git address" placeholder="https://github.com/owner/storefront, git@host:owner/storefront or a folder"><button class="button" id="add-go">Add</button><button class="button" id="add-no">Cancel</button></div>
   <div class="actions" id="front-actions" hidden><button class="button" id="refresh">Check for Updates</button><button class="button" id="front-remove">Remove Storefront…</button></div>
+  <div class="actions" id="making" hidden><button class="button" id="make">Make an Extension…</button><span class="hint">A kind of card of your own, which your AI makes with you, in a tab of its own.</span></div>
   <p class="said" id="front-said" hidden></p>
   <h2 id="cards-title">Cards</h2>
   <div class="tiles" id="tiles" aria-labelledby="cards-title"></div>
