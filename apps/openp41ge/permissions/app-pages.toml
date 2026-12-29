@@ -32,6 +32,8 @@ permissions = [
   "allow-store-page",
   "allow-extension-install",
   "allow-extension-remove",
+  "allow-store-welcome",
+  "allow-store-welcomed",
   "allow-extension-call",
   "allow-extension-listen",
   "allow-extension-tell",

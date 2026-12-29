@@ -4488,6 +4488,8 @@ invoke('window_radius').then((r) => { windowRadius = r; say(`window radius ${r}`
   if (!(await invoke('demo'))) {
     for (const url of await invoke('links_ready')) await openLink(url);
     makeSpare();
+    // (On the first run, the store's opened, for a person to choose what to install: extension.rs.)
+    if (await invoke('store_welcome').catch(() => false)) await openStore();
     return render();
   }
   const t = newTab();

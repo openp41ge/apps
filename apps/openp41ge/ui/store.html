@@ -64,10 +64,24 @@
   .under .who { color: var(--muted); font-size: 12.5px; }
   .under .reply p { margin: 12px 0 0; }
   .under .asks { margin-top: 16px; font-size: 12.5px; color: var(--muted); }
+  /* The first run's welcome (the user's choice, 2026-12-29: a person chooses what to install, with a
+   * short onboarding explaining storefronts and installing cards), until it's put away. */
+  #welcome { margin-bottom: 30px; padding: 18px 20px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); font-size: 13.5px; line-height: 1.5; }
+  #welcome[hidden] { display: none; }
+  #welcome h1 { margin-bottom: 8px; }
+  #welcome p { margin: 8px 0 0; }
+  #welcome .actions { margin-top: 14px; }
 </style>
 </head>
 <body>
 <main id="all">
+  <section id="welcome" hidden aria-labelledby="welcome-title">
+    <h1 id="welcome-title">Welcome to openp41ge</h1>
+    <p>A tab holds cards, each about one thing. Web pages, PDFs, Markdown, tables, code and threads with your AI come with openp41ge. Other kinds of card are extensions, which you install here.</p>
+    <p>Extensions come from storefronts: git repositories of them, openp41ge’s own and anyone else’s, which you add by their address. Each runs in a sandbox of its own, and says what it asks for before you install it. Your AI can then make and change its cards for you.</p>
+    <p>Install what you’d like below. You can come back any time, from the openp41ge menu, to install more or remove what you don’t use.</p>
+    <div class="actions"><button class="button" id="welcome-done">Done</button></div>
+  </section>
   <h1 id="name"></h1>
   <p class="hint" id="summary"></p>
   <div class="fronts" id="fronts" role="group" aria-label="Storefronts"></div>

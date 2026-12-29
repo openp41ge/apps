@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-welcomed"
+description = "Enables the store_welcomed command without any pre-configured scope."
+commands.allow = ["store_welcomed"]
+
+[[permission]]
+identifier = "deny-store-welcomed"
+description = "Denies the store_welcomed command without any pre-configured scope."
+commands.deny = ["store_welcomed"]

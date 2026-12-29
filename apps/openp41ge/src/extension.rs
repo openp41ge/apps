@@ -47,6 +47,12 @@ pub fn ready(app: &AppHandle) {
       if to.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) { let _ = fs::write(&to, bytes); }
     }
   }
+  // (The first run, the user's choice, 2026-12-29: "a person chooses what to install", with a
+  // welcome explaining storefronts and installing cards. So nothing's installed unasked, but for
+  // someone who kept cards of a built-in one before there were extensions, whose cards keep working.)
+  let first = !root.join("extensions.json").exists();
+  let had_kinds = if first { crate::library::kinds_kept(app) } else { Vec::new() };
+  if first { let _ = keep_file(&root, &json!({ "installed": [], "removed": [], "welcome": true })); }
   let kept = kept_file(&root);
   let removed: Vec<String> = kept["removed"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
   let installed: Vec<Value> = kept["installed"].as_array().cloned().unwrap_or_default();
@@ -55,10 +61,12 @@ pub fn ready(app: &AppHandle) {
       let Some(manifest) = fs::read_to_string(folder.join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
       let (Some(id), Some(version)) = (manifest["id"].as_str(), manifest["version"].as_str()) else { continue };
       if removed.iter().any(|r| r == id) { continue; }
-      // (Only the first time, never over one from another storefront, and never updated without the
-      // person's say: a newer one's offered in the store. In a development build, always as the
-      // repository has it, as it's what's being worked on.)
+      // (Only on the first run, if its kind's cards were kept before; never over one from another
+      // storefront, and never updated without the person's say: a newer one's offered in the store.
+      // In a development build, one installed is always as the repository has it, as it's what's
+      // being worked on.)
       let had = installed.iter().find(|k| k["id"] == id);
+      if had.is_none() && !(first && manifest["data"]["kind"].as_str().is_some_and(|k| had_kinds.iter().any(|h| h == k))) { continue; }
       if had.is_some_and(|k| k["from"] != crate::storefront::BUILTIN) { continue; }
       if had.is_some_and(|k| root.join(id).join(k["version"].as_str().unwrap_or("")).exists()) && !cfg!(debug_assertions) { continue; }
       let _ = version;
@@ -84,7 +92,7 @@ pub fn ready(app: &AppHandle) {
 fn kept_file(root: &std::path::Path) -> Value {
   let kept: Value = fs::read_to_string(root.join("extensions.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
   let list = |k: &str| kept[k].as_array().cloned().unwrap_or_default();
-  json!({ "installed": list("installed"), "removed": list("removed") })
+  json!({ "installed": list("installed"), "removed": list("removed"), "welcome": kept["welcome"].as_bool().unwrap_or(false) })
 }
 fn keep_file(root: &std::path::Path, kept: &Value) -> Result<(), String> {
   fs::create_dir_all(root).map_err(|e| e.to_string())?;
@@ -128,6 +136,17 @@ pub fn checked(manifest: &Value) -> Result<(), String> {
     if !matches!(t["does"].as_str(), Some("read" | "change" | "make")) { return Err(format!("its AI tool “{name}” doesn’t say whether it reads, changes or makes")); }
   }
   Ok(())
+}
+
+/// Whether the store's welcome is still to be seen (the first run's), and seen.
+#[tauri::command]
+pub fn store_welcome(app: AppHandle) -> bool { root(&app).is_some_and(|r| kept_file(&r)["welcome"] == true) }
+#[tauri::command]
+pub fn store_welcomed(app: AppHandle) -> Result<(), String> {
+  let root = root(&app).ok_or("there’s no data folder")?;
+  let mut kept = kept_file(&root);
+  kept["welcome"] = json!(false);
+  keep_file(&root, &kept)
 }
 
 /// Installs the extension in a folder of a storefront's (`from`, the storefront's id; `commit`, the

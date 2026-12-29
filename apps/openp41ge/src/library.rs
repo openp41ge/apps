@@ -119,6 +119,11 @@ fn write_at(dir: &Path, library: &Value) -> Result<(), String> {
 }
 /// The library, with any document kept before there was one (or whose file can't be read, which is
 /// put aside, never written over).
+/// The kinds of document kept, as the library says them (extension.rs: what's installed on first run).
+pub fn kinds_kept(app: &tauri::AppHandle) -> Vec<String> {
+  let mut all: Vec<String> = read(app).map(|l| list(&l, "documents").iter().filter_map(|d| d["kind"].as_str().map(String::from)).collect()).unwrap_or_default();
+  all.sort(); all.dedup(); all
+}
 fn read(app: &tauri::AppHandle) -> Result<Value, String> {
   let mut library = read_at(&dir(app)?, &docs_dir(app)?)?;
   for (_, at) in crate::place::every_tab(app).into_iter().filter(|(_, d)| d.join("library").exists() || d.join("docs").exists()) {

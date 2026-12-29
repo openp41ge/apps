@@ -159,6 +159,9 @@ $('back').addEventListener('click', closeOne);
 
 listen('storefronts-changed', look);
 listen('extensions-changed', look);
+// (The first run's welcome, until it's put away.)
+invoke('store_welcome').then((shown) => { $('welcome').hidden = !shown; }, () => {});
+$('welcome-done').addEventListener('click', async () => { $('welcome').hidden = true; await invoke('store_welcomed').catch(() => {}); });
 addEventListener('focus', look);
 look();
 // (Nothing dropped here opens in its place.)

@@ -146,7 +146,11 @@ and the user hasn't seen it yet.
 - `@openp41ge/create-storefront` (npm, 0.1.0, in openp41ge/storefront's packages/): makes a
   storefront with an example extension, and checks one as the app will; its test/cases.json, an
   example of each rule, is run by the app's `cargo test` too.
-- Not yet: the first run's onboarding.
+- The first run (the user's choice: a person chooses what to install): with no extensions.json yet,
+  nothing's installed, but a built-in extension whose kind of card was kept before there were
+  extensions (so a diagram kept goes on working); the store's opened, with a welcome explaining cards,
+  storefronts and installing, until Done (`welcome` in extensions.json). A built-in extension new
+  since is offered in the store, never installed unasked.
 
 ## Tabs keep their cards; resources are shared
 
