@@ -66,7 +66,10 @@ pub struct Place { pub print: String, pub page: u64, pub start: u64, pub end: u6
 pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(String, Card)>, empty: Vec<(String, Card)>, repos: RefCell<Vec<Repo>>, filled: RefCell<Vec<String>>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>>,
   /// Every tool there could be, whatever the tab has: for an agent outside the app (agent.rs), which
   /// is told its tools once, before it's looked at any tab.
-  pub every: bool }
+  pub every: bool,
+  /// The kinds of card its tab's type can make (tabs.rs: the user's choice, 2026-12-29), none
+  /// other offered to make. (None: any.)
+  makes: Option<Vec<String>> }
 impl Desk {
   /// The topic its tab is, if it's one: what it makes is its own.
   fn topic(&self) -> Option<&str> { Some(self.tab.as_str()).filter(|t| crate::topic::is_topic(t)) }
@@ -150,11 +153,11 @@ impl Desk {
       let about = format!("This tab is one of the user’s topics, called {}: a tab they keep for learning about or preparing for one thing, put away on their Home when it’s closed and opened again as it was. Its own documents are kept in it and listed nowhere else, and so is anything you make here with new_markdown, new_table or new_diagram: say it’s kept in this topic, not with their other documents. Asked to rename the topic, call rename_topic. Questions here are most likely about what the topic is for. When an answer of yours is worth keeping in the topic, such as an explanation of what was asked about, offer it as a card with offer_card.", json!(name));
       words = if words.is_empty() { about } else { format!("{about}\n\n{words}") };
     }
-    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, empty, repos: RefCell::new(repos), filled: RefCell::default(), earlier, read: RefCell::default(), wrote: RefCell::default(), every: false }, words)
+    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, empty, repos: RefCell::new(repos), filled: RefCell::default(), earlier, read: RefCell::default(), wrote: RefCell::default(), every: false, makes: crate::tabs::makes(app, tab) }, words)
   }
   /// One for listing every tool there could be, in no tab (agent.rs).
   pub fn every_tool() -> Desk {
-    Desk { tab: String::new(), who: Who { thread: String::new(), ai: String::new(), run: String::new() }, deciding: false, documents: Vec::new(), empty: Vec::new(), repos: RefCell::default(), filled: RefCell::default(), earlier: None, read: RefCell::default(), wrote: RefCell::default(), every: true }
+    Desk { tab: String::new(), who: Who { thread: String::new(), ai: String::new(), run: String::new() }, deciding: false, documents: Vec::new(), empty: Vec::new(), repos: RefCell::default(), filled: RefCell::default(), earlier: None, read: RefCell::default(), wrote: RefCell::default(), every: true, makes: None }
   }
   pub fn tools(&self) -> Vec<Value> {
     let mut all = Vec::new();
@@ -282,6 +285,9 @@ impl Desk {
     if !self.deciding && self.topic().is_some() { all.push(tool("offer_card", "Offers the user a button under your reply that keeps something as a Markdown card of this topic's own, when they click it. Use it, once, when your answer is worth keeping in the topic, such as an explanation of what they asked about; not when they've asked you to make one (then use new_markdown), nor for small talk.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it, standing on its own as a card: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
     if !self.deciding && (self.every || self.topic().is_some()) { all.push(tool("rename_topic", "Renames this topic, as its tab and the user's Home show it. Only when the user asks for it to be renamed, or for a name.", json!({ "name": { "type": "string", "description": "Its new name, in a few words" } }))); }
     if !self.deciding { all.push(tool("new_markdown", &format!("Makes a new Markdown document, kept {}. Only when they asked for something to keep as a document of its own.", self.kept_in("others")), json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
+    // (Only those its tab's type can make.)
+    let maker = |name: &str| match name { "new_markdown" => Some("note"), "new_table" => Some("table"), "new_diagram" => Some("diagram"), "new_code" | "open_repo" => Some("code"), _ => None };
+    if let Some(makes) = &self.makes { all.retain(|t| maker(t["name"].as_str().unwrap_or("")).is_none_or(|k| makes.iter().any(|m| m == k))); }
     // (Each maker can name an empty card of its kind to fill.)
     for t in &mut all {
       let kind = match t["name"].as_str() { Some("new_markdown") => "note", Some("new_table") => "table", Some("new_diagram") => "diagram", Some("new_code" | "open_repo") => "code", _ => continue };
@@ -295,6 +301,11 @@ impl Desk {
   }
   /// Does what a tool asks, giving what the AI's told, and what to say of it to the user.
   pub fn call(&self, app: &AppHandle, name: &str, asked: &Value) -> Result<(Vec<Part>, Option<Value>), String> {
+    // (An agent outside the app is told every tool, so it's asked here what its tab can make.)
+    let kind = match name { "new_markdown" => Some("note"), "new_table" => Some("table"), "new_diagram" => Some("diagram"), "new_code" | "open_repo" => Some("code"), _ => None };
+    if let (Some(kind), Some(makes)) = (kind, self.makes.clone().or_else(|| (!self.tab.is_empty()).then(|| crate::tabs::makes(app, &self.tab)).flatten())) {
+      if !makes.iter().any(|m| m == kind) { return Err(format!("this tab’s type doesn’t make {} cards: nothing was made", match kind { "note" => "Markdown", "table" => "table", "diagram" => "diagram", _ => "code" })); }
+    }
     if name == "earlier_messages" { return Ok((vec![Part::Text(self.earlier.clone().ok_or("there are none")?)], None)); }
     if name == "change_suggestion" {
       let wording = asked["wording"].as_str().ok_or("“wording” should be the whole passage as it would be")?.trim();

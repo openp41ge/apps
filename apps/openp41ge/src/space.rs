@@ -44,7 +44,82 @@ fn make_ready(store: &Path, dir: &Path) -> Result<(), String> {
     if !library.exists() { crate::library::split(&old, &library)?; }
     fs::rename(&old, dir.join("library-before-spaces.json")).map_err(|e| e.to_string())?;
   }
-  tabs_apart(store, dir)
+  tabs_apart(store, dir)?;
+  tab_records(store, dir)
+}
+
+/// The tab threads and cards from before tabs kept theirs are in, once it's a topic of its own:
+/// "From before tabs", on Home with the rest.
+pub const EARLIER: &str = "topic-earlier";
+/// A tab of the Playground's type gone a week after it was last used (the user's choice, 2026-12-29).
+pub const PLAYGROUND_DAYS: u64 = 7;
+
+/// A record for every tab, tabs/<key>/tab.json (the user's choice, 2026-12-29: tab types,
+/// plans/2026-12-29-extensions.md): its type, its name, when it was made and last used, and its
+/// layout. The topics' (topic.json, as it was) made theirs; the tabs waiting on Home (the window's
+/// session.json, which then keeps only the cards' count) made Playgrounds, used now, as their week
+/// counts from when they're moved; and `LOOSE`, what had no tab, a topic of its own (`EARLIER`).
+fn tab_records(store: &Path, dir: &Path) -> Result<(), String> {
+  use serde_json::{json, Value};
+  let tabs = dir.join("tabs");
+  if !tabs.exists() { return Ok(()); }
+  let write = |key: &str, record: &Value| -> Result<(), String> {
+    let at = tabs.join(key);
+    fs::create_dir_all(&at).map_err(|e| e.to_string())?;
+    let part = at.join("tab.json.part");
+    fs::write(&part, record.to_string()).and_then(|_| fs::rename(&part, at.join("tab.json"))).map_err(|e| e.to_string())
+  };
+  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+  // The topics.
+  for f in fs::read_dir(&tabs).map_err(|e| e.to_string())?.flatten() {
+    let (old, new) = (f.path().join("topic.json"), f.path().join("tab.json"));
+    if !old.exists() { continue; }
+    if !new.exists() {
+      let Some(mut topic) = json_of(&old) else { continue };
+      let key = f.file_name().to_string_lossy().into_owned();
+      topic["key"] = key.clone().into();
+      topic["type"] = "topic".into();
+      write(&key, &topic)?;
+    }
+    fs::remove_file(&old).map_err(|e| e.to_string())?;
+  }
+  // What had no tab: a topic, its code cards its own (opened as it is), its threads in it.
+  let loose = tabs.join(LOOSE);
+  if loose.exists() && !tabs.join(EARLIER).exists() {
+    let mut cards = Vec::new();
+    for f in fs::read_dir(loose.join("library/documents")).into_iter().flatten().flatten() {
+      let Some(mut d) = json_of(&f.path()) else { continue };
+      d["topic"] = EARLIER.into();
+      if let Some(last) = d["variations"][0]["drafts"].as_array().and_then(|l| l.last()).and_then(|l| l["id"].as_str()) {
+        cards.push(json!({ "key": new_id("c"), "kind": d["kind"], "doc": last, "title": d["name"] }));
+      }
+      fs::write(f.path(), d.to_string()).map_err(|e| e.to_string())?;
+    }
+    for f in fs::read_dir(loose.join("threads")).into_iter().flatten().flatten() {
+      let Some(mut t) = json_of(&f.path()) else { continue };
+      t["tab"] = EARLIER.into();
+      fs::write(f.path(), t.to_string()).map_err(|e| e.to_string())?;
+    }
+    fs::rename(&loose, tabs.join(EARLIER)).map_err(|e| e.to_string())?;
+    write(EARLIER, &json!({ "id": EARLIER, "key": EARLIER, "type": "topic", "name": "From before tabs", "made": now, "used": now, "layout": { "key": EARLIER, "mode": "focus", "cards": cards } }))?;
+  }
+  // The tabs waiting on Home.
+  let session = store.join("session.json");
+  if let Some(mut kept) = json_of(&session).filter(|k| k["tabs"].is_array()) {
+    let mut waiting = kept["tabs"].as_array().cloned().unwrap_or_default();
+    waiting.sort_by_key(|r| std::cmp::Reverse(r["used"].as_u64().unwrap_or(0)));
+    for (i, r) in waiting.iter().enumerate() {
+      let Some(key) = r["key"].as_str().filter(|k| crate::plain_key(k)) else { continue };
+      if tabs.join(key).join("tab.json").exists() { continue; }
+      write(key, &json!({ "key": key, "type": "playground", "made": r["used"], "used": now - i as u64, "layout": r }))?;
+    }
+    let aside = dir.join("before-tabs");
+    fs::create_dir_all(&aside).map_err(|e| e.to_string())?;
+    if !aside.join("session.json").exists() { fs::copy(&session, aside.join("session.json")).map_err(|e| e.to_string())?; }
+    if let Some(o) = kept.as_object_mut() { o.remove("tabs"); o.insert("version".into(), 2.into()); }
+    fs::write(&session, kept.to_string()).map_err(|e| e.to_string())?;
+  }
+  Ok(())
 }
 
 /// What was the whole space's, before tabs kept their cards (2026-12-29: place.rs), and is put aside
@@ -227,8 +302,19 @@ mod tests {
     let has = |p: &str| dir.join(p).exists();
     assert!(has("resources/docs/d-pdf.pdf") && has("resources/library/documents/d-pdf.json") && has("resources/library/folders/f1.json") && has("resources/repos/r-1.git/HEAD"));
     assert!(has("tabs/p-1/docs/d-dia.diagram") && has("tabs/p-1/docs/d-dia2.diagram") && has("tabs/p-1/library/documents/d-dia.json"));
-    assert!(has("tabs/topic-a/docs/d-code.code") && has("tabs/topic-a/topic.json"));
-    assert!(has("tabs/tab-earlier/docs/d-lost.code") && has("tabs/tab-earlier/threads/t-2.json"));
+    assert!(has("tabs/topic-a/docs/d-code.code") && has("tabs/topic-a/tab.json") && !has("tabs/topic-a/topic.json"));
+    // (What had no tab: a topic of its own, its code card its own, its thread in it.)
+    assert!(has("tabs/topic-earlier/docs/d-lost.code") && has("tabs/topic-earlier/threads/t-2.json") && !has("tabs/tab-earlier"));
+    let record = |k: &str| json_of(&dir.join(format!("tabs/{k}/tab.json"))).unwrap();
+    assert_eq!(record("topic-a")["type"], "topic");
+    assert_eq!(record("topic-earlier")["type"], "topic");
+    assert_eq!(record("topic-earlier")["layout"]["cards"][0]["doc"], "d-lost");
+    assert_eq!(json_of(&dir.join("tabs/topic-earlier/threads/t-2.json")).unwrap()["tab"], "topic-earlier");
+    assert_eq!(json_of(&dir.join("tabs/topic-earlier/library/documents/d-lost.json")).unwrap()["topic"], "topic-earlier");
+    // (The tabs that waited on Home, Playgrounds, each with its record; the window's file, only the count.)
+    assert_eq!(record("p-1")["type"], "playground");
+    assert_eq!(record("p-1")["layout"]["cards"][0]["doc"], "d-dia2");
+    assert!(json_of(&store.join("session.json")).unwrap()["tabs"].is_null() && has("before-tabs/session.json"));
     assert!(has("tabs/p-1/threads/t-1.json") && has("tabs/p-1/manager.json") && has("tabs/p-1/manager.jsonl"));
     // (What it was, put aside whole.)
     for p in ["docs/d-dia.diagram", "library/documents/d-pdf.json", "threads/t-1.json", "managers/p-1.json", "topics/topic-a.json", "repos/r-1.git/HEAD"] { assert!(has(&format!("before-tabs/{p}")), "{p}"); }

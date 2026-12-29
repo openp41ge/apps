@@ -42,7 +42,18 @@
   #history .more { justify-content: center; border-bottom: 0; }
   .button { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 12.5px; }
   .button[hidden] { display: none; }
-  #agents .row .said span.problem { color: light-dark(#c22f2f, #ff6b62); }
+  #agents .row .said span.problem, #types .row .said span.problem { color: light-dark(#c22f2f, #ff6b62); }
+  /* A type of tab: its name, typed in place, and the cards it offers, each a switch. */
+  #types .row { flex-wrap: wrap; }
+  #types .name { flex: 1 1 160px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; outline: 0; }
+  #types .name:hover:not([readonly]) { border-color: var(--border); }
+  #types .name:focus { border-color: var(--accent); }
+  #types .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+  #types .kind { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); font: inherit; font-size: 12px; }
+  #types .kind[aria-pressed="true"] { border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+  #types .kind:disabled { opacity: 0.7; }
+  #types .count { flex: none; font-size: 12px; color: var(--muted); }
+  #types .said { flex-basis: 100%; }
 </style>
 </head>
 <body>
@@ -58,6 +69,11 @@
   <h2 id="agents-title">Agents</h2>
   <p class="hint">Let an agent on this Mac, such as Claude Code, work in openp41ge: see a tab’s cards, read and make documents, and write drafts for you to accept or discard. Connecting allows nothing by itself: openp41ge asks you first, a tab at a time, each time an agent starts.</p>
   <div id="agents" aria-labelledby="agents-title"></div>
+
+  <h2 id="types-title">Tab types</h2>
+  <p class="hint">The kinds of tab you can open, each with the cards it can make. Web pages and threads are in every tab. A Playground is for playing: closed, it waits on Home for a week. A tab of any other type is kept until you delete it.</p>
+  <div id="types" aria-labelledby="types-title"></div>
+  <div class="row"><div class="said"><b>A type of your own</b><span>Name it and pick its cards. New Tab on Home, or the + right-clicked, opens one; a Playground’s menu saves it as one.</span></div><button class="button" id="type-new">New Type</button></div>
 
   <h2 id="bar-title">Card bar</h2>
   <p class="hint">Where the bar that shows all your cards, and new ones, is.</p>
@@ -295,7 +311,61 @@ async function lookAtAgents(problem = null) {
   $('agents').replaceChildren(...rows);
 }
 
-const look = () => { lookAtAis(); lookAtAgents(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
+// --- Tab types (tabs.rs: the user's choice, 2026-12-29) ------------------------------------------------
+const KIND_NAMES = { pdf: 'PDF', note: 'Markdown', table: 'Table', diagram: 'Diagram', code: 'Code' };
+let typeProblem = null;
+async function lookAtTypes() {
+  const [types, counts] = await Promise.all([invoke('tab_types').catch(() => []), invoke('tab_type_counts').catch(() => ({}))]);
+  const editing = document.activeElement?.closest?.('#types .row')?.dataset.type;
+  const rows = types.map((t) => {
+    const row = el('div', 'row');
+    row.dataset.type = t.id;
+    const name = Object.assign(el('input', 'name'), { value: t.name, spellcheck: false, autocomplete: 'off', readOnly: !!t.fixed });
+    name.setAttribute('aria-label', `${t.name}’s name`);
+    const save = async (cards = t.cards) => {
+      try { await invoke('tab_type_save', { id: t.id, name: name.value, cards }); typeProblem = null; } catch (e) { typeProblem = { id: t.id, said: String(e) }; }
+      lookAtTypes();
+    };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); if (e.key === 'Escape') { name.value = t.name; name.blur(); } });
+    name.addEventListener('change', () => save());
+    const kinds = el('div', 'kinds');
+    for (const [kind, label] of Object.entries(KIND_NAMES)) {
+      const on = t.cards.includes(kind), b = el('button', 'kind', label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = !!t.fixed;
+      b.addEventListener('click', () => save(on ? t.cards.filter((k) => k !== kind) : [...t.cards, kind]));
+      kinds.append(b);
+    }
+    const n = counts[t.id] ?? 0;
+    row.append(name, kinds, el('span', 'count', `${n} tab${n === 1 ? '' : 's'}`));
+    if (!t.fixed) {
+      const del = el('button', 'button', 'Delete…');
+      del.addEventListener('click', async () => {
+        if (n) { typeProblem = { id: t.id, said: `${n} tab${n === 1 ? ' is' : 's are'} of this type: delete ${n === 1 ? 'it' : 'them'}, or save ${n === 1 ? 'it' : 'them'} as another type, first.` }; return lookAtTypes(); }
+        if (!(await invoke('ask_sure', { head: `Delete the type “${t.name}”?`, body: 'No tab is of it. New tabs can’t be made of it after this.', yes: 'Delete' }))) return;
+        try { await invoke('tab_type_delete', { id: t.id }); typeProblem = null; } catch (e) { typeProblem = { id: t.id, said: String(e) }; }
+        lookAtTypes();
+      });
+      row.append(del);
+    }
+    if (typeProblem?.id === t.id) { const said = el('div', 'said'); said.append(el('span', 'problem', typeProblem.said)); row.append(said); }
+    return row;
+  });
+  $('types').replaceChildren(...rows);
+  if (editing) $('types').querySelector(`[data-type="${editing}"] .name`)?.focus();
+}
+$('type-new').addEventListener('click', async () => {
+  let made;
+  try { made = await invoke('tab_type_save', { id: null, name: 'New type', cards: Object.keys(KIND_NAMES) }); } catch (e) { return; }
+  await lookAtTypes();
+  const name = $('types').querySelector(`[data-type="${made.id}"] .name`);
+  name?.focus();
+  name?.select();
+});
+window.__TAURI__.event.listen('tabs-changed', () => { if (!document.activeElement?.closest?.('#types')) lookAtTypes(); });
+
+const look = () => { lookAtTypes(); lookAtAis(); lookAtAgents(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
 addEventListener('focus', look);
 look();
 // (Nothing dropped here opens in its place.)

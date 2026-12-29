@@ -380,8 +380,8 @@ fn syntax_of(file: &str, text: &str, wanted: &[usize]) -> Option<(Value, Value)>
 /// Every code card kept outside a topic, for the empty Code card's list (code.js): each its document,
 /// newest draft, name, when it was made, and the repository and commit it's of, with what that commit
 /// says and when it was (kept in it, so a cleared repository's still listed by them).
-fn cards(app: &tauri::AppHandle) -> Vec<Value> {
-  let Ok(library) = crate::library::library(app.clone()) else { return vec![] };
+fn cards(app: &tauri::AppHandle) -> Vec<Value> { crate::library::all(app.clone()).map(|l| cards_of(app, &l)).unwrap_or_default() }
+fn cards_of(app: &tauri::AppHandle, library: &Value) -> Vec<Value> {
   library["documents"].as_array().into_iter().flatten().filter(|d| d["kind"] == "code" && d["topic"].is_null()).filter_map(|d| {
     let draft = d["variations"][0]["drafts"].as_array()?.last()?["id"].as_str()?.to_string();
     let c = parse(&std::fs::read_to_string(crate::doc_file(app, &draft, EXT).ok()?).ok()?).ok()?;
@@ -389,7 +389,12 @@ fn cards(app: &tauri::AppHandle) -> Vec<Value> {
   }).collect()
 }
 #[tauri::command(async)]
-pub fn code_cards(app: tauri::AppHandle) -> Value { json!(cards(&app)) }
+/// (In a tab, its own: the user's choice, 2026-12-29.)
+pub fn code_cards(app: tauri::AppHandle, webview: tauri::Webview) -> Value {
+  let Ok(library) = crate::library::all(app.clone()) else { return json!([]) };
+  let tab = crate::manager::tab_with(webview.label()).ok();
+  json!(cards_of(&app, &crate::library::for_tab(library, tab.as_deref())))
+}
 /// The commits a repository's code cards are of, held when its latest is got (repo.rs).
 pub fn commits_of(app: &tauri::AppHandle, repo: &str) -> Vec<String> {
   cards(app).iter().filter(|c| c["repo"] == repo).filter_map(|c| c["commit"].as_str().map(String::from)).collect()

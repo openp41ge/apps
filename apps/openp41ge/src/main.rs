@@ -16,6 +16,7 @@ mod tidy;
 mod space;
 mod suggest;
 mod table;
+mod tabs;
 mod threads;
 mod topic;
 use serde_json::{json, Value};
@@ -1086,7 +1087,11 @@ fn views_place(app: tauri::AppHandle, places: Vec<HashMap<String, Value>>, windo
     let edge = place.get("edge").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
     let fill = place.get("fill").and_then(|e| e.as_array()).map(|e| (e[0].as_f64().unwrap_or(0.0) / 255.0, e[1].as_f64().unwrap_or(0.0) / 255.0, e[2].as_f64().unwrap_or(0.0) / 255.0));
     let shadow = place.get("shadow").and_then(|s| s.as_bool()).unwrap_or(false);
-    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, round_top, grow, edge, fill, laid, shadow };
+    let shade = place.get("shade").and_then(|c| c.as_array()).map(|rects| rects.iter().filter_map(|r| r.as_array()).filter(|r| r.len() == 5).map(|r| {
+      let v: Vec<f64> = r.iter().map(|n| n.as_f64().unwrap_or(0.0)).collect();
+      (v[0], v[1], v[2], v[3], v[4])
+    }).collect::<Vec<_>>());
+    let p = holder::Place { label: label.clone(), x, y, w, h, shown, zoom, front, alpha, clip, shows, hits, top, head, head_laid, round, round_top, grow, edge, fill, laid, shadow, shade };
     match holder::page_of(&label) {
       Some(page) => known.push((page, p)),
       None => {
@@ -1294,14 +1299,17 @@ mod holder {
     }
   );
 
-  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub round_top: f64, pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)>, pub shadow: bool }
+  pub struct Place { pub label: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shown: bool, pub zoom: f64, pub front: bool, pub alpha: f64, pub clip: Option<(f64, f64, f64, f64)>, pub shows: Option<Vec<(f64, f64, f64, f64)>>, pub hits: Option<Vec<(f64, f64, f64, f64)>>, pub top: f64, pub head: Option<String>, pub head_laid: f64, pub round: (f64, f64), pub round_top: f64, pub grow: (f64, f64), pub edge: Option<(f64, f64, f64)>, pub fill: Option<(f64, f64, f64)>, pub laid: Option<(f64, f64)>, pub shadow: bool,
+    /// The cards in front of it that are over it, each (x, y, w, h, corner radius) in the window's
+    /// points from its top left: the shadow they cast on it.
+    pub shade: Option<Vec<(f64, f64, f64, f64, f64)>> }
 
   // Each page sits in two views of ours: a holder, what of it shows (clipped, masked, placed and
   // faded), and in that a scaler, the page's card, whose bounds are the page's own size while its
   // frame is the card's: so the page is drawn scaled, as a picture is, and never told of a new size
   // (no layout again as a card shrinks or grows). By the page's address: the size it was last laid
   // out at, and the mask last set.
-  struct Held { laid: (f64, f64), mask: String, head: usize, head_laid: (f64, f64), edge: usize, fill: usize, shadow: usize }
+  struct Held { laid: (f64, f64), mask: String, head: usize, head_laid: (f64, f64), edge: usize, fill: usize, shadow: usize, shade: usize }
   /// How far a card's shadow reaches past it.
   const SHADOW: f64 = 28.0;
   static HELD: Mutex<Option<HashMap<usize, Held>>> = Mutex::new(None);
@@ -1360,7 +1368,17 @@ mod holder {
         parent.addSubview_positioned_relativeTo(&shadow, NSWindowOrderingMode::Below, Some(&holder));
         let shadow_ptr = &*shadow as *const NSView as usize;
         std::mem::forget(shadow); // (kept by the window's view, taken away with the holder)
-        held.insert(page as usize, Held { laid: (p.w, p.h), mask: String::new(), head: &*head as *const NSView as usize, head_laid: (0.0, 0.0), edge: edge_ptr, fill: fill_ptr, shadow: shadow_ptr });
+        // The shadow the cards in front cast on it (the user's find, 2026-12-29: each card's own
+        // shadow, drawn apart, stacked where they overlapped, dark): one shadow of them all, as
+        // one shape, so it's never darker for there being more of them. Over the page and head, in
+        // the holder, so cut as the card is. Takes no clicks.
+        let shade: Retained<Edge> = msg_send![Edge::alloc(mtm), initWithFrame: frame];
+        let shade: Retained<NSView> = Retained::into_super(shade);
+        shade.setWantsLayer(true);
+        shade.setHidden(true);
+        holder.addSubview_positioned_relativeTo(&shade, NSWindowOrderingMode::Above, None);
+        let shade_ptr = &*shade as *const NSView as usize;
+        held.insert(page as usize, Held { laid: (p.w, p.h), mask: String::new(), head: &*head as *const NSView as usize, head_laid: (0.0, 0.0), edge: edge_ptr, fill: fill_ptr, shadow: shadow_ptr, shade: shade_ptr });
         HITS.lock().unwrap().get_or_insert_with(HashMap::new).insert(&*holder as *const NSView as usize, Hits { label: p.label.clone(), shows: None });
         PAGES.lock().unwrap().get_or_insert_with(HashMap::new).insert(p.label.clone(), page as usize);
         (holder, scaler)
@@ -1511,8 +1529,62 @@ mod holder {
           window_view.addSubview_positioned_relativeTo(&holder, NSWindowOrderingMode::Above, None);
         }
       }
-      // The shadow: round the whole card (head and page), cut to the clip as the card is.
+      // The shadow cast on it, by the cards in front that are over it.
       {
+        let shade: &NSView = &*(state.shade as *const NSView);
+        let cast = p.shade.as_ref().filter(|r| !r.is_empty() && !holder.isHidden());
+        shade.setHidden(cast.is_none());
+        if let Some(cast) = cast {
+          // (Kept above the head, which is added after it the first time.)
+          if holder.subviews().lastObject().is_some_and(|v| !std::ptr::eq(&*v, shade)) { holder.addSubview_positioned_relativeTo(shade, NSWindowOrderingMode::Above, None); }
+          // (On the card, head and page, its corners rounded as the card's are: the holder's top
+          // corners aren't, as the head rounds its own.)
+          let (cw, ch) = (p.w, p.h + p.top);
+          shade.setFrame(NSRect::new(NSPoint::new(p.x - hx, hh - (p.y - hy) - p.h), NSSize::new(cw, ch)));
+          if let Some(top) = shade.layer() {
+            use objc2_quartz_core::CACornerMask;
+            let mut corners = CACornerMask::empty();
+            if p.round_top > 0.0 { corners |= CACornerMask::LayerMinXMaxYCorner | CACornerMask::LayerMaxXMaxYCorner; }
+            if p.round.0 > 0.0 { corners |= CACornerMask::LayerMinXMinYCorner; }
+            if p.round.1 > 0.0 { corners |= CACornerMask::LayerMaxXMinYCorner; }
+            objc2_quartz_core::CATransaction::begin();
+            objc2_quartz_core::CATransaction::setDisableActions(true);
+            top.setCornerRadius(p.round_top.max(p.round.0).max(p.round.1));
+            top.setMaskedCorners(corners);
+            top.setCornerCurve(objc2_quartz_core::kCACornerCurveContinuous);
+            top.setMasksToBounds(true);
+            objc2_quartz_core::CATransaction::commit();
+          }
+          let layer = shade.layer().map(|top| match top.sublayers().and_then(|l| l.firstObject()) {
+            Some(l) => l,
+            None => { let l = objc2_quartz_core::CALayer::new(); top.addSublayer(&l); l }
+          });
+          if let Some(layer) = layer {
+            objc2_quartz_core::CATransaction::begin();
+            objc2_quartz_core::CATransaction::setDisableActions(true);
+            layer.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(cw, ch)));
+            // (One path of them all: its shadow is the shape they make together. Its origin the
+            // card's bottom left.)
+            let path = objc2_core_graphics::CGMutablePath::new();
+            for &(rx, ry, rw, rh, r) in cast {
+              let rect = objc2_core_foundation::CGRect::new(objc2_core_foundation::CGPoint::new(rx - p.x, p.y + p.h - ry - rh), objc2_core_foundation::CGSize::new(rw, rh));
+              let r = r.min(rw / 2.0).min(rh / 2.0).max(0.0);
+              objc2_core_graphics::CGMutablePath::add_rounded_rect(Some(&path), std::ptr::null(), rect, r, r);
+            }
+            layer.setShadowPath(Some(&path));
+            layer.setShadowColor(Some(&objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0)));
+            // (Strong: black on a dark card barely shows.)
+            layer.setShadowOpacity(0.7);
+            layer.setShadowRadius(16.0);
+            layer.setShadowOffset(NSSize::new(0.0, -6.0));
+            objc2_quartz_core::CATransaction::commit();
+          }
+        }
+      }
+      // (Its own shadow, cast round it, isn't drawn: the cards behind draw what it casts on them.)
+      if !p.shadow { let shadow: &NSView = &*(state.shadow as *const NSView); shadow.setHidden(true); }
+      // The shadow: round the whole card (head and page), cut to the clip as the card is.
+      if p.shadow {
         let card = (p.x, p.y - p.top, p.w, p.h + p.top);
         let (mut sx, mut sy, mut sw, mut sh) = (card.0 - SHADOW, card.1 - SHADOW, card.2 + 2.0 * SHADOW, card.3 + 2.0 * SHADOW);
         if let Some((cx, cy, cw, ch)) = p.clip {
@@ -2255,17 +2327,45 @@ fn snapshots_drop(app: tauri::AppHandle, keys: Option<Vec<String>>, keep: Option
 }
 
 /// Asks before quitting (⌘Q, or ⌘W with nothing left to close), and quits if the user says so.
-/// A Playground's right-click menu, on its tab: Convert to, a submenu, so kinds added later don't
-/// lengthen it (the user's choice, 2026-12-19). Schema isn't there yet. `x`, `y`: where, in the
-/// window's points.
+/// A tab's right-click menu, on its tab (but a topic's): Save as, a submenu of the types it can be
+/// made one of (the user's choice, 2026-12-29: a Playground saved as a tab of a type the user made;
+/// Convert to before, 2026-12-19), its own (`kind`) left out; and Delete Tab…, which asks first.
+/// `x`, `y`: where, in the window's points.
 #[tauri::command]
-fn tab_menu(app: tauri::AppHandle, tab: String, x: f64, y: f64) -> Result<(), String> {
-  use tauri::menu::{Menu, MenuItem, Submenu};
+fn tab_menu(app: tauri::AppHandle, tab: String, x: f64, y: f64, kind: Option<String>) -> Result<(), String> {
+  use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
   if !plain_key(&tab) { return Err("bad tab".into()); }
-  let topic = MenuItem::with_id(&app, format!("convert-topic:{tab}"), "Topic", true, None::<&str>).map_err(|e| e.to_string())?;
-  let schema = MenuItem::with_id(&app, "convert-schema", "Schema (not yet)", false, None::<&str>).map_err(|e| e.to_string())?;
-  let to = Submenu::with_items(&app, "Convert to", true, &[&topic, &schema]).map_err(|e| e.to_string())?;
-  let menu = Menu::with_items(&app, &[&to]).map_err(|e| e.to_string())?;
+  let kind = kind.unwrap_or_else(|| tabs::PLAYGROUND.into());
+  let mut items = Vec::new();
+  for t in tabs::tab_types(app.clone()).into_iter().filter(|t| t["id"] != tabs::PLAYGROUND && t["id"] != kind.as_str()) {
+    let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or("Tab"));
+    // (A topic's tab is known by its key, so one's made as it was: topic.rs.)
+    let menu_id = if id == "topic" { format!("convert-topic:{tab}") } else { format!("tab-type:{tab}:{id}") };
+    items.push(MenuItem::with_id(&app, menu_id, name, true, None::<&str>).map_err(|e| e.to_string())?);
+  }
+  if items.is_empty() { items.push(MenuItem::with_id(&app, "tab-type-none", "No other types yet: make one in Settings", false, None::<&str>).map_err(|e| e.to_string())?); }
+  let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = items.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect();
+  let to = Submenu::with_items(&app, "Save as", true, &refs).map_err(|e| e.to_string())?;
+  let gap = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+  let delete = MenuItem::with_id(&app, format!("tab-delete:{tab}"), "Delete Tab…", true, None::<&str>).map_err(|e| e.to_string())?;
+  let link = MenuItem::with_id(&app, format!("tab-link:{tab}"), "Copy Link", true, None::<&str>).map_err(|e| e.to_string())?;
+  // (A topic's: its link alone. It's known by its key, so it stays a topic; it's deleted from Home.)
+  if kind == "topic" { let menu = Menu::with_items(&app, &[&link]).map_err(|e| e.to_string())?; return app.get_window("main").ok_or("no window")?.popup_menu_at(&menu, LogicalPosition::new(x, y)).map_err(|e| e.to_string()); }
+  let menu = Menu::with_items(&app, &[&to, &link, &gap, &delete]).map_err(|e| e.to_string())?;
+  let window = app.get_window("main").ok_or("no window")?;
+  window.popup_menu_at(&menu, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+}
+/// New Tab's menu (Home's, and the tab bar's + right-clicked): a tab of each type there is, the
+/// Playground first (the user's choice, 2026-12-29). `x`, `y`: where, in the window's points.
+#[tauri::command]
+fn new_tab_menu(app: tauri::AppHandle, x: f64, y: f64) -> Result<(), String> {
+  use tauri::menu::{Menu, MenuItem};
+  let mut items = Vec::new();
+  for t in tabs::tab_types(app.clone()) {
+    items.push(MenuItem::with_id(&app, format!("new-tab:{}", t["id"].as_str().unwrap_or("")), t["name"].as_str().unwrap_or("Tab"), true, None::<&str>).map_err(|e| e.to_string())?);
+  }
+  let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = items.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect();
+  let menu = Menu::with_items(&app, &refs).map_err(|e| e.to_string())?;
   let window = app.get_window("main").ok_or("no window")?;
   window.popup_menu_at(&menu, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
 }
@@ -2589,6 +2689,10 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
     "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
     "check-updates" => check_for_updates(app),
     id if id.starts_with("convert-topic:") => { let _ = app.emit_to("main", "tab-convert", json!({ "tab": &id["convert-topic:".len()..], "to": "topic" })); }
+    id if id.starts_with("tab-type:") => { if let Some((tab, to)) = id["tab-type:".len()..].split_once(':') { let _ = app.emit_to("main", "tab-convert", json!({ "tab": tab, "to": to })); } }
+    id if id.starts_with("new-tab:") => { let _ = app.emit_to("main", "new-tab-of", json!({ "type": &id["new-tab:".len()..] })); }
+    id if id.starts_with("tab-link:") => { let _ = app.emit_to("main", "tab-link-copy", json!({ "tab": &id["tab-link:".len()..] })); }
+    id if id.starts_with("tab-delete:") => { let _ = app.emit_to("main", "tab-delete-ask", json!({ "tab": &id["tab-delete:".len()..] })); }
     _ => {}
   });
   Ok(())
@@ -2599,7 +2703,7 @@ fn main() {
   if std::env::args().nth(1).as_deref() == Some("mcp") { return agent::relay(); }
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::diagram_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, tabs::tabs_kept, tabs::tab_keep, tabs::tab_retype, tabs::tab_rename, tabs::tab_delete, tabs::tab_types, tabs::tab_type_save, tabs::tab_type_delete, tabs::tab_type_counts, tabs::ask_sure, tabs::ask_choice, tabs::card_move, tabs::thread_home, tabs::card_copy, new_tab_menu, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::diagram_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {

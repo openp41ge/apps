@@ -420,10 +420,14 @@ fn named(about: &Value, pages: &str) -> String {
 fn about_key(about: &Value) -> &'static str { match about["kind"].as_str() { Some("note") => "markdown", Some("table") => "table", Some("code") => "code", _ => "pdf" } }
 /// The threads about passages of a PDF, or of Markdown, for its card to mark them, the latest used first.
 #[tauri::command(async)]
-pub fn threads_about(app: AppHandle, doc: String) -> Vec<Value> {
-  let library = crate::library::library(app.clone()).unwrap_or_default();
+/// (Its tab's: the user's choice, 2026-12-29, a tab's threads its own, so a file open in two tabs has
+/// threads in each, none of the other's.)
+pub fn threads_about(app: AppHandle, webview: Webview, doc: String) -> Vec<Value> { about_in(app, tab_with(webview.label()).ok(), doc) }
+/// The threads about a document, in a tab (or, none, every tab's).
+fn about_in(app: AppHandle, tab: Option<String>, doc: String) -> Vec<Value> {
+  let library = crate::library::all(app.clone()).unwrap_or_default();
   let mut all: Vec<Value> = threads::every(&app).into_iter()
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["about"]["doc"] == *doc)
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["about"]["doc"] == *doc && tab.as_deref().is_none_or(|k| t["tab"] == k))
     .map(|t| json!({ "id": t["id"], "title": t["title"], "used": t["used"], "parts": t["about"]["parts"], "suggestion": t["suggestion"], "cards": kept_cards(&library, &t["cards"]) })).collect();
   all.sort_by_key(|t| std::cmp::Reverse(t["used"].as_u64().unwrap_or(0)));
   all
@@ -485,7 +489,7 @@ pub fn print_of(pdf: &[u8]) -> String { use sha2::Digest; sha2::Sha256::digest(p
 /// A draft preview's threads, when another takes its place: about that one from now on. (Its page
 /// finds their passages by their words.)
 pub fn carry_threads(app: &AppHandle, was: &str, now: &str) {
-  for t in threads_about(app.clone(), was.into()).into_iter().filter(|t| t["suggestion"]["applied"] != true) { let _ = change(app, text(&t["id"]), |t| t["about"]["doc"] = now.into()); }
+  for t in about_in(app.clone(), None, was.into()).into_iter().filter(|t| t["suggestion"]["applied"] != true) { let _ = change(app, text(&t["id"]), |t| t["about"]["doc"] = now.into()); }
 }
 
 /// What went unanswered, back in the queue; and the manager, if it had stopped, at work again.

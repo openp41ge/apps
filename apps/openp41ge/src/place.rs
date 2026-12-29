@@ -89,3 +89,11 @@ pub fn rekey(app: &AppHandle, from: &str, to: &str) {
   // (Found again as it's next asked for.)
   *held = None;
 }
+/// A tab's folder deleted, with all that's left in it (tabs.rs's `delete` has stopped what it ran).
+pub fn forget_tab(app: &AppHandle, key: &str) -> Result<(), String> {
+  let dir = tab(app, key)?;
+  let mut held = INDEX.lock().unwrap_or_else(|e| e.into_inner());
+  if dir.exists() { fs::remove_dir_all(&dir).map_err(|e| e.to_string())?; }
+  *held = None;
+  Ok(())
+}

@@ -38,8 +38,23 @@ and the user hasn't seen it yet.
   space has resources/ (docs/ and library/ for the files and tables, repos/) and tabs/<key>/ (its
   diagrams' and code cards' docs/ and library/, its threads/, manager.json and .jsonl, topic.json).
   What was there before is put aside whole in before-tabs/, until the user says it can go. One shown
-  in two tabs went to the newest's (none was); those shown in none, and threads with no tab, to
-  tabs/tab-earlier/, which part 2 makes a saved tab.
+  in two tabs went to the newest's (none was); those shown in none, and threads with no tab, to a
+  topic of their own, "From before tabs" (tabs/topic-earlier/).
+- **Built 2026-12-29** (src/tabs.rs): every tab's record, tabs/<key>/tab.json ({ key, type, name,
+  made, used, layout }), kept as it changes, so after a restart every tab is on Home; session.json
+  keeps only the cards' count. Types in the space's types/<id>.json ({ id, name, cards }), made in
+  Settings › Tab types; the Playground the app's own, with every card; "Topic" made for the topics.
+  A tab's card bar offers only its type's cards, its AI is given only those makers, and a card of
+  another kind (a file dropped, a link followed) opens in a new Playground. New Tab on Home, and the
+  + right-clicked, give a menu of the types; a tab's menu has Save as (its key and everything kept),
+  Copy Link and Delete Tab… (asked first). Home says a Playground's days left; deleting any tab put
+  away asks first there. A tab's lists (diagrams, code cards, threads, threads on a file) are its
+  own. A card let go in another tab asks Copy or Move (the user's choice, 2026-12-29): Copy
+  (`card_copy`: a thread's words, a diagram's or code card's drafts, under new ids) leaves it here
+  too; Move (`card_move`) takes it and what's its own there; Cancel puts it back; a kind that tab's type can't make
+  goes back at once. Links: `openp41ge://tab/<key>[/card/<card>]`, `…/file|table|repo/<id>`, and a
+  card link to what's a tab's own going to that tab. A topic deleted keeps the files and tables
+  that were its own, listed for every tab now (they were deleted with it before).
 
 ## Extensions
 

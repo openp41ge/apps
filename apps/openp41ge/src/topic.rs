@@ -1,5 +1,6 @@
 //! Topics: tabs for learning or preparing for something, as SmartPrep was (plans/2026-12-19-cards-
-//! schemas-topics.md, Three kinds of tab). A topic is kept in its space as topics/<id>.json: its
+//! schemas-topics.md, Three kinds of tab). Since 2026-12-29, tabs of the type "topic", made for them
+//! (tabs.rs), each kept as its tab's record, tabs/<id>/tab.json (topics/<id>.json before): its
 //! name, when it was made, and its tab's layout as it was last (the cards in it, as session.json
 //! keeps a tab's), so closing its tab puts it away on Home rather than ending it. Its own cards,
 //! the PDFs, Markdown and tables opened in it or its AI made in it, are the library's documents
@@ -20,10 +21,11 @@ static KEEPING: Mutex<()> = Mutex::new(());
 
 /// Whether a tab's key is a topic's.
 pub fn is_topic(tab: &str) -> bool { tab.starts_with("topic-") }
-/// (In its tab's folder, tabs/<id>/topic.json, place.rs, since 2026-12-29: topics/<id>.json before.)
+/// (Its tab's record since 2026-12-29, tabs/<id>/tab.json, of the type "topic": tabs.rs. Before,
+/// topics/<id>.json.)
 fn file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
   if !plain_key(id) || !is_topic(id) { return Err("bad topic".into()); }
-  Ok(crate::place::tab(app, id)?.join("topic.json"))
+  Ok(crate::place::tab(app, id)?.join("tab.json"))
 }
 fn write(app: &AppHandle, topic: &Value) -> Result<(), String> {
   let file = file(app, topic["id"].as_str().unwrap_or(""))?;
@@ -41,8 +43,8 @@ pub fn name(app: &AppHandle, id: &str) -> Option<String> {
 /// Every topic in the space.
 #[tauri::command(async)]
 pub fn topics(app: AppHandle) -> Result<Vec<Value>, String> {
-  let mut all: Vec<Value> = crate::place::every_tab(&app).into_iter().map(|(_, d)| d.join("topic.json"))
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["id"].as_str().is_some_and(is_topic)).collect();
+  let mut all: Vec<Value> = crate::place::every_tab(&app).into_iter().map(|(_, d)| d.join("tab.json"))
+    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["id"].as_str().is_some_and(is_topic) && t["type"] == "topic").collect();
   all.sort_by_key(|t| t["name"].as_str().unwrap_or("").to_lowercase());
   Ok(all)
 }
@@ -54,7 +56,7 @@ pub fn topics(app: AppHandle) -> Result<Vec<Value>, String> {
 pub fn topic_make(app: AppHandle, from: String, name: String, own: Vec<String>) -> Result<Value, String> {
   let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
   let id = crate::space::new_id("topic");
-  let topic = json!({ "id": id, "name": if name.is_empty() { "Topic".into() } else { name }, "made": crate::threads::now(), "layout": null });
+  let topic = json!({ "id": id, "key": id, "type": "topic", "name": if name.is_empty() { "Topic".into() } else { name }, "made": crate::threads::now(), "layout": null });
   { let _held = KEEPING.lock().unwrap(); write(&app, &topic)?; }
   crate::library::make_own(&app, &own, &id)?;
   crate::manager::rekey(&app, &from, &id);
@@ -86,14 +88,10 @@ pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<String, String> {
 /// isn't open.
 #[tauri::command(async)]
 pub fn topic_delete(app: AppHandle, id: String) -> Result<(), String> {
-  let file = file(&app, &id)?;
-  crate::library::delete_own(&app, &id)?;
-  let threads: Vec<String> = crate::threads::every(&app).into_iter()
-    .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok()).filter(|t| t["tab"] == id.as_str()).filter_map(|t| t["id"].as_str().map(String::from)).collect();
-  for thread in threads { crate::manager::thread_delete(app.clone(), thread)?; }
-  crate::manager::forget_tab(&app, &id);
-  { let _held = KEEPING.lock().unwrap(); let _ = fs::remove_file(&file); }
+  file(&app, &id)?;
+  { let _held = KEEPING.lock().unwrap(); crate::tabs::delete(&app, &id)?; }
   let _ = app.emit("topics-changed", ());
+  let _ = app.emit("tabs-changed", ());
   Ok(())
 }
 /// Its tab's layout, as it is now: kept for when it's put away, or the app ends.

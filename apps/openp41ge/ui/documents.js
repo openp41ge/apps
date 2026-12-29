@@ -394,8 +394,9 @@ listen('fill-card', ({ payload }) => {
   if (payload?.view !== VIEW || !['note', 'table', 'diagram'].includes(payload.kind)) return;
   location.href = `${payload.kind}.html?${new URLSearchParams({ name: payload.name, doc: payload.doc })}`;
 });
-listen('library-changed', ({ payload }) => {
-  library = only(payload.library);
+// (Read again, not taken from what's said: what's said is every tab's, and a tab's own are listed only in it.)
+listen('library-changed', async () => {
+  library = only(await invoke('library').catch(() => library));
   settle();
   if (!naming) draw();
   lookUndecided();

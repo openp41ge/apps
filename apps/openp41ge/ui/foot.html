@@ -45,6 +45,7 @@
   .card:first-child { border-top-left-radius: 16px; border-bottom-left-radius: 16px; padding-left: 2px; }
   .card:last-child { border-top-right-radius: 16px; border-bottom-right-radius: 16px; padding-right: 2px; }
   .card.pressed { transition: color 0.12s, border-color 0.12s; }
+  .card[hidden] { display: none; }
   .card.near, .card.pressed { color: var(--text); border-color: light-dark(#2f6fde, #4a86ee); }
   /* Pulled out: the real card is in its place. */
   .card.gone { opacity: 0; transition: none; }
@@ -76,6 +77,8 @@ listen('foot-state', ({ payload }) => {
   document.body.style.setProperty('--wide', `${payload.wide}px`);
   document.body.style.setProperty('--beside', `${payload.beside}px`);
   for (const card of cards) card.classList.toggle('gone', card.dataset.type === payload.gone);
+  // (Only those the tab's type can make: tabs.rs.)
+  if (Array.isArray(payload.offer)) for (const card of cards) card.hidden = !payload.offer.includes(card.dataset.type);
 });
 // One being pulled gives a little first.
 listen('foot-give', ({ payload }) => { for (const card of cards) {

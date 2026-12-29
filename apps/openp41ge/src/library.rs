@@ -404,15 +404,73 @@ pub fn make_own(app: &tauri::AppHandle, ids: &[String], topic: &str) -> Result<(
   let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "added": ids.first() }));
   Ok(())
 }
-/// A topic's own documents deleted, with it (topic.rs): their files first, as a file left behind
-/// would be found again as a document. Cards showing them close.
-pub fn delete_own(app: &tauri::AppHandle, topic: &str) -> Result<(), String> {
+/// A tab's own document (a diagram or code card) copied into another tab, as its card's dragged
+/// there (the user's choice, 2026-12-29: a card copied, its data with it): every draft and
+/// preview, under new ids, that tab's own. The copy's id for `draft`.
+pub fn copy_to_tab(app: &tauri::AppHandle, draft: &str, tab: &str) -> Result<String, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   let mut library = read(app)?;
-  let ids: Vec<String> = list(&library, "documents").iter().filter(|d| d["topic"] == topic).filter_map(|d| d["id"].as_str().map(String::from)).collect();
+  let document = list(&library, "documents").iter().find(|d| files_of(d).iter().any(|f| f == draft)).cloned().ok_or("that card’s document is no longer kept")?;
+  let mut text = document.to_string();
+  let mut new_of = std::collections::HashMap::new();
+  for old in files_of(&document).into_iter().chain(document["id"].as_str().map(String::from)) {
+    if new_of.contains_key(&old) { continue; }
+    let new = crate::space::new_id("d");
+    crate::place::own_doc(app, &new, tab);
+    for ext in ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT] {
+      let Ok(from) = doc_file(app, &old, ext) else { continue };
+      let Ok(bytes) = fs::read(&from) else { continue };
+      let to = doc_file(app, &new, ext)?;
+      fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+      let bytes = if ext == "json" { String::from_utf8_lossy(&bytes).replace(&old, &new).into_bytes() } else { bytes };
+      fs::write(to, bytes).map_err(|e| e.to_string())?;
+    }
+    text = text.replace(&old, &new);
+    new_of.insert(old, new);
+  }
+  let mut copy: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+  copy["tab"] = tab.into();
+  copy["added"] = now_ms().into();
+  if let Some(o) = copy.as_object_mut() { o.remove("topic"); o.remove("folder"); }
+  list_mut(&mut library, "documents").push(copy);
+  write(app, &library)?;
+  let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "moved": {} }));
+  new_of.get(draft).cloned().ok_or_else(|| "not copied".into())
+}
+/// A tab's own document moved into another tab, its card with it (tabs.rs's card_move): every
+/// draft's and preview's files moved to that tab's folder, kept as they are.
+pub fn move_to_tab(app: &tauri::AppHandle, draft: &str, tab: &str) -> Result<(), String> {
+  let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut library = read(app)?;
+  let document = list(&library, "documents").iter().find(|d| files_of(d).iter().any(|f| f == draft)).cloned().ok_or("that card’s document is no longer kept")?;
+  let mut ids = files_of(&document);
+  ids.extend(document["id"].as_str().map(String::from));
+  ids.dedup();
+  for id in &ids {
+    let was: Vec<(std::path::PathBuf, &str)> = ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT].iter().filter_map(|ext| doc_file(app, id, ext).ok().filter(|f| f.exists()).map(|f| (f, *ext))).collect();
+    crate::place::own_doc(app, id, tab);
+    for (from, ext) in was {
+      let to = doc_file(app, id, ext)?;
+      fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+      fs::rename(&from, &to).map_err(|e| e.to_string())?;
+    }
+  }
+  if let Some(d) = list_mut(&mut library, "documents").iter_mut().find(|d| d["id"] == document["id"]) { d["tab"] = tab.into(); if let Some(o) = d.as_object_mut() { o.remove("topic"); } }
+  write(app, &library)?;
+  let _ = app.emit("library-changed", json!({ "library": library, "gone": [], "moved": {} }));
+  Ok(())
+}
+/// A tab's own documents deleted, with it (tabs.rs): their files first, as a file left behind
+/// would be found again as a document; and the files and tables that were a topic's own, no longer
+/// only its, listed for every tab (the user's choice, 2026-12-29: a tab's deleting never takes them).
+pub fn delete_tab(app: &tauri::AppHandle, key: &str) -> Result<(), String> {
+  let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut library = read(app)?;
+  let ids: Vec<String> = list(&library, "documents").iter().filter(|d| d["tab"] == key).filter_map(|d| d["id"].as_str().map(String::from)).collect();
   let mut gone = Vec::new();
   for id in &ids { gone.extend(change(&mut library, &json!({ "do": "delete", "id": id }), "")?); }
   for id in &gone { remove(app, id)?; }
+  for d in list_mut(&mut library, "documents").iter_mut().filter(|d| d["topic"] == key) { if let Some(o) = d.as_object_mut() { o.remove("topic"); } }
   write(app, &library)?;
   let _ = app.emit("library-changed", json!({ "library": library, "gone": gone, "moved": {} }));
   Ok(())
@@ -558,7 +616,18 @@ pub fn diagram_read(app: tauri::AppHandle, id: String) -> Result<Value, String> 
   crate::diagram::parse(&fs::read_to_string(doc_file(&app, &id, crate::diagram::EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)
 }
 #[tauri::command(async)]
-pub fn library(app: tauri::AppHandle) -> Result<Value, String> {
+pub fn library(app: tauri::AppHandle, webview: tauri::Webview) -> Result<Value, String> {
+  let all = self::all(app)?;
+  Ok(if webview.label() == "main" { all } else { for_tab(all, crate::manager::tab_with(webview.label()).ok().as_deref()) })
+}
+/// The library as a card in a tab sees it (the user's choice, 2026-12-29: a tab's cards are its
+/// own, the files and tables shared): the shared documents, and that tab's own, none of another's.
+pub fn for_tab(mut library: Value, tab: Option<&str>) -> Value {
+  list_mut(&mut library, "documents").retain(|d| d["tab"].as_str().is_none_or(|t| Some(t) == tab));
+  library
+}
+/// Every document, every tab's.
+pub fn all(app: tauri::AppHandle) -> Result<Value, String> {
   let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
   read(&app)
 }

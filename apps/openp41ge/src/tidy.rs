@@ -63,7 +63,7 @@ fn write_history(file: &std::path::Path, lines: &[Value]) -> Result<(), String> 
 }
 /// A code card's name, by its document's id or one of its drafts'.
 pub fn card_name(app: &AppHandle, id: &str) -> Option<String> {
-  let library = crate::library::library(app.clone()).ok()?;
+  let library = crate::library::all(app.clone()).ok()?;
   library["documents"].as_array()?.iter().find(|d| d["id"] == id || d["variations"].as_array().into_iter().flatten().flat_map(|v| v["drafts"].as_array().cloned().unwrap_or_default()).any(|x| x["id"] == id)).and_then(|d| d["name"].as_str().map(String::from))
 }
 /// The history, newest first, for Settings.
@@ -84,12 +84,13 @@ fn kept_cards(app: &AppHandle) -> Option<Vec<Value>> {
     Err(_) => json!({}),
   };
   let mut cards: Vec<Value> = session["tabs"].as_array().into_iter().flatten().flat_map(|t| t["cards"].as_array().cloned().unwrap_or_default()).collect();
+  // (Every tab's, put away or not, as its record has it: tabs.rs.)
   for (_, at) in crate::place::every_tab(app) {
-    let Ok(text) = fs::read_to_string(at.join("topic.json")) else { continue };
+    let Ok(text) = fs::read_to_string(at.join("tab.json")) else { continue };
     let Ok(topic) = serde_json::from_str::<Value>(&text) else { return None };
     cards.extend(topic["layout"]["cards"].as_array().cloned().unwrap_or_default());
   }
-  for d in crate::library::library(app.clone()).ok()?["documents"].as_array().into_iter().flatten().filter(|d| d["topic"].is_string()) {
+  for d in crate::library::all(app.clone()).ok()?["documents"].as_array().into_iter().flatten().filter(|d| d["topic"].is_string() || d["tab"].is_string()) {
     for v in d["variations"].as_array().into_iter().flatten() {
       for draft in v["drafts"].as_array().into_iter().flatten() { cards.push(json!({ "kind": d["kind"], "doc": draft["id"] })); }
     }
@@ -126,7 +127,7 @@ pub fn tidy_state(app: AppHandle) -> Value {
 fn cleared_cards(app: &AppHandle) -> Vec<String> {
   let cleared: HashSet<String> = crate::repo::repos(app.clone()).as_array().into_iter().flatten().filter(|r| r["state"] == "cleared").filter_map(|r| r["id"].as_str().map(String::from)).collect();
   if cleared.is_empty() { return vec![]; }
-  let library = crate::library::library(app.clone()).unwrap_or_default();
+  let library = crate::library::all(app.clone()).unwrap_or_default();
   library["documents"].as_array().into_iter().flatten().filter(|d| d["kind"] == "code").filter(|d| {
     d["variations"].as_array().into_iter().flatten().flat_map(|v| v["drafts"].as_array().cloned().unwrap_or_default()).any(|draft| {
       draft["id"].as_str().and_then(|id| crate::doc_file(app, id, crate::code::EXT).ok()).and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|c| c["repo"].as_str().is_some_and(|r| cleared.contains(r)))

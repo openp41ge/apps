@@ -228,10 +228,11 @@ const tab = () => tabs.find((t) => t.id === activeTab);
 // A tab's and a card's lasting key (kept with the tabs on this Mac, and naming a card's snapshot),
 // apart from their ids, which are new each launch.
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-function newTab({ home = false, page = home ? HOME_VIEW : null, key = newKey() } = {}) {
+// (`type`: its type's id, tabs.rs, a Playground's unless it's another's; `name`, a saved one's own.)
+function newTab({ home = false, page = home ? HOME_VIEW : null, key = newKey(), type = 'playground', name = null } = {}) {
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
-  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key, used: Date.now() };
+  const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key, type, name, used: Date.now() };
   if (page === SETTINGS_VIEW) tabs.splice(tabs.findIndex((o) => o.home) + 1, 0, t); else tabs.push(t);
   return t;
 }
@@ -991,10 +992,12 @@ function placeViews(t, { frames }) {
     // Once its small card starts to show (fading in under it), its page and head take nothing: a
     // press anywhere on it is the small card's, which drags it.
     const hits = f.alpha < 1 || f.pulling || spread ? [] : cutAway(own, front.map((o) => (o.sizable ? { x: o.x - GRIP_OUT, y: TOP + o.y - GRIP_OUT, w: o.w + 2 * GRIP_OUT, h: o.h + 2 * GRIP_OUT } : { x: o.x, y: TOP + o.y, w: o.w, h: o.h })));
-    // (A shadow where it's over a card behind it: the user's ask, 2026-12-28.)
+    // (A shadow where a card's over a card behind it: the user's ask, 2026-12-28. Drawn by the card
+    // behind, of every card in front that's over it as one shape, so where two overlap it's no
+    // darker: the user's find, 2026-12-29, their shadows drawn apart stacked into dark patches.)
     const over = (o) => o.x < f.x + f.w && f.x < o.x + o.w && o.y < f.y + f.h && f.y < o.y + o.h;
-    const shadow = !f.template && !spread && frames.slice(0, i).some((o) => !o.template && over(o));
-    places.push({ ...page, label: f.card.view, shown: !f.template, shadow, zoom: f.s, laid: f.laid ? [f.laid.w, f.laid.h] : null, alpha: f.alpha, front: restack,
+    const shade = f.template || spread ? [] : frames.slice(i + 1).filter((o) => !o.template && over(o)).map((o) => [o.x, TOP + o.y, o.w, o.h, Math.max(...cornersOf(t, o))]);
+    places.push({ ...page, label: f.card.view, shown: !f.template, shadow: false, shade, zoom: f.s, laid: f.laid ? [f.laid.w, f.laid.h] : null, alpha: f.alpha, front: restack,
       shows: pieces.length === 1 && pieces[0] === whole ? null : pieces.map((p) => [p.x, p.y, p.w, p.h]), hits: hits.map((p) => [p.x, p.y, p.w, p.h]),
       head: f.card.head, top: f.head, headLaid: HEAD, round: cornersOf(t, f), edge: f.template ? null : edgeColour(), fill: f.template ? null : fillColour(), grow: f.template || spread ? [0, 0] : f.card.typing ? [OUTLINE, OUTLINE] : f.card.id === focusedCard ? [0, OUTLINE] : [0, 0], clip: t.mode === 'canvas' ? [0, TOP, viewW(), viewH() - TOP] : null });
     tellHead(t, f);
@@ -1079,10 +1082,12 @@ listen('view-loading', ({ payload }) => {
 
 // --- The tabs, kept on this Mac (the user's choice, 2026-12-14): as Chrome keeps them, but after
 // a restart they aren't reopened, nor offered all at once: they wait on Home, as Recently,
-// for the user to reopen each (or put away). Closing a tab or card keeps nothing of it; the window
-// closing, quitting, or anything else ending the app keeps them all.
-let saved = []; // the tabs from last time, not reopened yet
-const KEPT_DAYS = 30, KEPT_MOST = 50; // (how long, and how many, they're kept: loadSession)
+// for the user to reopen each. Since 2026-12-29 each is kept as it changes, in its own record
+// (tabs.rs), and closing one puts it away there too (the user's choice): a Playground for a week
+// after it was last used, a tab of another type, saved, until it's deleted. (session.json keeps
+// only the cards' count.)
+let saved = []; // the tabs put away, but topics (topicsKept): { ...its layout, key, type, name, used }
+const PLAYGROUND_DAYS = 7; // (tabs.rs's, said on Home)
 // Each card's number, #1, #2 and on (the user's choice, 2026-12-25: its own for good, as a thread's
 // history may name it): given once it's in a tab, kept with it, and never given to another, its
 // count kept with the tabs. (Not before the tabs kept are read, which the count is after.)
@@ -1109,35 +1114,30 @@ function saveSession() {
   if (sessionTimer || !sessionLoaded) return;
   sessionTimer = setTimeout(() => {
     sessionTimer = null;
-    for (const t of tabs.filter(isTopic)) keepTopic(t);
-    const text = JSON.stringify({ version: 1, next: nextNumber, tabs: [...tabs.filter((t) => !t.page && !isTopic(t)).map(recordOf).filter(Boolean), ...saved] });
+    for (const t of tabs.filter((t) => !t.page)) keepTab(t);
+    const text = JSON.stringify({ version: 2, next: nextNumber });
     if (text === sessionSent) return;
     sessionSent = text;
     invoke('session_save', { text }).catch((e) => say(`tabs not kept: ${e}`));
   }, 500);
 }
+// A tab's record, kept when its layout's changed: a topic's as a topic's. (None for one that's never
+// had a card to keep.)
+const tabSent = new Map();
+function keepTab(t) {
+  if (isTopic(t)) return keepTopic(t);
+  const layout = recordOf(t), text = JSON.stringify(layout);
+  if (tabSent.get(t.key) === text || (!layout && !tabSent.has(t.key))) return;
+  tabSent.set(t.key, text);
+  invoke('tab_keep', { key: t.key, layout, used: layout?.used ?? Date.now() }).catch((e) => say(`tab not kept: ${e}`));
+}
 async function loadSession() {
   let kept = null;
-  try {
-    kept = JSON.parse((await invoke('session_load')) ?? 'null');
-    saved = Array.isArray(kept?.tabs) ? kept.tabs.filter((r) => r?.key && Array.isArray(r.cards) && r.cards.length) : [];
-    // (Kept before smart app cards were document cards.)
-    // (And before there were PDF and Markdown cards in place of one for both.)
-    for (const c of saved.flatMap((r) => r.cards)) if (c.kind === 'app' || c.kind === 'documents') Object.assign(c, { kind: 'pdfs', title: EMPTY.pdf.title, app: undefined });
-    // Not kept for ever (the user's choice, 2026-12-22): a tab not used for 30 days goes, and only the
-    // 50 used last are kept, their pictures going with the rest. (One kept before it was known when
-    // it was last used counts from now.) Topics stay until they're deleted.
-    const now = Date.now();
-    for (const r of saved) r.used ??= now;
-    saved.sort((a, b) => b.used - a.used);
-    const gone = saved.filter((r, i) => now - r.used > KEPT_DAYS * 86400000 || i >= KEPT_MOST);
-    if (gone.length) {
-      saved = saved.filter((r) => !gone.includes(r));
-      invoke('snapshots_drop', { keys: gone.flatMap((r) => r.cards.map((c) => c.key)) });
-    }
-  } catch { saved = []; }
+  try { kept = JSON.parse((await invoke('session_load')) ?? 'null'); } catch {}
+  await readSaved();
   try { keepLibrary(await invoke('library')); } catch (error) { say(`documents not read: ${error}`); }
   await readTopics();
+  await readTypes();
   const laid = [...saved, ...topicsKept.map((o) => o.layout).filter((r) => Array.isArray(r?.cards))];
   for (const r of laid) for (const c of r.cards) snapped.set(c.key, 0);
   // (Past every number kept, should the count have been lost.)
@@ -1157,6 +1157,17 @@ function roundOfSlot(snap) {
   if (!snap) return [1, 1, 1, 1];
   try { const [i, n] = slotOf(snap); return [i === 0 ? 1 : 0, i === n - 1 ? 1 : 0, 0, 0]; } catch { return [0, 0, 0, 0]; }
 }
+// The tabs put away, as their records are (a Playground's week up, gone: tabs.rs), but topics and
+// those open.
+async function readSaved() {
+  let all = [];
+  try { all = await invoke('tabs_kept', { open: tabs.map((t) => t.key) }); } catch (error) { say(`tabs not read: ${error}`); }
+  saved = all.filter((r) => r.type !== 'topic' && !tabs.some((t) => t.key === r.key) && Array.isArray(r.layout?.cards) && r.layout.cards.length)
+    .map((r) => ({ ...r.layout, key: r.key, type: r.type ?? 'playground', name: r.name ?? null, used: r.used ?? 0 }));
+  // (Kept before smart app cards were document cards, and before there were PDF and Markdown cards in place of one for both.)
+  for (const c of saved.flatMap((r) => r.cards)) if (c.kind === 'app' || c.kind === 'documents') Object.assign(c, { kind: 'pdfs', title: EMPTY.pdf.title, app: undefined });
+}
+listen('tabs-changed', async () => { await readSaved(); await readTypes(); render(); sendOverview(); });
 // Reopened from Home: a tab of its own again, its cards as they were laid out, shown.
 async function reopenSaved(key) {
   const r = saved.find((o) => o.key === key);
@@ -1164,9 +1175,10 @@ async function reopenSaved(key) {
   saved = saved.filter((o) => o !== r);
   await reopen(r);
 }
-// A tab kept (`r`, as recordOf made it) opened again: a topic's (`topic`, its name) or a Playground's.
+// A tab kept (`r`, as recordOf made it) opened again: a topic's (`topic`, its name) or another's.
 async function reopen(r, topic = null) {
-  const t = newTab({ key: r.key });
+  const t = newTab({ key: r.key, type: topic ? 'topic' : r.type ?? 'playground', name: r.name ?? null });
+  tabSent.set(t.key, null);
   if (topic) t.topic = topic;
   t.used = Date.now();
   t.mode = r.mode === 'canvas' ? 'canvas' : 'focus';
@@ -1194,9 +1206,12 @@ async function reopen(r, topic = null) {
   if (focusedCard) invoke('view_focus', { label: cardOf(focusedCard).view });
 }
 listen('home-reopen', ({ payload }) => reopenSaved(payload.key));
-listen('home-forget', ({ payload }) => {
+// One put away, deleted from Home once the user's agreed there (tabs.rs): its threads and its cards'
+// own data with it, and its cards' pictures.
+listen('home-forget', async ({ payload }) => {
   const r = saved.find((o) => o.key === payload.key);
   if (!r) return;
+  try { await invoke('tab_delete', { key: r.key }); } catch (error) { return say(`tab not deleted: ${error}`); }
   saved = saved.filter((o) => o !== r);
   invoke('snapshots_drop', { keys: r.cards.map((c) => c.key) });
   sendOverview();
@@ -1212,7 +1227,8 @@ function sendOverview() {
     // first (the user's choice, 2026-12-22). (Tabs kept before that was known, last, as they were.)
     // (An empty one isn't among them, as an empty tab isn't kept: the user's choice, 2026-12-22.)
     const away = topicsKept.filter((o) => !tabs.some((t) => t.key === o.id) && o.layout?.cards?.length).map((o) => ({ ...savedOverview(Array.isArray(o.layout?.cards) ? o.layout : { key: o.id, cards: [] }), key: o.id, name: o.name, topic: true, used: o.used ?? o.made ?? 0 }));
-    const recent = [...away, ...saved.map((r) => ({ ...savedOverview(r), used: r.used ?? 0 }))].sort((a, b) => b.used - a.used);
+    const goes = (r) => r.type === 'playground' ? Math.max(0, Math.ceil(((r.used ?? 0) + PLAYGROUND_DAYS * 86400000 - Date.now()) / 86400000)) : null;
+    const recent = [...away, ...saved.map((r) => ({ ...savedOverview(r), used: r.used ?? 0, name: r.name, type: r.type, typeName: typeName(r.type), goes: goes(r) }))].sort((a, b) => b.used - a.used);
     const data = JSON.stringify({ aspect: viewW() / Math.max(1, viewH()), top: TOP / Math.max(1, viewH()), count: tabs.filter((t) => !t.page).length, tabs: tabs.filter((t) => !t.page).map(tabOverview), saved: recent });
     if (data === overviewSent) return;
     overviewSent = data;
@@ -1231,7 +1247,17 @@ function openNewTab() {
   // (The keys no longer go to the card left behind, out of sight.)
   invoke('view_focus', { label: 'main' });
 }
-listen('home-new-tab', openNewTab);
+// Home's New Tab: a menu of the types there are (new_tab_menu), at the button (Home's page is just
+// under the tab bar), then one of the type picked.
+listen('home-new-tab', ({ payload }) => {
+  if (tabTypes.length < 2 || payload?.x == null) return openNewTab();
+  invoke('new_tab_menu', { x: payload.x, y: payload.y + TOP }).catch((e) => say(`menu failed ${e}`));
+});
+listen('new-tab-of', ({ payload }) => {
+  if (payload.type === 'topic') { openNewTab(); return convertTab(tab()); }
+  openNewTab();
+  if (payload.type !== 'playground') retype(tab(), payload.type);
+});
 
 // --- Topics (topic.rs): tabs for learning or preparing for something, as SmartPrep was. A
 // Playground becomes one by Convert to › Topic, on its tab's right-click menu, named after its front
@@ -1294,7 +1320,46 @@ async function convertTab(t) {
   render();
   tellThreadCards();
 }
-listen('tab-convert', ({ payload }) => { if (payload.to === 'topic') convertTab(tabs.find((o) => o.id === payload.tab)); });
+listen('tab-convert', ({ payload }) => {
+  const t = tabs.find((o) => o.id === payload.tab);
+  if (payload.to === 'topic') convertTab(t); else retype(t, payload.to);
+});
+// A tab saved as one of a type the user made (Save as, on its menu): its key, its cards and what's
+// its own stay as they are; it's named after its front card, as a topic is, and kept until it's deleted.
+async function retype(t, to) {
+  if (!t || t.page || isTopic(t)) return;
+  const front = cardOf(t.order.at(-1));
+  let r;
+  try { r = await invoke('tab_retype', { key: t.key, to, name: t.name ?? front?.title ?? typeName(to) }); } catch (error) { return say(`not saved as that: ${error}`); }
+  Object.assign(t, { type: r.type, name: r.name ?? null });
+  tabSent.delete(t.key);
+  keepTab(t);
+  render();
+  tellFootOffer();
+}
+// Deleted from its menu, once the user's agreed: closed, then gone with its threads and its cards'
+// own data. (Never the files, tables and repositories its cards show.)
+listen('tab-delete-ask', async ({ payload }) => {
+  const t = tabs.find((o) => o.id === payload.tab);
+  if (!t || t.page) return;
+  const own = t.cards.filter((c) => c.kind === 'diagram' || c.kind === 'code').length, threads = t.cards.filter((c) => c.kind === 'thread').length;
+  const goes = [threads && `${threads} thread${threads === 1 ? '' : 's'}`, own && `${own} diagram and code card${own === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+  const sure = await invoke('ask_sure', { head: `Delete “${tabNameOf(t)}”?`, body: `Its threads and its own cards go with it${goes ? ` (${goes})` : ''}, and this can’t be undone. The files, tables and repositories it shows stay.`, yes: 'Delete' });
+  if (!sure) return;
+  const keys = t.cards.map((c) => c.key);
+  closeTab(t);
+  saved = saved.filter((o) => o.key !== t.key);
+  try { await invoke('tab_delete', { key: t.key }); } catch (error) { say(`tab not deleted: ${error}`); }
+  invoke('snapshots_drop', { keys });
+  sendOverview();
+});
+// The types of tab (tabs.rs): the Playground's first.
+let tabTypes = [{ id: 'playground', name: 'Playground', cards: ['pdf', 'note', 'table', 'diagram', 'code'] }];
+async function readTypes() { try { tabTypes = await invoke('tab_types'); } catch (error) { say(`types not read: ${error}`); } tellFootOffer(); }
+const tabType = (id) => tabTypes.find((o) => o.id === id) ?? tabTypes[0];
+const typeName = (id) => tabType(id)?.name ?? 'Playground';
+// The cards a tab's type lets it make: web pages and threads always (the user's choice, 2026-12-29).
+const offers = (t) => ['web', ...(t && !t.page ? tabType(t.type)?.cards ?? [] : Object.keys(NEW_CARDS)), 'thread'];
 async function openTopic(id) {
   const open = tabs.find((t) => t.key === id);
   if (open) return showTab(open);
@@ -1344,16 +1409,17 @@ function drawTabs() {
     }
     const first = cardOf(t.order.at(-1));
     const title = el('span', 'title');
-    title.textContent = isTopic(t) ? t.topic.name : first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
+    title.textContent = isTopic(t) ? t.topic.name : t.name ? t.name : first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab';
     // A topic's, with its icon and tint, saying what it is (the tab, not the cards' room: the
     // user's choice, 2026-12-22).
     if (isTopic(t)) { node.classList.add('topic'); node.append(el('span', 'kind', ICONS.topic)); }
     node.append(...signal(t), ...agentMark(t), title, close);
     node.addEventListener('click', () => showTab(t));
-    // (A Playground's right-click: Convert to.)
+    // (Its right-click: Save as, Copy Link and Delete Tab…, main.rs's tab_menu; Home's and Settings', nothing.)
     node.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (!isTopic(t)) invoke('tab_menu', { tab: t.id, x: e.clientX, y: e.clientY }).catch((error) => say(`menu failed ${error}`));
+      if (t.page) return;
+      invoke('tab_menu', { tab: t.id, x: e.clientX, y: e.clientY, kind: isTopic(t) ? 'topic' : t.type }).catch((error) => say(`menu failed ${error}`));
     });
     row.append(node);
   }
@@ -1365,6 +1431,8 @@ function drawTabs() {
   const plus = el('div', `new-tab${tabDrop?.fresh ? ' drop' : ''}`, ICONS.plus);
   plus.setAttribute('aria-label', 'New tab');
   plus.addEventListener('click', openNewTab);
+  // (Right-clicked: a tab of another type, from the menu of them.)
+  plus.addEventListener('contextmenu', (e) => { e.preventDefault(); invoke('new_tab_menu', { x: e.clientX, y: e.clientY }).catch((error) => say(`menu failed ${error}`)); });
   row.append(plus, fill);
   // A new version in place of this one (the updater's): restarting opens it.
   if (updateReady) {
@@ -1414,10 +1482,12 @@ listen('update-ready', ({ payload }) => { updateReady = payload.version; render(
 
 function closeTab(t) {
   if (t.home) return;
-  // Closed by the user: not kept (the user's choice, 2026-12-14), its snapshots gone with it. (Its
-  // documents are the library's: kept until deleted there, the user's choice, 2026-12-19.) A
-  // topic's is put away, as it's laid out, snapshots and all.
-  if (isTopic(t)) { snapTab(t); keepTopic(t); } else invoke('snapshots_drop', { keys: t.cards.map((c) => c.key) });
+  // Put away on Home, as it's laid out, snapshots and all (the user's choice, 2026-12-29: a
+  // Playground for a week, one of another type until it's deleted; until then, closed, it wasn't kept).
+  snapTab(t);
+  t.used = Date.now();
+  keepTab(t);
+  if (!isTopic(t)) { const r = recordOf(t); if (r) saved = [{ ...r, key: t.key, type: t.type, name: t.name, used: t.used }, ...saved.filter((o) => o.key !== t.key)]; }
   for (const card of t.cards) { invoke('view_close', { label: card.view }); invoke('view_close', { label: card.head }); }
   const at = tabs.indexOf(t);
   tabs.splice(at, 1);
@@ -1592,7 +1662,7 @@ listen('code-draft-done', ({ payload }) => {
 // A Claude Code session, say, working in the window, in the tabs the user allows it in (agent.rs
 // says which: it's told all of them here, and passes on only those): their cards, by their lasting
 // keys, and what it opens, brings forward and closes. Each answered here, as the user's own clicks are.
-const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : isTopic(t) ? t.topic.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
+const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : isTopic(t) ? t.topic.name : t.name ? t.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
 const agentCard = (t, c) => ({ card: keyOf(c), number: numberOf(c), kind: c.kind, title: c.title, ...(c.url?.startsWith('http') && { url: c.url }), ...(c.doc && { doc: c.doc }), ...(c.thread && { thread: c.thread }), ...(c.pinned && { pinned: true }), ...(focusedCard === c.id && t.id === activeTab && { focused: true }) });
 const agentTabs = () => ({
   tabs: tabs.map((t) => ({ tab: t.key, name: tabNameOf(t), ...(t.id === activeTab && { showing: true }), ...(t.home && { home: true }), ...(t.page === SETTINGS_VIEW && { settings: true }), ...(isTopic(t) && { topic: true }), cards: t.order.map(cardOf).filter(Boolean).map((c) => agentCard(t, c)) })),
@@ -1905,9 +1975,17 @@ listen('address-drop', ({ payload }) => {
 const isCardLink = (url) => /^openp41ge:/i.test(url);
 // `outside`: from another app, or Home. The card is brought forward if it's open in the tab, or, from
 // outside, in any; else it opens there, or, from outside, in a new tab.
+//
+// Since 2026-12-29 (the user's choice: internal links, and ingress links from outside, which say where
+// they go), also `openp41ge://tab/<tab>`, a tab, and `openp41ge://tab/<tab>/card/<card>`, a card in it,
+// by their keys, the tab opened again if it's put away; and a resource's, `openp41ge://file/<id>` (a
+// PDF or Markdown), `…/table/<id>` and `…/repo/<id>`, opened in this tab or, from outside, a new one. A
+// card link to what's a tab's own (a diagram, a code card, a thread) goes to that tab: it's in no other.
 async function openCardLink(address, outside = false) {
   let to = null;
   try { to = new URL(address); } catch { /* not an address */ }
+  if (to?.host === 'tab') return openTabLink(to);
+  if (['file', 'table', 'repo'].includes(to?.host)) return openResourceLink(to, outside);
   const id = to?.host === 'card' ? to.pathname.slice(1) : '', part = to?.hash.slice(1) ?? '', page = Number(part.match(/^page-(\d{1,5})$/)?.[1] ?? 0);
   const holds = (v) => draftsOf(v).some((d) => d.id === id), doc = id && library?.documents.find((d) => d.id === id || d.variations.some(holds));
   const title = doc ? doc.name : id && await invoke('thread_title', { id }).catch(() => null);
@@ -1921,8 +1999,13 @@ async function openCardLink(address, outside = false) {
     what = { kind: 'thread', thread: id, title };
     shows = (c) => c.thread === id;
   }
+  // (What's a tab's own is only ever in it: there, opened again if it's put away.)
+  const home = doc ? doc.tab : await invoke('thread_home', { id }).catch(() => null);
+  if (home && !tabs.some((o) => o.key === home)) await openTabKey(home);
+  const owner = home && tabs.find((o) => o.key === home);
+  if (owner && !owner.cards.some(shows)) { showTab(owner); await addCard(owner, what); return saveSession(); }
   // (A thread is only ever open in one tab.)
-  const here = tab()?.page ? null : tab(), t = [here, ...(outside || !doc ? tabs : [])].find((o) => o?.cards.some(shows));
+  const here = tab()?.page ? null : tab(), t = [owner, here, ...(outside || !doc ? tabs : [])].find((o) => o?.cards.some(shows));
   if (t) {
     // (The one in front, if there are several.)
     const card = t.cards.find((c) => c.id === t.order.filter((o) => shows(cardOf(o))).at(-1));
@@ -1940,6 +2023,49 @@ async function openCardLink(address, outside = false) {
   render();
   invoke('view_focus', { label: card.view });
 }
+// A tab, by its key: shown, or opened again from Home. (Null: it isn't kept.)
+async function openTabKey(key) {
+  const open = tabs.find((o) => o.key === key);
+  if (open) { showTab(open); return open; }
+  if (topicsKept.some((o) => o.id === key)) await openTopic(key);
+  else if (saved.some((o) => o.key === key)) await reopenSaved(key);
+  return tabs.find((o) => o.key === key) ?? null;
+}
+// `openp41ge://tab/<tab>[/card/<card>]`.
+async function openTabLink(to) {
+  const [key, what, card] = to.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const t = key && await openTabKey(key);
+  if (!t) return invoke('card_link_gone');
+  const c = what === 'card' && t.cards.find((o) => o.key === card);
+  if (what === 'card' && !c) return invoke('card_link_gone');
+  if (c) showCard(t, c);
+}
+// `openp41ge://file/<id>`, `…/table/<id>`, `…/repo/<id>`: the newest of a file or table, or a
+// repository's code, in this tab, or from outside a new one (a Playground).
+async function openResourceLink(to, outside) {
+  const id = decodeURIComponent(to.pathname.slice(1));
+  let what = null;
+  if (to.host === 'repo') what = id && { kind: 'codes', title: 'Code', url: `code.html?${new URLSearchParams({ repo: id })}` };
+  else {
+    const doc = library?.documents.find((d) => d.id === id && !d.tab && (to.host === 'table' ? d.kind === 'table' : d.kind !== 'table'));
+    const v = doc?.variations[0];
+    if (v?.drafts.length) what = cardOfKind(doc.kind)(v.drafts.at(-1).id, doc.name, { variation: v.id });
+  }
+  if (!what) return invoke('card_link_gone');
+  const here = tab()?.page ? null : tab();
+  if (here && !outside) { await addCard(here, what); return saveSession(); }
+  const fresh = newTab();
+  activeTab = fresh.id;
+  render();
+  const card = await newCard(fresh, what);
+  focusedCard = card.id;
+  render();
+}
+// Its link, from its menu (Copy Link), for another app or a message: where it goes says itself.
+listen('tab-link-copy', ({ payload }) => {
+  const t = tabs.find((o) => o.id === payload.tab);
+  if (t) navigator.clipboard.writeText(`openp41ge://tab/${encodeURIComponent(t.key)}`).catch((e) => say(`not copied: ${e}`));
+});
 // (Followed in a card's page: `site`, if it's a site's, which could follow one by itself: main.rs.)
 listen('card-link', async ({ payload }) => { if (!payload.site || await invoke('card_link_ask', { site: payload.site })) openCardLink(payload.url); });
 
@@ -2078,6 +2204,15 @@ function placeFor(t, card) {
 }
 
 async function addCard(t, what = {}) {
+  // (One its type can't make, a file dropped on it or a link followed in it, say: in a new Playground
+  // of its own instead, as nothing can be made in a tab that its type doesn't make: tabs.rs.)
+  const kind = { pdfs: 'pdf', notes: 'note', tables: 'table', diagrams: 'diagram', codes: 'code' }[what.kind] ?? what.kind;
+  if (t && !t.page && ['pdf', 'note', 'table', 'diagram', 'code'].includes(kind) && !offers(t).includes(kind)) {
+    const fresh = newTab();
+    activeTab = fresh.id;
+    render();
+    t = fresh;
+  }
   const target = placeFor(t, { kind: what.kind ?? 'start' });
   const snap = target.slot ?? `${target.m}/${target.m + 1}`;
   const fresh = await newCard(t, what, { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap });
@@ -2092,7 +2227,8 @@ async function addCard(t, what = {}) {
 // a browser's last tab is dragged out of does.
 let tabDrop = null; // while a card is dragged over the tab bar: { to: a tab } or { fresh: true }
 // With `box`, it goes there instead (a card still being dragged, under the pointer).
-function moveCard(from, card, { to = null, box = null } = {}) {
+// (`keep`: the tab it leaves stays, though it's left empty: a card copied, or put back.)
+function moveCard(from, card, { to = null, box = null, keep = false } = {}) {
   detachCard(from, card);
   to ??= newTab();
   const target = box ? null : placeFor(to, card);
@@ -2100,11 +2236,62 @@ function moveCard(from, card, { to = null, box = null } = {}) {
   to.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: target.slot ?? `${target.m}/${target.m + 1}` };
   to.order.push(card.id);
   to.full = null;
-  if (!from.cards.length) tabs.splice(tabs.indexOf(from), 1);
+  if (!from.cards.length && !keep) tabs.splice(tabs.indexOf(from), 1);
   activeTab = to.id;
   focusedCard = card.id;
   stacked = '';
   if (target) glide(to, () => snapTo(to, card.id, target)); else render();
+}
+// A card let go in another tab than it was dragged from: copied there once the user's agreed (the
+// user's choice, 2026-12-29: a tab's cards are its own, so a card dragged to another is a copy,
+// asked first), what's its own copied with it (tabs.rs's card_copy), the one dragged back where it
+// was. Not agreed, or of a kind that tab's type can't make, it's put back alone.
+async function copyInto(origin, card) {
+  const to = tabs.find((o) => o.cards.includes(card)), from = origin.from;
+  if (!to || to === from) return;
+  const back = () => {
+    moveCard(to, card, { to: from, box: origin.was, keep: true });
+    if (!to.cards.length) { const at = tabs.indexOf(to); if (at >= 0) tabs.splice(at, 1); }
+    showTab(from);
+  };
+  const kindKey = isDoc(card) ? card.kind : null;
+  if (kindKey && !offers(to).includes(kindKey)) { say(`a ${kindKey} card can’t be made in a ${typeName(to.type)} tab`); return back(); }
+  // Copied or moved, as the user chooses (the user's choice, 2026-12-29: "Offer copy or move").
+  const ownData = card.kind === 'thread' ? 'thread' : card.kind === 'diagram' || card.kind === 'code' ? 'drafts' : null;
+  const means = ownData ? `Copy makes it a card of its own there, its ${ownData} copied and from then on apart; this one stays here. Move takes it there, its ${ownData} with it.`
+    : isDoc(card) ? 'Copy puts a card of it there too, and this one stays here; both show the same file. Move takes it there.'
+    : 'Copy opens the page there too, and this one stays here. Move takes it there.';
+  const chose = tabs.includes(from) ? await invoke('ask_choice', { head: `Copy or move “${card.title}” to “${tabNameOf(to)}”?`, body: means, choices: ['Copy', 'Move'] }).catch(() => null) : null;
+  if (chose == null) return back();
+  if (chose === 1) {
+    try { await invoke('card_move', { kind: card.kind, doc: card.doc ?? null, to: to.key }); } catch (error) { say(`not moved: ${error}`); return back(); }
+    // (Its thread, if it has one, is handed to that tab as the cards are told where they are.)
+    tellThreadCards();
+    render();
+    saveSession();
+    return;
+  }
+  let made;
+  try { made = await invoke('card_copy', { kind: card.kind, doc: card.doc ?? null, thread: card.thread ?? null, to: to.key }); } catch (error) { say(`not copied: ${error}`); return back(); }
+  // The one dragged, as it was, back where it was.
+  const what = isDoc(card) ? cardOfKind(card.kind)(card.doc, card.title, { variation: card.variation })
+    : { kind: card.kind, url: card.kind === 'web' ? card.url : undefined, title: card.title, thread: card.thread ?? null };
+  const kept = await newCard(from, { ...what, key: origin.key, number: origin.number }, origin.was);
+  if (card.pinned) kept.pinned = card.pinned;
+  // And the one let go, the copy: a card of its own, showing its own data.
+  card.key = newKey();
+  card.number = null;
+  if (made.doc && made.doc !== card.doc) {
+    card.doc = made.doc;
+    invoke('view_go', { label: card.view, url: new URL(cardOfKind(card.kind)(made.doc, card.title, { variation: card.variation }).url, location.href).href }).catch((e) => say(`go failed ${e}`));
+  }
+  if (made.thread) {
+    card.thread = made.thread;
+    invoke('view_go', { label: card.view, url: new URL(`${emptyPage('thread')}?${new URLSearchParams({ ...emptyOf('thread').at, card: card.id, thread: made.thread })}`, location.href).href }).catch((e) => say(`go failed ${e}`));
+  }
+  tellThreadCards();
+  render();
+  saveSession();
 }
 // How long a card is held over another tab before that tab opens, the card going with it (as a
 // Finder folder springs open under a dragged file).
@@ -2914,9 +3101,13 @@ function zoneRects(t) {
 // size it had.
 let dragging = null;
 // A press on a card (`sx`, `sy`, in the window) that may become a drag: { move(x, y), end() }.
-function beginDrag(t, card, sx, sy) {
+// (`origin`: where the card was as the drag began, so one let go in another tab is copied there, or
+// put back: `copyInto`. A drag handed over to another tab as it springs open is given it.)
+function beginDrag(t, card, sx, sy, origin = null) {
   if (foot.up && !foot.empty) raise(false);
   const box = t.boxes[card.id];
+  const outer = !origin;
+  origin ??= { from: t, was: structuredClone(box), key: card.key, number: card.number };
   focusedCard = card.id;
   toFront(t, card.id);
   render();
@@ -2952,12 +3143,12 @@ function beginDrag(t, card, sx, sy) {
     const { W, H } = board();
     const next = { cx: x / W, cy: 0.5, w: box.w, h: box.h, snap: null };
     leaveColumn();
-    moveCard(t, card, { to, box: next });
+    moveCard(t, card, { to, box: next, keep: true });
     // Its head just under the tab bar, its middle under the pointer.
     const r = shown(to, next);
     next.cy += (GAP - r.y) / H;
     keepInside(to, next, { across: sidesOpen(to) });
-    handover = beginDrag(to, card, x, y);
+    handover = beginDrag(to, card, x, y, origin);
   };
   return {
     move(x, y) {
@@ -3023,7 +3214,7 @@ function beginDrag(t, card, sx, sy) {
     },
     end() {
       clearTimeout(springTimer);
-      if (handover) return handover.end();
+      if (handover) { handover.end(); if (outer) copyInto(origin, card); return; }
       // (Where it shows as it's let go, before its place alone says: `lift`, below.)
       const dropped = shown(t, box);
       delete box.lift;
@@ -3035,7 +3226,9 @@ function beginDrag(t, card, sx, sy) {
         tabDrop = null;
         delete box.loose;
         leaveColumn();
-        return moveCard(t, card, into);
+        moveCard(t, card, { ...into, keep: true });
+        if (outer) copyInto(origin, card);
+        return;
       }
       // (Settling into a side, wholly in it: glided there.)
       if (box.loose) { delete box.loose; if (!target) return glide(t, () => { keepInside(t, box); insetBox(t, box); }); }
@@ -3432,6 +3625,7 @@ function placeHandles(t, extras) {
   // The half bars: one hanging from the board's top, one standing on the window's bottom.
   const half = (label, x, top) => ({ label, x: x - HALF_BAR.w / 2, y: top ? TOP : viewH() - HALF_BAR.h, w: HALF_BAR.w, h: HALF_BAR.h, shown: true });
   footFor(t);
+  tellFootOffer();
   const base = { label: 'foot', ...footFrame(), shown: true };
   invoke('handles_place', { places: [...(edges
     ? [half('handle-left-top', xs[0], true), half('handle-left-bottom', xs[0], false), half('handle-right-top', xs[1], true), half('handle-right-bottom', xs[1], false),
@@ -3463,7 +3657,15 @@ const NEW_CARDS = { web: 'Web card', pdf: 'PDF card', note: 'Markdown card', tab
 // `up`: the new cards are up; `lift`, how far (0 to 1, as the bar's dragged: `held`); `tall`, its
 // window has room for them (from before they rise until they've sunk); `gone`, the one pulled out.
 const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0 };
-const pillWide = () => { const n = Object.keys(NEW_CARDS).length; return n * FOOT.card + (n - 1) * FOOT.gap + 2 * FOOT.inset; };
+const pillWide = () => { const n = Object.keys(NEW_CARDS).filter((k) => offers(tab()).includes(k)).length; return n * FOOT.card + (n - 1) * FOOT.gap + 2 * FOOT.inset; };
+// The card bar shows only those the tab in front can make (`offers`).
+let footOffer = '';
+function tellFootOffer() {
+  const now = JSON.stringify(offers(tab()));
+  if (now === footOffer) return;
+  footOffer = now;
+  tellFoot();
+}
 // (In the board's points.)
 const pillRect = () => ({ x: (viewW() - pillWide()) / 2, y: atTop ? FOOT.up : board().H - FOOT.up - FOOT.pill, w: pillWide(), h: FOOT.pill });
 // Its window is always as wide as the open pill needs, only as tall as it needs to be now, not to be over
@@ -3487,7 +3689,7 @@ addEventListener('storage', (event) => {
   tellFoot();
   soon();
 });
-const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide(), beside: beside(), top: atTop });
+const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide(), beside: beside(), top: atTop, offer: offers(tab()) });
 function footTall(on) {
   clearTimeout(foot.timer);
   if (foot.tall === on) return;

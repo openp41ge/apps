@@ -545,7 +545,10 @@ if (HOME) {
     // (A topic's says so, as its tab does: its open book.)
     if (t.topic) { const kind = el('span', 'kind'); kind.innerHTML = BOOK; label.append(kind); tile.classList.add('topic'); }
     label.append(el('span', 'name', nameOf(t)));
-    if (t.cards.length > 1) label.append(el('span', 'count', `${t.cards.length} cards`));
+    // (Put away: a Playground, how long it has left; a tab of a type the user made, the type's name: the user's choice, 2026-12-29.)
+    if (t.goes != null) label.append(el('span', 'count', t.goes <= 0 ? 'Goes today' : `Goes in ${t.goes} day${t.goes === 1 ? '' : 's'}`));
+    else if (t.typeName && t.type !== 'playground') label.append(el('span', 'count', t.typeName));
+    else if (t.cards.length > 1) label.append(el('span', 'count', `${t.cards.length} cards`));
     const close = el('div', 'close');
     close.innerHTML = '<svg viewBox="0 0 16 16" width="10" height="10"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     close.setAttribute('aria-label', closeTitle);
@@ -561,7 +564,8 @@ if (HOME) {
   const moreLast = document.getElementById('more-last');
   let showAll = false;
   const add = document.getElementById('new-tab');
-  add.addEventListener('click', () => emitTo('main', 'home-new-tab', {}));
+  // (Where, for the menu of the types of tab there are: under it.)
+  add.addEventListener('click', () => { const r = add.getBoundingClientRect(); emitTo('main', 'home-new-tab', { x: r.left, y: r.bottom + 4 }); });
   function limitLast() {
     const all = [...lastTiles.children];
     const perRow = Math.max(1, getComputedStyle(lastTiles).gridTemplateColumns.split(' ').filter(Boolean).length);
@@ -572,19 +576,21 @@ if (HOME) {
   }
   moreLast.addEventListener('click', () => { showAll = !showAll; limitLast(); });
   new ResizeObserver(limitLast).observe(lastTiles);
-  // Deleting a topic asks first, over its tile, saying what goes with it: its documents, named, and
-  // its threads. Nothing brings it back (the user's choice, 2026-12-22).
+  // Deleting a tab put away asks first, over its tile, saying what goes with it: its threads and its
+  // own cards, the diagrams and code cards, named. Nothing brings it back (the user's choice,
+  // 2026-12-22, for topics; every tab's since 2026-12-29, when a tab's cards became its own). The
+  // files, tables and repositories it shows stay.
   function sureDelete(tile, t) {
     if (tile.querySelector('.sure')) return;
-    const docs = t.cards.filter((c) => ['pdf', 'note', 'table', 'diagram', 'code'].includes(c.kind)).map((c) => `“${c.title}”`);
+    const own = t.cards.filter((c) => ['diagram', 'code'].includes(c.kind)).map((c) => `“${c.title}”`);
     const box = el('div', 'sure'), row = el('div'), keep = el('button', '', 'Keep'), del = el('button', 'red', 'Delete');
-    const named = docs.length > 3 ? `${docs.slice(0, 3).join(', ')} and ${docs.length - 3} more` : docs.join(', ').replace(/, ([^,]*)$/, ' and $1');
-    box.append(el('span', '', `Delete “${nameOf(t)}”? Its documents${named ? ` (${named})` : ''} and threads go with it, and this can’t be undone.`), row);
+    const named = own.length > 3 ? `${own.slice(0, 3).join(', ')} and ${own.length - 3} more` : own.join(', ').replace(/, ([^,]*)$/, ' and $1');
+    box.append(el('span', '', `Delete “${nameOf(t)}”? Its threads${named ? ` and its own cards (${named})` : ''} go with it, and this can’t be undone. Its files and tables stay.`), row);
     row.append(keep, del);
     for (const b of [keep, del]) b.type = 'button';
     box.addEventListener('click', (e) => e.stopPropagation());
     keep.addEventListener('click', () => box.remove());
-    del.addEventListener('click', () => { del.disabled = keep.disabled = true; emitTo('main', 'home-topic-delete', { id: t.key }); });
+    del.addEventListener('click', () => { del.disabled = keep.disabled = true; emitTo('main', t.topic ? 'home-topic-delete' : 'home-forget', t.topic ? { id: t.key } : { key: t.key }); });
     tile.append(box);
   }
   function draw({ aspect, top, count, tabs, saved = [] }) {
@@ -593,7 +599,7 @@ if (HOME) {
     document.getElementById('last').hidden = !saved.length;
     // (Topics put away among them, by when each was last open: deleted, not let go, asked first.)
     lastTiles.replaceChildren(...saved.map((t) => {
-      if (!t.topic) return tileOf(t, { onOpen: () => emitTo('main', 'home-reopen', { key: t.key }), onClose: () => emitTo('main', 'home-forget', { key: t.key }), closeTitle: 'Don’t keep this tab' });
+      if (!t.topic) { const tile = tileOf(t, { onOpen: () => emitTo('main', 'home-reopen', { key: t.key }), onClose: () => sureDelete(tile, t), closeTitle: `Delete ${nameOf(t)}…` }); return tile; }
       const tile = tileOf(t, { onOpen: () => emitTo('main', 'home-topic-open', { id: t.key }), onClose: () => sureDelete(tile, t), closeTitle: `Delete ${nameOf(t)}…` });
       return tile;
     }));

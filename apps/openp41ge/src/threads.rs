@@ -96,8 +96,13 @@ pub fn change(app: &AppHandle, id: &str, f: impl FnOnce(&mut Value)) -> Result<V
 
 /// Every thread, the one used last first: its name, its AI, when, and the last thing said.
 #[tauri::command(async)]
-pub fn threads_list(app: AppHandle) -> Vec<Value> {
-  let mut all: Vec<Value> = every(&app).into_iter()
+/// (In a tab, its own, the user's choice, 2026-12-29: a tab's threads are its own.)
+pub fn threads_list(app: AppHandle, webview: tauri::Webview) -> Vec<Value> {
+  let files = match crate::manager::tab_with(webview.label()) {
+    Ok(tab) => crate::place::threads_in(&app, &tab).ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")).collect(),
+    Err(_) => every(&app),
+  };
+  let mut all: Vec<Value> = files.into_iter()
     .filter_map(|f| serde_json::from_str::<Value>(&fs::read_to_string(f).ok()?).ok())
     .filter(|t| !t["suggestion"].is_object()) // (in the list of the thread it was asked for in)
     .map(|t| {
