@@ -1,0 +1,4 @@
+html, body { overflow: hidden; }
+figure { transition: opacity 0.6s ease; }
+figure.out { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { figure { transition: none; } }

@@ -1,0 +1,17 @@
+{
+  "id": "{{publisherId}}.quote",
+  "name": "Quote",
+  "version": "1.0.0",
+  "app": 1,
+  "card": "card.html",
+  "icon": "icon.svg",
+  "data": { "kind": "quote", "ext": "quote", "letter": "Q", "called": "quote", "plural": "Quotes" },
+  "tools": [
+    { "name": "read_quote", "does": "read", "run": "read", "description": "A quote card in the tab: what it says, and who said it." },
+    { "name": "change_quote", "does": "change", "run": "change", "description": "Writes a quote's next draft, for the user to accept or discard. Only when they asked for it to be changed. Read it first.",
+      "input": { "quote": { "type": "object", "properties": { "text": { "type": "string" }, "who": { "type": "string" } }, "description": "What to change: its words, who said it, or both" } } },
+    { "name": "new_quote", "does": "make", "run": "make", "description": "Makes a quote card: words worth keeping in sight, and who said them.",
+      "input": { "quote": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "who": { "type": "string" } }, "description": "Its words, and who said them" } } }
+  ],
+  "asks": []
+}

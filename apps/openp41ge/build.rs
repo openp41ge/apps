@@ -30,7 +30,8 @@ fn main() {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     for e in read.flatten() {
       let p = e.path();
-      if e.file_name().to_string_lossy().starts_with('.') { continue; }
+      // (Not its packages: the package for making storefronts, openp41ge/storefront's too, isn't the app's.)
+      if e.file_name().to_string_lossy().starts_with('.') || p == std::path::Path::new("extensions/packages") { continue; }
       println!("cargo:rerun-if-changed={}", p.display());
       if p.is_dir() { walk(&p, all) } else { all.push(p) }
     }

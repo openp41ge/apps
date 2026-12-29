@@ -1,0 +1,24 @@
+{
+  "about": "Each rule openp41ge applies to an extension's manifest before installing it, as examples: `refused` is part of what it says when it refuses, null when it's allowed. Run by openp41ge's own tests (src/extension.rs) and this package's (check.js): both must agree with every one.",
+  "base": { "id": "example.quote", "name": "Quote", "version": "1.0.0", "app": 1, "card": "card.html", "data": { "kind": "quote", "ext": "quote", "letter": "Q", "called": "quote" }, "tools": [{ "name": "read_quote", "does": "read", "run": "read" }, { "name": "new_quote", "does": "make", "run": "make" }], "asks": [] },
+  "cases": [
+    { "change": {}, "refused": null },
+    { "change": { "id": "" }, "refused": "its id isn’t plain" },
+    { "change": { "id": "my quote" }, "refused": "its id isn’t plain" },
+    { "change": { "id": ".hidden" }, "refused": "its id isn’t plain" },
+    { "change": { "id": "p-preview" }, "refused": "its id isn’t plain" },
+    { "change": { "id": "a/b" }, "refused": "its id isn’t plain" },
+    { "change": { "version": "1.0.0 beta" }, "refused": "its version isn’t plain" },
+    { "change": { "version": "1.0.0-beta.2" }, "refused": null },
+    { "change": { "app": 2 }, "refused": "made for another version of openp41ge" },
+    { "change": { "data": { "kind": "Quote" } }, "refused": "its kind of card isn’t plain" },
+    { "change": { "data": { "kind": "quote-card" } }, "refused": "its kind of card isn’t plain" },
+    { "change": { "data": { "kind": "table" }, "tools": [] }, "refused": "“table” cards are the app’s own" },
+    { "change": { "data": { "kind": "store" }, "tools": [] }, "refused": "“store” cards are the app’s own" },
+    { "change": { "tools": [{ "name": "read_table", "does": "read" }] }, "refused": "isn’t named for its kind" },
+    { "change": { "tools": [{ "name": "quote", "does": "read" }] }, "refused": "isn’t named for its kind" },
+    { "change": { "tools": [{ "name": "read2_quote", "does": "read" }] }, "refused": "isn’t named for its kind" },
+    { "change": { "tools": [{ "name": "read_quote", "does": "delete" }] }, "refused": "doesn’t say whether it reads, changes or makes" },
+    { "change": { "tools": [] }, "refused": null }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@openp41ge/create-storefront",
+  "version": "0.1.0",
+  "description": "Make your own openp41ge storefront, and check its extensions as openp41ge does before installing them",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "create-storefront": "bin.js" },
+  "files": ["bin.js", "check.js", "create.js", "template", "README.md"],
+  "engines": { "node": ">=20" },
+  "repository": { "type": "git", "url": "git+https://github.com/openp41ge/storefront.git", "directory": "packages/create-storefront" },
+  "homepage": "https://github.com/openp41ge/storefront/tree/master/packages/create-storefront",
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "keywords": ["openp41ge", "storefront", "extensions"]
+}

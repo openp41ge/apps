@@ -556,3 +556,23 @@ static ABOUT: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 pub fn may_go(label: &str, url: &str) -> bool {
   VIEWS.lock().unwrap().as_ref().and_then(|v| v.get(label).cloned()).is_some_and(|id| of_url(url).as_deref() == Some(id.as_str()))
 }
+
+#[cfg(test)]
+mod tests {
+  use serde_json::Value;
+  /// Every rule, as the storefront's package checks it too (openp41ge/storefront's
+  /// packages/create-storefront, the app's copy in extensions/): both must agree with each example.
+  #[test]
+  fn the_rules_as_the_storefront_package_has_them() {
+    let all: Value = serde_json::from_str(include_str!("../extensions/packages/create-storefront/test/cases.json")).unwrap();
+    for c in all["cases"].as_array().unwrap() {
+      let mut m = all["base"].clone();
+      for (k, v) in c["change"].as_object().unwrap() { m[k] = v.clone(); }
+      let said = super::checked(&m);
+      match c["refused"].as_str() {
+        None => assert!(said.is_ok(), "{}: {:?}", c["change"], said),
+        Some(part) => assert!(said.as_ref().err().is_some_and(|e| e.contains(part)), "{}: {:?}", c["change"], said),
+      }
+    }
+  }
+}

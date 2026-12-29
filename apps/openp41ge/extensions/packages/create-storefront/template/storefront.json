@@ -1,0 +1,5 @@
+{
+  "name": "{{name}}",
+  "publisher": "{{publisher}}",
+  "summary": "{{summary}}"
+}
