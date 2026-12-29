@@ -198,7 +198,7 @@ then the Schema and a Topic with different rules.") A Playground is the ordinary
 | | Playground | Schema | Topic |
 |---|---|---|---|
 | For | Browsing and everyday work, anything goes | Designing a system | Learning or preparing for something |
-| Cards of its own | None | One contract, and Markdown, tables and diagrams | Markdown, tables and diagrams |
+| Cards of its own | None | Contracts, as many as wanted (the user's choice, 2026-12-29), and Markdown, tables and diagrams | Markdown, tables and diagrams |
 | The AI's changes | As now | A draft of the whole schema, accepted together, as SmartSpec's | Previews, as everywhere (the user's choice, 2026-12-22, in place of SmartPrep's written straight in) |
 | A long press | A thread | A thread | A thread, whose answer can become a new card, the words asked about linked to it |
 | Closing it | The tab goes, as now | Put away on Home | Put away on Home |
@@ -342,7 +342,7 @@ its words.
    record. Put away, among Home's recent tabs (no folders). Done 2026-12-22.
 6. Diagrams. Done 2026-12-22 (`src/diagram.rs`, `ui/diagram.js`): see Diagram, above.
    Code, with repositories downloaded. Done 2026-12-23: see Code, above.
-7. Contracts and the test runner, Schema, and Convert to › Schema.
+7. Contracts and the test runner, Schema, and Convert to › Schema. Planned in `2026-12-29-contracts.md`.
 
 What's left of `2026-12-18-threads.md` (the AI reading web cards, the researcher, acting on web cards)
 isn't placed among these yet.
