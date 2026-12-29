@@ -29,7 +29,6 @@ use crate::{doc_file, docs_dir, write_doc, write_doc_in};
 use serde_json::{json, Value};
 /// A diagram's files' ending: the diagram extension's (extensions/diagram/extension.json), kept
 /// here as its documents were the app's before it, and are still found by it.
-const DIAGRAM: &str = "diagram";
 use std::{collections::HashSet, fs, path::Path, sync::Mutex};
 use tauri::Emitter;
 
@@ -37,9 +36,11 @@ use tauri::Emitter;
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// The file a draft of a document of this kind is kept in: Markdown's text, a table's, or a PDF.
-pub fn ext_of(kind: &str) -> &'static str { match kind { "note" => "md", "table" => crate::table::EXT, "diagram" => DIAGRAM, "code" => crate::code::EXT, _ => "pdf" } }
+pub fn ext_of(kind: &str) -> String { match kind { "note" => "md".into(), "table" => crate::table::EXT.into(), "code" => crate::code::EXT.into(), _ => crate::extension::ending(kind).unwrap_or_else(|| "pdf".into()) } }
+/// Every file a document's draft can be kept as: the app's kinds', and every extension's.
+fn endings() -> Vec<String> { ["json", "pdf", "html", "md", crate::table::EXT, crate::code::EXT].iter().map(|s| s.to_string()).chain(crate::extension::endings()).collect() }
 /// The kind a document's in the lists as.
-fn kind_of(document: &Value) -> &'static str { match document["kind"].as_str() { Some("note") => "note", Some("table") => "table", Some("diagram") => "diagram", Some("code") => "code", _ => "pdf" } }
+fn kind_of(document: &Value) -> String { match document["kind"].as_str() { Some(k @ ("note" | "table" | "code")) => k.into(), Some(k) if crate::extension::is_kind(k) => k.into(), _ => "pdf".into() } }
 fn empty() -> Value { json!({ "version": 1, "folders": [], "documents": [] }) }
 fn list<'a>(library: &'a Value, what: &str) -> &'a [Value] { library[what].as_array().map_or(&[], |l| l) }
 fn list_mut<'a>(library: &'a mut Value, what: &str) -> &'a mut Vec<Value> {
@@ -150,7 +151,7 @@ pub fn read_at(dir: &Path, docs: &Path) -> Result<Value, String> {
   let mut found = vec![];
   for info in fs::read_dir(docs).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
     let Some(info) = fs::read_to_string(&info).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && ["pdf", "md", crate::table::EXT, DIAGRAM, crate::code::EXT].iter().any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
+    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && endings().iter().filter(|e| e.as_str() != "json" && e.as_str() != "html").any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
     found.push(document(id, info["name"].as_str().unwrap_or("Document"), info["kind"].as_str().unwrap_or("pdf"), given_at(id, &info)));
   }
   if !found.is_empty() {
@@ -229,7 +230,7 @@ fn place_of<'a>(library: &'a Value, draft: &str, read_in: Option<&str>) -> Optio
 /// text (`note`), or a table's (`kind`). `old`: the card shows neither, but a
 /// draft others were written from since. `called`: its name, and its variation's, for telling it from
 /// another; `link`: what opens it; `purpose`: what its variation's for. `accepted`: its last draft, whatever's waiting, and `summary` what the preview changed.
-pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub note: bool, pub kind: &'static str, pub doc: String, pub source: Option<String>,
+pub struct Latest { pub link: String, pub name: String, pub called: String, pub purpose: String, pub id: String, pub number: usize, pub preview: bool, pub showing: bool, pub old: bool, pub accepted: String, pub summary: String, pub note: bool, pub kind: String, pub doc: String, pub source: Option<String>,
   /// The topic it's its own of, if any (topic.rs).
   pub topic: Option<String> }
 pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Result<Latest, String> {
@@ -241,7 +242,7 @@ pub fn latest(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>) -> Res
   let (preview, id) = match variation["preview"]["id"].as_str() { Some(id) => (true, id), None => (false, last) };
   let kind = kind_of(document);
   let note = kind == "note";
-  let source = fs::read_to_string(doc_file(app, id, if kind == "pdf" { "html" } else { ext_of(kind) })?).ok();
+  let source = fs::read_to_string(doc_file(app, id, &if kind == "pdf" { "html".to_string() } else { ext_of(&kind) })?).ok();
   let name = document["name"].as_str().unwrap_or("Document");
   let called = if variation["id"] == "original" { name.to_string() } else { format!("{name} ({})", variation["name"].as_str().unwrap_or("a variation")) };
   let link = format!("openp41ge://card/{}{}", document["id"].as_str().unwrap_or(""), if variation["id"] == "original" { String::new() } else { format!("?variation={}", variation["id"].as_str().unwrap_or("")) });
@@ -266,7 +267,7 @@ pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: 
   if before.as_deref().or(last.as_str()) != Some(was) { return Err("the document has changed since you read it: read its source again and make your change to that".into()); }
   // (A tab's own document's drafts are that tab's too.)
   let tab = crate::place::doc_tab(app, draft);
-  let id = match pdf { Some(pdf) => write_doc(app, &name, "pdf", json!([]), "pdf", pdf), None => write_doc_in(app, &name, kind, json!([]), ext_of(kind), source.as_bytes(), tab.as_deref()) }?.0;
+  let id = match pdf { Some(pdf) => write_doc(app, &name, "pdf", json!([]), "pdf", pdf), None => write_doc_in(app, &name, &kind, json!([]), &ext_of(&kind), source.as_bytes(), tab.as_deref()) }?.0;
   let html = if pdf.is_some() { doc_file(app, &id, "html").and_then(|f| fs::write(f, source).map_err(|e| e.to_string())) } else { Ok(()) };
   let kept = html.and_then(|_| {
     variation["preview"] = json!({ "id": id, "at": now_ms(), "from": last, "summary": summary, "thread": thread });
@@ -360,7 +361,7 @@ fn carry_threads(app: &tauri::AppHandle, from: &str, to: &str) {
 pub fn print(app: &tauri::AppHandle, id: &str) -> Option<String> {
   if doc_file(app, id, "md").ok()?.exists() { return Some(format!("note:{id}")); }
   if doc_file(app, id, crate::table::EXT).ok()?.exists() { return Some(format!("table:{id}")); }
-  if doc_file(app, id, DIAGRAM).ok()?.exists() { return Some(format!("diagram:{id}")); }
+  for kind in crate::extension::kinds() { if doc_file(app, id, &ext_of(&kind)).ok()?.exists() { return Some(format!("{kind}:{id}")); } }
   if doc_file(app, id, crate::code::EXT).ok()?.exists() { return Some(format!("code:{id}")); }
   fs::read(doc_file(app, id, "pdf").ok()?).ok().map(|pdf| crate::manager::print_of(&pdf))
 }
@@ -421,10 +422,10 @@ pub fn copy_to_tab(app: &tauri::AppHandle, draft: &str, tab: &str) -> Result<Str
     if new_of.contains_key(&old) { continue; }
     let new = crate::space::new_id("d");
     crate::place::own_doc(app, &new, tab);
-    for ext in ["json", "pdf", "html", "md", crate::table::EXT, DIAGRAM, crate::code::EXT] {
-      let Ok(from) = doc_file(app, &old, ext) else { continue };
+    for ext in endings() {
+      let Ok(from) = doc_file(app, &old, &ext) else { continue };
       let Ok(bytes) = fs::read(&from) else { continue };
-      let to = doc_file(app, &new, ext)?;
+      let to = doc_file(app, &new, &ext)?;
       fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
       let bytes = if ext == "json" { String::from_utf8_lossy(&bytes).replace(&old, &new).into_bytes() } else { bytes };
       fs::write(to, bytes).map_err(|e| e.to_string())?;
@@ -451,10 +452,10 @@ pub fn move_to_tab(app: &tauri::AppHandle, draft: &str, tab: &str) -> Result<(),
   ids.extend(document["id"].as_str().map(String::from));
   ids.dedup();
   for id in &ids {
-    let was: Vec<(std::path::PathBuf, &str)> = ["json", "pdf", "html", "md", crate::table::EXT, DIAGRAM, crate::code::EXT].iter().filter_map(|ext| doc_file(app, id, ext).ok().filter(|f| f.exists()).map(|f| (f, *ext))).collect();
+    let was: Vec<(std::path::PathBuf, String)> = endings().into_iter().filter_map(|ext| doc_file(app, id, &ext).ok().filter(|f| f.exists()).map(|f| (f, ext))).collect();
     crate::place::own_doc(app, id, tab);
     for (from, ext) in was {
-      let to = doc_file(app, id, ext)?;
+      let to = doc_file(app, id, &ext)?;
       fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
       fs::rename(&from, &to).map_err(|e| e.to_string())?;
     }
@@ -489,15 +490,15 @@ pub fn table_of(app: &tauri::AppHandle, doc: &str) -> Option<(String, Value)> {
 }
 /// A draft's files, deleted. (What's known of it first: that's what `read` finds one left behind by.)
 fn remove(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-  for ext in ["json", "pdf", "html", "md", crate::table::EXT, DIAGRAM, crate::code::EXT] {
-    let file = doc_file(app, id, ext)?;
+  for ext in endings() {
+    let file = doc_file(app, id, &ext)?;
     if file.exists() { fs::remove_file(file).map_err(|e| format!("It couldn’t be deleted: {e}."))?; }
   }
   Ok(())
 }
 
 /// Which list a folder's in: "note" (Markdown), "table" or "pdf".
-fn folder_kind(folder: &Value) -> &'static str { kind_of(folder) }
+fn folder_kind(folder: &Value) -> String { kind_of(folder) }
 /// One change the user made, and the files it leaves nothing for.
 fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<String>, String> {
   let id = &change["id"];
@@ -514,7 +515,7 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     "folder-new" => {
       let (name, parent) = (clean(&change["name"])?, place(library)?);
       let kind = kind_of(change);
-      fits(library, &parent, kind)?;
+      fits(library, &parent, &kind)?;
       list_mut(library, "folders").push(json!({ "id": new_id, "name": name, "parent": parent, "kind": kind }));
     }
     "folder-rename" => at(library, "folders", id)?["name"] = clean(&change["name"])?.into(),
@@ -528,7 +529,7 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     "folder-move" => {
       let to = place(library)?;
       let kind = folder_kind(at(library, "folders", id)?);
-      fits(library, &to, kind)?;
+      fits(library, &to, &kind)?;
       let mut above = to.clone();
       // (No more steps than there are folders, should a damaged file go round in a ring.)
       for _ in 0..=list(library, "folders").len() {
@@ -549,7 +550,7 @@ fn change(library: &mut Value, change: &Value, new_id: &str) -> Result<Vec<Strin
     "move" => {
       let to = place(library)?;
       let kind = kind_of(at(library, "documents", id)?);
-      fits(library, &to, kind)?;
+      fits(library, &to, &kind)?;
       at(library, "documents", id)?["folder"] = to;
     }
     // A variation, for a purpose, from one of another's drafts (`variation`, `draft`).

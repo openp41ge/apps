@@ -107,6 +107,37 @@ and the user hasn't seen it yet.
 - **First run**: a person chooses what to install (the user's choice), with a short onboarding that
   explains storefronts and installing cards.
 
+## Storefronts built, 2026-12-29
+
+- `src/storefront.rs`: a storefront registered by its git address (checked as a repository's is,
+  repo.rs: https, ssh, or a folder on this Mac; cloned with the person's own git sign-in, never one the
+  app asks for), kept as a bare clone and its tree at its newest commit (`storefronts/<id>/`), its
+  storefront.json naming it. The built-in openp41ge storefront is `extensions/`, written out as its
+  tree as the app starts, until openp41ge/storefront is made (the user's yes first).
+- The store's tab (store.html) shows the storefronts, one at a time, the tab named as the one shown
+  names itself; Add Storefront… by address; Check for Updates (a fetch) and Remove Storefront… (asked
+  first; what was installed from it stays, with no updates).
+- An extension's store page is served from the storefront's tree before it's installed (a preview
+  address, `p-…`, sandboxed as a banner is, no network). Install, Update to a newer version, Remove…
+  (asked first; its cards and what they show stay, to open again once it's installed again; one of
+  the built-in storefront's stays removed).
+- What can't be installed says why, before Install: its id, version or kind not plain; a kind that's
+  the app's or another extension's; an AI tool not named a verb and `_<kind>` (so no two extensions'
+  tools, or the app's, share a name); one already installed from another storefront. Only plain files
+  are installed (no links), 400 at most, 25 MB.
+- The app goes by what's installed, never naming the diagram: the library's kinds and files, the
+  manager's cards and empty cards, threads' card letters and words (the manifest's `data.letter`,
+  `called`, `plural`), tab types (a type made before an extension's installed doesn't offer its cards
+  until they're switched on in Settings, as for any type), copying and moving between tabs, the
+  menus' new cards, the agent's empty cards, the window's cards, lists, glyphs and card bar, the lists
+  page.
+- Checked with a test storefront (a git repository in the scratchpad): registered, named; Sticky 1.0.0
+  installed, its tools run and offered to the AI; 1.1.0 found and updated, the old version gone; two
+  bad ones refused with their reasons; a sticky note made the AI's way and opened in a Playground, in
+  its own sandboxed card. The diagram as before.
+- Not yet: the first run's onboarding; an "Installed" list across every storefront; menus made again
+  when an extension's installed (the File menu's new cards are made as the app starts).
+
 ## Tabs keep their cards; resources are shared
 
 The user's choice, 2026-12-29: each tab's cards are its own, and what they're made from can be

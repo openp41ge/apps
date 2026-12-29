@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-storefront-refresh"
+description = "Enables the storefront_refresh command without any pre-configured scope."
+commands.allow = ["storefront_refresh"]
+
+[[permission]]
+identifier = "deny-storefront-refresh"
+description = "Denies the storefront_refresh command without any pre-configured scope."
+commands.deny = ["storefront_refresh"]

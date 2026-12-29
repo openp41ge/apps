@@ -316,9 +316,16 @@ async function lookAtAgents(problem = null) {
 }
 
 // --- Tab types (tabs.rs: the user's choice, 2026-12-29) ------------------------------------------------
-const KIND_NAMES = { pdf: 'PDF', note: 'Markdown', table: 'Table', diagram: 'Diagram', code: 'Code' };
+// (The app's own, and each installed extension's by its name, before code: tabs.rs's kinds.)
+let KIND_NAMES = { pdf: 'PDF', note: 'Markdown', table: 'Table', code: 'Code' };
+async function readKinds() {
+  const exts = await invoke('extensions').catch(() => []);
+  const { code, ...before } = { pdf: 'PDF', note: 'Markdown', table: 'Table', code: 'Code' };
+  KIND_NAMES = { ...before, ...Object.fromEntries(exts.map((e) => [e.kind, e.name])), code };
+}
 let typeProblem = null;
 async function lookAtTypes() {
+  await readKinds();
   const [types, counts] = await Promise.all([invoke('tab_types').catch(() => []), invoke('tab_type_counts').catch(() => ({}))]);
   const editing = document.activeElement?.closest?.('#types .row')?.dataset.type;
   const rows = types.map((t) => {
@@ -376,8 +383,8 @@ async function lookAtStore() {
   const front = await invoke('storefront').catch(() => null);
   if (!front) return;
   $('store-name').textContent = front.name;
-  const n = front.extensions.length;
-  $('store-said').textContent = `${n} installed from it. Its cards, and what each does.`;
+  const n = front.installed;
+  $('store-said').textContent = `${n === 1 ? 'One' : n} installed. What each does, others to install, and storefronts of your own.`;
   $('store-open').textContent = `Open ${front.name}`;
 }
 $('store-open').addEventListener('click', () => window.__TAURI__.event.emitTo('main', 'store-open'));

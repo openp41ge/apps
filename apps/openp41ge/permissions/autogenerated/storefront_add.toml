@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-storefront-add"
+description = "Enables the storefront_add command without any pre-configured scope."
+commands.allow = ["storefront_add"]
+
+[[permission]]
+identifier = "deny-storefront-add"
+description = "Denies the storefront_add command without any pre-configured scope."
+commands.deny = ["storefront_add"]

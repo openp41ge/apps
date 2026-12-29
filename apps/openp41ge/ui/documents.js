@@ -34,12 +34,15 @@ const icon = (name) => {
 
 // (`?of=table`, the tables: the user's choice, 2026-12-21, a card of their own; `?of=diagram`, the
 // diagrams, 2026-12-22.)
-const OF = { note: 'note', table: 'table', diagram: 'diagram' }[new URLSearchParams(location.search).get('of')] ?? 'pdf', TABLES = OF === 'table', DIAGRAMS = OF === 'diagram', NOTES = OF !== 'pdf';
+// (And each installed extension's kind, its list: `?of=<kind>`, the diagram's the first.)
+const EXTS = await invoke('extensions').catch(() => []);
+const wanted = new URLSearchParams(location.search).get('of'), EXT = EXTS.find((e) => e.kind === wanted);
+const OF = { note: 'note', table: 'table' }[wanted] ?? EXT?.kind ?? 'pdf', TABLES = OF === 'table', NOTES = OF !== 'pdf';
 // (The card says which it is, in its head: the first column is all of them, by that name.)
-document.title = { note: 'Markdown', table: 'Tables', diagram: 'Diagrams', pdf: 'PDFs' }[OF];
+document.title = { note: 'Markdown', table: 'Tables', pdf: 'PDFs' }[OF] ?? EXT.plural;
 const LIST = 'All';
 // (A topic's own aren't listed: only in it, the user's choice, 2026-12-22.)
-const kindOf = (x) => (x.kind === 'note' || x.kind === 'table' || x.kind === 'diagram' || x.kind === 'code' ? x.kind : 'pdf'), ours = (d) => kindOf(d) === OF && !d.topic, ourFolder = (f) => kindOf(f) === OF;
+const kindOf = (x) => (x.kind === 'note' || x.kind === 'table' || x.kind === 'code' || EXTS.some((e) => e.kind === x.kind) ? x.kind : 'pdf'), ours = (d) => kindOf(d) === OF && !d.topic, ourFolder = (f) => kindOf(f) === OF;
 // (Only this kind's, as if there were no others.)
 const only = (all) => all && { ...all, documents: all.documents.filter(ours), folders: all.folders.filter(ourFolder) };
 let library = null;
@@ -230,7 +233,7 @@ function nameRow(list, glyph, value, label, save) {
 
 // Markdown, tables and diagrams have only the one line of drafts: the newest opens, in this card, with
 // the rest in the row along its bottom.
-const openNote = (doc) => { location.href = `${{ table: 'table', diagram: 'diagram' }[doc.kind] ?? 'note'}.html?${new URLSearchParams({ name: doc.name, doc: doc.variations[0].drafts.at(-1).id })}`; };
+const openNote = (doc) => { location.href = `${doc.kind === 'table' || EXTS.some((e) => e.kind === doc.kind) ? doc.kind : 'note'}.html?${new URLSearchParams({ name: doc.name, doc: doc.variations[0].drafts.at(-1).id })}`; };
 // An empty document, chosen once it's made.
 async function newDocument(name, place) {
   const had = new Set(library.documents.map((d) => d.id));
@@ -250,7 +253,7 @@ function fillFolder(list, sorted, place, open) {
     if (naming.document) nameRow(list, null, '', 'Document name', (name) => newDocument(name, place));
     else nameRow(list, 'folder', '', 'Folder name', (name) => change({ do: 'folder-new', name, to: place, kind: OF }));
   }
-  else if (!inside.length) list.append(el('li', 'empty', place ? `Nothing in here yet. To move ${NOTES ? 'one' : 'a document'} in, hold it and drag it onto the folder.` : TABLES ? 'No tables yet. Ask your AI in a thread to make one, and it’s kept here.' : DIAGRAMS ? 'No diagrams yet. Ask your AI in a thread to draw one, and it’s kept here.' : NOTES ? 'No Markdown yet. Drop a .md file on openp41ge, or ask your AI to write one, and it’s kept here.' : 'No PDFs yet. Drop a PDF, or a Word, Excel or PowerPoint file, on openp41ge and it opens, and is kept here.'));
+  else if (!inside.length) list.append(el('li', 'empty', place ? `Nothing in here yet. To move ${NOTES ? 'one' : 'a document'} in, hold it and drag it onto the folder.` : TABLES ? 'No tables yet. Ask your AI in a thread to make one, and it’s kept here.' : EXT ? `No ${EXT.plural.toLowerCase()} yet. Ask your AI in a thread to make one, and it’s kept here.` : NOTES ? 'No Markdown yet. Drop a .md file on openp41ge, or ask your AI to write one, and it’s kept here.' : 'No PDFs yet. Drop a PDF, or a Word, Excel or PowerPoint file, on openp41ge and it opens, and is kept here.'));
   for (const { folder, doc } of inside) {
     if (folder) {
       if (naming?.folder === folder.id) { nameRow(list, 'folder', folder.name, 'Folder name', (name) => change({ do: 'folder-rename', id: folder.id, name })); continue; }
@@ -391,7 +394,7 @@ function deleteVariation(doc, v) {
 // Something the AI made, put in this card while it's empty (reading.rs, the user's choice, 2026-12-23):
 // opened here, as if picked from the list.
 listen('fill-card', ({ payload }) => {
-  if (payload?.view !== VIEW || !['note', 'table', 'diagram'].includes(payload.kind)) return;
+  if (payload?.view !== VIEW || !(['note', 'table'].includes(payload.kind) || EXTS.some((e) => e.kind === payload.kind))) return;
   location.href = `${payload.kind}.html?${new URLSearchParams({ name: payload.name, doc: payload.doc })}`;
 });
 // (Read again, not taken from what's said: what's said is every tab's, and a tab's own are listed only in it.)

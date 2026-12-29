@@ -205,7 +205,7 @@ fn tools() -> Vec<Value> {
     tool("new_tab", "Opens a new, empty tab of your own, in front, and gives its key.", json!({}), &[]),
     tool("open_card", "Opens a card in a tab, in front there (the tab isn't brought to the front): a web page (url), or an empty card of a kind, waiting to be filled (empty).", json!({ "tab": tab,
       "url": { "type": "string", "description": "A web page's address, https://…" },
-      "empty": { "type": "string", "enum": ["web", "pdf", "note", "table", "diagram", "code", "thread"], "description": "An empty card: web (a search), pdf, note (Markdown), table, diagram, code or thread" } }), &[]),
+      "empty": { "type": "string", "enum": std::iter::once("web".to_string()).chain(crate::tabs::kinds()).chain(Some("thread".into())).collect::<Vec<_>>(), "description": format!("An empty card: web (a search), pdf, note (Markdown), table, {}code or thread", crate::extension::kinds().iter().map(|k| format!("{k}, ")).collect::<String>()) } }), &[]),
     tool("show_card", "Brings a card to the front, and its tab with it, for the user to see.", json!({ "card": card }), &["card"]),
     tool("close_card", "Closes a card. What it showed stays kept, as when the user closes one. A topic's own cards don't close.", json!({ "card": card }), &["card"]),
     tool("see_card", "A picture of a card's page, as it looks now.", json!({ "card": card }), &["card"]),

@@ -68,6 +68,7 @@
   .tab .kind svg { width: 14px; height: 14px; fill: none; stroke: var(--kind); stroke-width: 1.8; stroke-linejoin: round; }
   .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
   .tab.home svg, .tab.settings svg, .tab.store svg { width: 16px; height: 16px; }
+  .x-icon { width: 16px; height: 16px; display: block; }
   /* Settings: a gear and its name (the user's choice, 2026-12-19), as wide as they need. */
   .tab.settings, .tab.store { flex: none; gap: 6px; }
   .tab.settings .close svg, .tab.store .close svg { width: 11px; height: 11px; }
@@ -272,6 +273,8 @@ listen('settings-open', openSettings);
 const STORE_VIEW = 'store';
 let storeMade = false, storeName = 'Store';
 invoke('storefront').then((s) => { storeName = s.name; render(); }).catch(() => {});
+// (The storefront the tab shows, named as it names itself: store.js.)
+listen('store-shown', (event) => { storeName = String(event.payload?.name || 'Store'); render(); });
 async function openStore() {
   if (!storeMade) {
     storeMade = true;
@@ -315,8 +318,8 @@ const EMPTY = {
   pdf: { kind: 'pdfs', page: 'documents.html', at: { of: 'pdf' }, title: 'PDFs' },
   note: { kind: 'notes', page: 'documents.html', at: { of: 'note' }, title: 'Markdown' },
   table: { kind: 'tables', page: 'documents.html', at: { of: 'table' }, title: 'Tables' },
-  // (And diagrams, written by the AI and drawn by the app: plan item 6, the user's choice, 2026-12-22.)
-  diagram: { kind: 'diagrams', page: 'documents.html', at: { of: 'diagram' }, title: 'Diagrams' },
+  // (And each extension's, its list: takeExtensions, below. The diagram's was the first: plan item 6,
+  // the user's choice, 2026-12-22.)
   // (And code: the code cards made, code.html, until the AI opens a repository in it (`repo`), as the
   // user asks, to fill it: the user's design, 2026-12-23.)
   code: { kind: 'codes', page: 'code.html', title: 'Code' },
@@ -328,7 +331,30 @@ const emptyPage = (kind) => emptyOf(kind)?.page;
 // name and its card's page. A card on one's pages is a view of its own, `x-…`, which hears only on
 // its channel and can reach only its own card (plans/2026-12-29-extension-format.md).
 let extensionsKnown = [];
-const extensionsReady = invoke('extensions').then((all) => { extensionsKnown = all; }, (error) => say(`extensions not read: ${error}`));
+const extensionsReady = invoke('extensions').then(takeExtensions, (error) => say(`extensions not read: ${error}`));
+// (One installed, updated or removed in the store.)
+listen('extensions-changed', async (event) => { takeExtensions(event.payload); await readTypes(); tellFoot(); render(); });
+// Each extension's kind of card made one the window knows, as it knows its own: its empty card (its
+// list, `<kind>s`, in documents.html), its glyph (its icon), its name in the menus and lists.
+const isExtKind = (kind) => extensionsKnown.some((e) => e.kind === kind);
+const extOfList = (kind) => extensionsKnown.find((e) => `${e.kind}s` === kind);
+const extCard = (kind) => (doc, name, { variation = null } = {}) => ({ kind, doc, variation, title: name, url: `${kind}.html?${new URLSearchParams({ name, doc, ...(variation && { variation }) })}` });
+let extKindsTaken = [];
+function takeExtensions(all) {
+  for (const kind of extKindsTaken) { delete EMPTY[kind]; delete GLYPH[kind]; delete GLYPH[`${kind}s`]; delete NEW_CARDS[kind]; delete LISTS[kind]; delete ICONS[`x-${kind}`]; }
+  extensionsKnown = all;
+  extKindsTaken = all.map((e) => e.kind);
+  for (const e of all) {
+    EMPTY[e.kind] = { kind: `${e.kind}s`, page: 'documents.html', at: { of: e.kind }, title: e.plural };
+    if (e.icon) ICONS[`x-${e.kind}`] = `<img class="x-icon" src="${encodeURI(e.icon)}" alt="">`;
+    // (The diagram keeps the glyph the app drew for it.)
+    GLYPH[e.kind] = GLYPH[`${e.kind}s`] = ICONS[e.kind] ? e.kind : e.icon ? `x-${e.kind}` : 'card';
+    // (In the order Rust's new_cards has them: the app's, each extension's, then code and threads.)
+    const { code, thread, ...before } = NEW_CARDS;
+    NEW_CARDS = { ...before, [e.kind]: `${e.name} card`, code, thread };
+    LISTS[e.kind] = { name: e.plural, icon: GLYPH[e.kind] };
+  }
+}
 // An app page of a kind an extension has taken (`diagram.html?…`, as lists and cards kept from
 // before open one): the extension's page, with the same query. An extension's own page as it is.
 function extensionPage(page) {
@@ -1086,7 +1112,7 @@ function drawPage(page) {
 // Home's overview of the tabs (the user's choice, 2026-12-14: Home shows every tab in one place,
 // a click switching to it): each tab as its cards are laid out on its board, in fractions of it,
 // sent to Home's page when it changes (at most every 150 ms, as render runs every frame of a drag).
-const GLYPH = { start: 'web', web: 'web', pdfs: 'document', pdf: 'document', notes: 'note', note: 'note', tables: 'table', table: 'table', diagrams: 'diagram', diagram: 'diagram', codes: 'code', code: 'code', thread: 'thread' };
+const GLYPH = { start: 'web', web: 'web', pdfs: 'document', pdf: 'document', notes: 'note', note: 'note', tables: 'table', table: 'table', codes: 'code', code: 'code', thread: 'thread' };
 const glyphOf = (c) => ICONS[GLYPH[c.kind] ?? 'card'];
 let overviewSent = '', overviewTimer = null, lastTab = null;
 function tabOverview(t) {
@@ -1388,8 +1414,8 @@ async function retype(t, to) {
 listen('tab-delete-ask', async ({ payload }) => {
   const t = tabs.find((o) => o.id === payload.tab);
   if (!t || t.page) return;
-  const own = t.cards.filter((c) => c.kind === 'diagram' || c.kind === 'code').length, threads = t.cards.filter((c) => c.kind === 'thread').length;
-  const goes = [threads && `${threads} thread${threads === 1 ? '' : 's'}`, own && `${own} diagram and code card${own === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+  const own = t.cards.filter((c) => isExtKind(c.kind) || c.kind === 'code').length, threads = t.cards.filter((c) => c.kind === 'thread').length;
+  const goes = [threads && `${threads} thread${threads === 1 ? '' : 's'}`, own && `${own} card${own === 1 ? '' : 's'} of their own`].filter(Boolean).join(' and ');
   const sure = await invoke('ask_sure', { head: `Delete “${tabNameOf(t)}”?`, body: `Its threads and its own cards go with it${goes ? ` (${goes})` : ''}, and this can’t be undone. The files, tables and repositories it shows stay.`, yes: 'Delete' });
   if (!sure) return;
   const keys = t.cards.map((c) => c.key);
@@ -1400,7 +1426,7 @@ listen('tab-delete-ask', async ({ payload }) => {
   sendOverview();
 });
 // The types of tab (tabs.rs): the Playground's first.
-let tabTypes = [{ id: 'playground', name: 'Playground', cards: ['pdf', 'note', 'table', 'diagram', 'code'] }];
+let tabTypes = [{ id: 'playground', name: 'Playground', cards: ['pdf', 'note', 'table', 'code'] }];
 async function readTypes() { try { tabTypes = await invoke('tab_types'); } catch (error) { say(`types not read: ${error}`); } tellFootOffer(); }
 const tabType = (id) => tabTypes.find((o) => o.id === id) ?? tabTypes[0];
 const typeName = (id) => tabType(id)?.name ?? 'Playground';
@@ -1646,7 +1672,7 @@ function calledIn(c) {
 }
 function tellThreadCards() {
   takeOwn();
-  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc) || ['notes', 'tables', 'diagrams', 'codes'].includes(c.kind)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null, repo: c.repo ?? null, commit: c.commit ?? null, number: numberOf(c) })));
+  const cards = tabs.filter((t) => !t.page).flatMap((t) => t.cards.filter((c) => c.kind === 'thread' || (isDoc(c) && c.doc) || ['notes', 'tables', 'codes'].includes(c.kind) || extOfList(c.kind)).map((c) => ({ view: c.view, tab: t.key, kind: c.kind, title: calledIn(c), thread: c.thread ?? null, apart: !!c.apart, doc: c.doc ?? null, variation: c.variation ?? null, repo: c.repo ?? null, commit: c.commit ?? null, number: numberOf(c) })));
   const key = JSON.stringify(cards);
   if (key === threadCardsTold) return;
   threadCardsTold = key;
@@ -2130,17 +2156,16 @@ listen('draft-open', ({ payload }) => {
 });
 // What a PDF card is made with: a document the app keeps, just given (`fresh`: it says what didn't
 // come out as it is) or from last time, in one of its variations (a draft can be in several); or why a file can't be one (`problem`).
-const isDoc = (card) => card.kind === 'pdf' || card.kind === 'note' || card.kind === 'table' || card.kind === 'diagram' || card.kind === 'code';
+const isDoc = (card) => card.kind === 'pdf' || card.kind === 'note' || card.kind === 'table' || card.kind === 'code' || isExtKind(card.kind);
 const pdfCard = (doc, name, { variation = null, fresh = false, problem = null, page = 0 } = {}) => ({ kind: 'pdf', doc, variation, title: name, url: `pdf.html?${new URLSearchParams({ name, ...(doc && { doc }), ...(variation && { variation }), ...(fresh && { fresh: 1 }), ...(problem && { problem }), ...(page && { page }) })}` });
 // And a Markdown card, from one of the library's (note.html): `part`, a heading to show.
 const noteCard = (doc, name, { variation = null, part = '' } = {}) => ({ kind: 'note', doc, variation, title: name, url: `note.html?${new URLSearchParams({ name, doc, ...(variation && { variation }), ...(part && { part }) })}` });
 // And a table card (table.html).
 const tableCard = (doc, name, { variation = null } = {}) => ({ kind: 'table', doc, variation, title: name, url: `table.html?${new URLSearchParams({ name, doc, ...(variation && { variation }) })}` });
 // And a diagram card (diagram.html).
-const diagramCard = (doc, name, { variation = null } = {}) => ({ kind: 'diagram', doc, variation, title: name, url: `diagram.html?${new URLSearchParams({ name, doc, ...(variation && { variation }) })}` });
 // And a code card (code.html), which has only the one draft.
 const codeCard = (doc, name) => ({ kind: 'code', doc, variation: null, title: name, url: `code.html?${new URLSearchParams({ name, doc })}` });
-const cardOfKind = (kind) => ({ note: noteCard, table: tableCard, diagram: diagramCard, code: codeCard }[kind] ?? pdfCard);
+const cardOfKind = (kind) => ({ note: noteCard, table: tableCard, code: codeCard }[kind] ?? (isExtKind(kind) ? extCard(kind) : pdfCard));
 
 // Files dragged over the window, from anywhere in it (the app hears them over every card's page:
 // main.rs's `files`), and where they'd go, shown as the card they'd be (the user's choice,
@@ -2253,8 +2278,8 @@ function placeFor(t, card) {
 async function addCard(t, what = {}) {
   // (One its type can't make, a file dropped on it or a link followed in it, say: in a new Playground
   // of its own instead, as nothing can be made in a tab that its type doesn't make: tabs.rs.)
-  const kind = { pdfs: 'pdf', notes: 'note', tables: 'table', diagrams: 'diagram', codes: 'code' }[what.kind] ?? what.kind;
-  if (t && !t.page && ['pdf', 'note', 'table', 'diagram', 'code'].includes(kind) && !offers(t).includes(kind)) {
+  const kind = { pdfs: 'pdf', notes: 'note', tables: 'table', codes: 'code' }[what.kind] ?? extOfList(what.kind)?.kind ?? what.kind;
+  if (t && !t.page && (['pdf', 'note', 'table', 'code'].includes(kind) || isExtKind(kind)) && !offers(t).includes(kind)) {
     const fresh = newTab();
     activeTab = fresh.id;
     render();
@@ -2304,7 +2329,7 @@ async function copyInto(origin, card) {
   const kindKey = isDoc(card) ? card.kind : null;
   if (kindKey && !offers(to).includes(kindKey)) { say(`a ${kindKey} card can’t be made in a ${typeName(to.type)} tab`); return back(); }
   // Copied or moved, as the user chooses (the user's choice, 2026-12-29: "Offer copy or move").
-  const ownData = card.kind === 'thread' ? 'thread' : card.kind === 'diagram' || card.kind === 'code' ? 'drafts' : null;
+  const ownData = card.kind === 'thread' ? 'thread' : isExtKind(card.kind) || card.kind === 'code' ? 'drafts' : null;
   const means = ownData ? `Copy makes it a card of its own there, its ${ownData} copied and from then on apart; this one stays here. Move takes it there, its ${ownData} with it.`
     : isDoc(card) ? 'Copy puts a card of it there too, and this one stays here; both show the same file. Move takes it there.'
     : 'Copy opens the page there too, and this one stays here. Move takes it there.';
@@ -3700,7 +3725,8 @@ const FOOT = { small: 0.25, beside: 40, past: 6, pill: 44, card: 40, gap: 6, ins
 // under the pointer at the bottom of a screen, and it looks better). Kept as Settings keeps it, read again as it changes.
 const footAtTop = () => localStorage.getItem('card-bar') !== 'bottom';
 let atTop = footAtTop();
-const NEW_CARDS = { web: 'Web card', pdf: 'PDF card', note: 'Markdown card', table: 'Table card', diagram: 'Diagram card', code: 'Code card', thread: 'Thread card' };
+// (And each extension's, before code: takeExtensions.)
+let NEW_CARDS = { web: 'Web card', pdf: 'PDF card', note: 'Markdown card', table: 'Table card', code: 'Code card', thread: 'Thread card' };
 // `up`: the new cards are up; `lift`, how far (0 to 1, as the bar's dragged: `held`); `tall`, its
 // window has room for them (from before they rise until they've sunk); `gone`, the one pulled out.
 const foot = { up: false, lift: 0, held: false, tall: false, gone: null, hover: false, empty: false, tab: null, timer: 0 };
@@ -3736,7 +3762,7 @@ addEventListener('storage', (event) => {
   tellFoot();
   soon();
 });
-const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide(), beside: beside(), top: atTop, offer: offers(tab()) });
+const tellFoot = () => window.__TAURI__.event.emitTo('foot', 'foot-state', { near: foot.hover && !foot.up, up: foot.up, lift: foot.lift, held: foot.held, gone: foot.gone, tall: foot.tall, wide: pillWide(), beside: beside(), top: atTop, offer: offers(tab()), extras: extensionsKnown.map((e) => ({ type: e.kind, label: NEW_CARDS[e.kind], glyph: ICONS[GLYPH[e.kind]] ?? ICONS.card })) });
 function footTall(on) {
   clearTimeout(foot.timer);
   if (foot.tall === on) return;
@@ -3869,7 +3895,7 @@ async function openNew(type, at = null, take = null) {
   if (spread) endSpread();
   if (foot.up && !foot.empty) raise(false);
   if (!t.cards.length) return fillWith(type);
-  const { W, H } = board(), side = fullFrom(t) * W, w = Math.min(FLOATS[type].w, t.zone * W - 2 * GAP), h = Math.min(FLOATS[type].h, H - 2 * GAP);
+  const { W, H } = board(), side = fullFrom(t) * W, w = Math.min((FLOATS[type] ?? FLOATS.diagram).w, t.zone * W - 2 * GAP), h = Math.min((FLOATS[type] ?? FLOATS.diagram).h, H - 2 * GAP);
   let x = at ? at[0] : W / 2 - w / 2, y = at ? at[1] - TOP : H / 2 - h / 2;
   // (Not right on top of another: down and across from it.)
   const there = () => lastFrames.some((f) => Math.abs(f.x - x) < 12 && Math.abs(f.y - y) < 12);
@@ -4310,13 +4336,12 @@ const OWN_PAGES = { '/documents.html': (at) => { const e = EMPTY[at.get('of')] ?
   '/pdf.html': (at) => ({ kind: 'pdf', title: at.get('name') || 'PDF', doc: at.get('doc'), variation: at.get('variation') }),
   '/note.html': (at) => ({ kind: 'note', title: at.get('name') || 'Markdown', doc: at.get('doc'), variation: at.get('variation') }),
   '/table.html': (at) => ({ kind: 'table', title: at.get('name') || 'Table', doc: at.get('doc'), variation: at.get('variation') }),
-  '/diagram.html': (at) => ({ kind: 'diagram', title: at.get('name') || 'Diagram', doc: at.get('doc'), variation: at.get('variation') }),
   '/code.html': (at) => (at.get('doc') ? { kind: 'code', title: at.get('name') || 'Code', doc: at.get('doc') } : { kind: 'codes', title: 'Code', repo: at.get('repo'), commit: at.get('commit') }) };
 function ownPage(card, payload) {
   const at = new URL(payload.url), ext = at.protocol === 'openp41ge-x:' && extensionsKnown.find((e) => e.id === at.hostname);
   const page = ext ? (q) => ({ kind: ext.kind, title: q.get('name') || ext.name, doc: q.get('doc'), variation: q.get('variation') })
     : !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
-  if (!page || !['pdfs', 'pdf', 'notes', 'note', 'tables', 'table', 'diagrams', 'diagram', 'codes', 'code'].includes(card.kind)) return;
+  if (!page || !(['pdfs', 'pdf', 'notes', 'note', 'tables', 'table', 'codes', 'code'].includes(card.kind) || isExtKind(card.kind) || extOfList(card.kind))) return;
   const was = { kind: card.kind, doc: card.doc, variation: card.variation ?? null, title: card.title, repo: card.repo ?? null, commit: card.commit ?? null };
   Object.assign(card, { icon: undefined, doc: null, variation: null, repo: null, commit: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
   if (was.kind === card.kind && was.doc && was.doc === card.doc) card.title = was.title; // (renamed since)
@@ -4338,8 +4363,9 @@ let library = null;
 const keepLibrary = (now) => { library = now; findStand(); };
 // A variation's drafts, and the preview of its next if there's one.
 const draftsOf = (v) => [...v.drafts, ...(v.preview ? [v.preview] : [])];
+// (And each extension's: takeExtensions.)
+const LISTS = { pdf: { name: 'PDFs', icon: 'document' }, note: { name: 'Markdown', icon: 'note' }, table: { name: 'Tables', icon: 'table' }, code: { name: 'Code', icon: 'code' } };
 function crumbsOf(card) {
-  const LISTS = { pdf: { name: 'PDFs', icon: 'document' }, note: { name: 'Markdown', icon: 'note' }, table: { name: 'Tables', icon: 'table' }, diagram: { name: 'Diagrams', icon: 'diagram' }, code: { name: 'Code', icon: 'code' } };
   // (Code: the repositories and code cards, where they are shown in the card's own columns, or a code card.)
   if (card.kind === 'codes') return [LISTS.code];
   if (card.kind === 'code') return [{ ...LISTS.code, to: 'code.html' }, { name: card.title }];

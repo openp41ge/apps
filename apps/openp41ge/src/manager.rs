@@ -62,10 +62,10 @@ static CARDS: Mutex<Vec<Card>> = Mutex::new(Vec::new());
 /// which a sub agent can put what it makes in (the user's choice, 2026-12-23).
 /// (And code cards, with or without a repository opened in them by the AI: only a code card of that
 /// repository can go in one with.)
-pub fn empty_cards(tab: &str) -> Vec<Card> { CARDS.lock().unwrap().iter().filter(|c| c.tab == tab && matches!(c.kind.as_str(), "notes" | "tables" | "diagrams" | "codes")).cloned().collect() }
+pub fn empty_cards(tab: &str) -> Vec<Card> { CARDS.lock().unwrap().iter().filter(|c| c.tab == tab && (matches!(c.kind.as_str(), "notes" | "tables" | "codes") || crate::extension::kind_of_list(&c.kind).is_some())).cloned().collect() }
 /// What an empty card's made to hold, as the library calls it.
-pub fn empty_of(card: &Card) -> &'static str { match card.kind.as_str() { "notes" => "note", "tables" => "table", "codes" => "code", _ => "diagram" } }
-pub fn documents(tab: &str) -> Vec<Card> { CARDS.lock().unwrap().iter().filter(|c| c.tab == tab && (c.kind == "pdf" || c.kind == "note" || c.kind == "table" || c.kind == "diagram" || c.kind == "code")).cloned().collect() }
+pub fn empty_of(card: &Card) -> String { match card.kind.as_str() { "notes" => "note".into(), "tables" => "table".into(), "codes" => "code".into(), k => crate::extension::kind_of_list(k).unwrap_or_default() } }
+pub fn documents(tab: &str) -> Vec<Card> { CARDS.lock().unwrap().iter().filter(|c| c.tab == tab && (matches!(c.kind.as_str(), "pdf" | "note" | "table" | "code") || crate::extension::is_kind(&c.kind))).cloned().collect() }
 
 /// Most sub agents at work at once in a tab; more wait their turn.
 const MOST: usize = 4;
@@ -817,7 +817,8 @@ fn decide(app: &AppHandle, tab: &str, stand: &Stand) -> Result<(String, Vec<Deci
   // number its prompt gave for the card's, as the first real test of the code card found, 2026-12-27.)
   let empty: Vec<String> = empty_cards(tab).iter().map(|c| {
     let number = crate::reading::card_number(c);
-    match empty_of(c) { "note" => format!("Markdown, card {number}"), "table" => format!("table, card {number}"), "code" => if c.repo.is_some() { format!("code, card {number}, for a repository opened in it") } else { format!("code, card {number}, with no repository opened in it yet") }, _ => format!("diagram, card {number}") }
+    let kind = empty_of(c);
+    match kind.as_str() { "note" => format!("Markdown, card {number}"), "table" => format!("table, card {number}"), "code" => if c.repo.is_some() { format!("code, card {number}, for a repository opened in it") } else { format!("code, card {number}, with no repository opened in it yet") }, k => format!("{}, card {number}", crate::extension::called(k)) }
   }).collect();
   if !empty.is_empty() { given["empty_cards"] = json!(empty); }
   if crate::topic::is_topic(tab) { given["topic"] = json!({ "name": crate::topic::name(app, tab).unwrap_or_else(|| "Topic".into()), "is": "a tab the user keeps for learning about or preparing for one thing; what's made in it is kept in it. A sub agent can rename it: hand that over as a task when the user asks" }); }

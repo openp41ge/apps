@@ -69,12 +69,12 @@ pub fn get(app: &AppHandle, id: &str) -> Option<Value> { read(app).into_iter().f
 
 /// git, with nothing it could stop to ask in a terminal there isn't: a login it needs and doesn't
 /// have fails, and says so.
-fn git() -> Command {
+pub(crate) fn git() -> Command {
   let mut c = Command::new("git");
   c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes").env("GIT_ASKPASS", "/usr/bin/false").env("LC_ALL", "C");
   c
 }
-fn run(c: &mut Command) -> Result<Vec<u8>, String> {
+pub(crate) fn run(c: &mut Command) -> Result<Vec<u8>, String> {
   let out = c.output().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "openp41ge needs git, which comes with Apple’s Command Line Tools: run xcode-select --install in Terminal".into() } else { e.to_string() })?;
   if out.status.success() { return Ok(out.stdout); }
   let said = String::from_utf8_lossy(&out.stderr);

@@ -25,6 +25,21 @@
   .tile b { display: block; font-size: 13.5px; }
   .tile span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.4; color: var(--muted); }
   .tile .state { margin-top: 8px; font-size: 11.5px; }
+  .tile .state.new { color: var(--accent); }
+  /* The storefronts registered, one picked, and one to add by its git address. */
+  .fronts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .front { height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg); color: inherit; font: inherit; font-size: 12.5px; outline: 0; }
+  .front:hover { background: var(--hover); }
+  .front[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .front:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #adding { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  #adding[hidden], .actions[hidden], .said[hidden] { display: none; }
+  #address { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: inherit; font: inherit; font-size: 13px; outline: 0; -webkit-user-select: text; user-select: text; }
+  #address:focus { border-color: var(--accent); }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .said { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+  .said.problem { color: light-dark(#c22f2f, #ff6b62); }
+  .under .head .doing { display: flex; gap: 8px; align-items: center; flex: none; }
   .button { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 12.5px; }
   /* An extension's store page: its banner across the top, the extension's showcase (which can play,
    * and scrolls away with the page: the user's choices, 2026-12-29), then what the app says of it,
@@ -36,6 +51,10 @@
   #one .top { position: absolute; z-index: 1; left: 0; right: 0; top: 0; max-width: 860px; margin: 0 auto; padding: 16px 24px 0; pointer-events: none; }
   #back { pointer-events: auto; opacity: 0.55; transition: opacity 0.15s; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   #back:hover, #back:focus-visible { opacity: 1; }
+  /* (With no banner, it has a row of its own, and nothing under it to be faint over: the user's
+   * choice, 2026-12-29.) */
+  #one.bare .top { position: static; }
+  #one.bare #back { opacity: 1; -webkit-backdrop-filter: none; backdrop-filter: none; }
   #banner { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--border); pointer-events: none; background: var(--bg); }
   #banner[hidden] { display: none; }
   .under { max-width: 860px; margin: 0 auto; padding: 22px 24px 40px; font-size: 13.5px; line-height: 1.5; }
@@ -51,6 +70,10 @@
 <main id="all">
   <h1 id="name"></h1>
   <p class="hint" id="summary"></p>
+  <div class="fronts" id="fronts" role="group" aria-label="Storefronts"></div>
+  <div id="adding" hidden><input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="The storefront’s git address" placeholder="https://github.com/owner/storefront, git@host:owner/storefront or a folder"><button class="button" id="add-go">Add</button><button class="button" id="add-no">Cancel</button></div>
+  <div class="actions" id="front-actions" hidden><button class="button" id="refresh">Check for Updates</button><button class="button" id="front-remove">Remove Storefront…</button></div>
+  <p class="said" id="front-said" hidden></p>
   <h2 id="cards-title">Cards</h2>
   <div class="tiles" id="tiles" aria-labelledby="cards-title"></div>
 </main>

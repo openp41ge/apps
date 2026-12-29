@@ -19,7 +19,11 @@ use tauri::{AppHandle, Emitter};
 
 pub const PLAYGROUND: &str = "playground";
 /// The kinds of card a type can offer, besides web pages and threads.
-pub const KINDS: &[&str] = &["pdf", "note", "table", "diagram", "code"];
+/// (The app's own, and every installed extension's, before code.)
+pub fn kinds() -> Vec<String> { ["pdf", "note", "table"].iter().map(|s| s.to_string()).chain(crate::extension::kinds()).chain(Some("code".into())).collect() }
+/// Whether a card's own data, kept in its tab's folder, goes with it to another tab (a code card's,
+/// an extension's), rather than a file every tab shares.
+fn own_data(kind: &str) -> bool { kind == "code" || crate::extension::is_kind(kind) }
 
 /// Held while a record is read and written back.
 static KEEPING: Mutex<()> = Mutex::new(());
@@ -116,10 +120,10 @@ fn type_file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 }
 fn type_read(app: &AppHandle, id: &str) -> Option<Value> { serde_json::from_str(&fs::read_to_string(type_file(app, id).ok()?).ok()?).ok() }
 /// The Playground's, as the app has it: every kind of card.
-fn playground() -> Value { json!({ "id": PLAYGROUND, "name": "Playground", "cards": KINDS, "fixed": true }) }
+fn playground() -> Value { json!({ "id": PLAYGROUND, "name": "Playground", "cards": kinds(), "fixed": true }) }
 /// The topics' type, made for the topics there were (the user's choice, 2026-12-29): as they were,
 /// every kind of card.
-fn topic_type() -> Value { json!({ "id": "topic", "name": "Topic", "cards": KINDS }) }
+fn topic_type() -> Value { json!({ "id": "topic", "name": "Topic", "cards": kinds() }) }
 
 /// Every type of tab: the Playground first, then the user's by name.
 #[tauri::command(async)]
@@ -145,7 +149,7 @@ pub fn tab_type_save(app: AppHandle, id: Option<String>, name: String, cards: Ve
   let name = clean(&name);
   if name.is_empty() { return Err("a type of tab needs a name".into()); }
   if name.eq_ignore_ascii_case("playground") { return Err("Playground is the app’s own".into()); }
-  let cards: Vec<&str> = KINDS.iter().copied().filter(|k| cards.iter().any(|c| c == k)).collect();
+  let cards: Vec<String> = kinds().into_iter().filter(|k| cards.iter().any(|c| c == k)).collect();
   let id = match id { Some(id) if id == PLAYGROUND => return Err("the Playground can’t be changed".into()), Some(id) => id, None => crate::space::new_id("type") };
   let mut t = type_read(&app, &id).unwrap_or_else(|| json!({ "id": id, "made": crate::threads::now() }));
   t["name"] = name.into();
@@ -199,7 +203,7 @@ pub fn ask_sure(app: AppHandle, head: String, body: String, yes: String) -> bool
 #[tauri::command(async)]
 pub fn card_copy(app: AppHandle, kind: String, doc: Option<String>, thread: Option<String>, to: String) -> Result<Value, String> {
   if !plain_key(&to) { return Err("bad tab".into()); }
-  let doc = match (kind.as_str(), doc) { ("diagram" | "code", Some(d)) => Some(crate::library::copy_to_tab(&app, &d, &to)?), (_, d) => d };
+  let doc = match doc { Some(d) if own_data(&kind) => Some(crate::library::copy_to_tab(&app, &d, &to)?), d => d };
   let thread = match thread {
     Some(id) => {
       let mut t = crate::threads::read(&app, &id)?;
@@ -257,6 +261,6 @@ pub fn ask_choice(app: AppHandle, head: String, body: String, choices: Vec<Strin
 #[tauri::command(async)]
 pub fn card_move(app: AppHandle, kind: String, doc: Option<String>, to: String) -> Result<(), String> {
   if !plain_key(&to) { return Err("bad tab".into()); }
-  if let ("diagram" | "code", Some(d)) = (kind.as_str(), doc) { crate::library::move_to_tab(&app, &d, &to)?; }
+  if let Some(d) = doc.filter(|_| own_data(&kind)) { crate::library::move_to_tab(&app, &d, &to)?; }
   Ok(())
 }

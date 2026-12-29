@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-storefront-remove"
+description = "Enables the storefront_remove command without any pre-configured scope."
+commands.allow = ["storefront_remove"]
+
+[[permission]]
+identifier = "deny-storefront-remove"
+description = "Denies the storefront_remove command without any pre-configured scope."
+commands.deny = ["storefront_remove"]

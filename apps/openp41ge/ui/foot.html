@@ -49,6 +49,7 @@
   .card.near, .card.pressed { color: var(--text); border-color: light-dark(#2f6fde, #4a86ee); }
   /* Pulled out: the real card is in its place. */
   .card.gone { opacity: 0; transition: none; }
+  .card .x-icon { width: 15px; height: 15px; }
   .card svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   @media (prefers-reduced-motion: reduce) { #pill, #cards, .card { transition: none !important; } }
 </style>
@@ -61,14 +62,32 @@
   <div class="card" data-type="pdf" role="button" aria-label="PDF card"><svg viewBox="0 0 24 24" style="width:17px;height:17px"><path d="M5 12.5V4.5a2 2 0 0 1 2-2h7l5 5v5"/><path d="M14 2.5v5h5"/><path d="M4 21.5v-6h1.9a1.6 1.6 0 0 1 0 3.2H4"/><path d="M10.25 15.5v6h.9a2.6 3 0 0 0 0-6Z"/><path d="M16.5 21.5v-6h3.5M16.5 18.5h2.8"/></svg></div>
   <div class="card" data-type="note" role="button" aria-label="Markdown card"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M4 18V6.5l5 6 5-6V18"/><path d="M19 8v9.5M16.2 14.8 19 17.6l2.8-2.8"/></svg></div>
   <div class="card" data-type="table" role="button" aria-label="Table card"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M10 9.5v10"/></svg></div>
-  <div class="card" data-type="diagram" role="button" aria-label="Diagram card"><svg viewBox="0 0 24 24"><path d="M9 3.5h6v5H9zM3.5 15.5h7v5h-7zM13.5 15.5h7v5h-7zM12 8.5v3.5M7 15.5V12h10v3.5"/></svg></div>
   <div class="card" data-type="code" role="button" aria-label="Code card"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg></div>
   <div class="card" data-type="thread" role="button" aria-label="Thread card"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg></div>
 </div>
 </div>
 <script>
 const { emitTo, listen } = window.__TAURI__.event;
-const cards = [...document.querySelectorAll('.card')], body = document.body.classList;
+let cards = [...document.querySelectorAll('.card')];
+const body = document.body.classList;
+// Each extension's, before code (the window's NEW_CARDS): its kind, its name and its glyph, from the
+// window's page, which made them (an icon of the app's or the extension's).
+let extrasShown = '';
+function takeExtras(extras) {
+  const now = JSON.stringify(extras);
+  if (now === extrasShown) return;
+  extrasShown = now;
+  for (const old of document.querySelectorAll('.card.x')) old.remove();
+  const before = document.querySelector('.card[data-type="code"]');
+  for (const x of extras) {
+    const card = Object.assign(document.createElement('div'), { className: 'card x', role: 'button', innerHTML: x.glyph });
+    card.dataset.type = x.type;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', x.label);
+    before.before(card);
+  }
+  cards = [...document.querySelectorAll('.card')];
+}
 const atTop = () => body.contains('top');
 body.toggle('top', localStorage.getItem('card-bar') !== 'bottom');
 listen('foot-state', ({ payload }) => {
@@ -76,6 +95,7 @@ listen('foot-state', ({ payload }) => {
   document.body.style.setProperty('--lift', payload.lift);
   document.body.style.setProperty('--wide', `${payload.wide}px`);
   document.body.style.setProperty('--beside', `${payload.beside}px`);
+  if (Array.isArray(payload.extras)) takeExtras(payload.extras);
   for (const card of cards) card.classList.toggle('gone', card.dataset.type === payload.gone);
   // (Only those the tab's type can make: tabs.rs.)
   if (Array.isArray(payload.offer)) for (const card of cards) card.hidden = !payload.offer.includes(card.dataset.type);

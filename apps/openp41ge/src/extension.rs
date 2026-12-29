@@ -33,43 +33,36 @@ fn root(app: &AppHandle) -> Option<PathBuf> { crate::store_dir(app).map(|d| d.jo
 /// An id or a version as a folder's name: letters, digits, dots, dashes and underscores.
 fn plain(s: &str) -> bool { !s.is_empty() && s.len() <= 80 && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) }
 
-/// Installs those this repository holds, if they aren't already at their version, and reads every
-/// one installed.
+/// Installs those this repository holds, as the openp41ge storefront's (storefront.rs), if they aren't
+/// already at their version and the person hasn't removed them, and reads every one installed.
 pub fn ready(app: &AppHandle) {
   let Some(root) = root(app) else { return };
-  let mut folders: HashMap<&str, Vec<(&str, &[u8])>> = HashMap::new();
-  for (path, bytes) in BUNDLED { if let Some((top, rest)) = path.split_once('/') { folders.entry(top).or_default().push((rest, bytes)); } }
-  let mut kept: Vec<Value> = fs::read_to_string(root.join("extensions.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["installed"].as_array().cloned()).unwrap_or_default();
-  for files in folders.values() {
-    let Some(manifest) = files.iter().find(|(p, _)| *p == "extension.json").and_then(|(_, b)| serde_json::from_slice::<Value>(b).ok()) else { continue };
-    let (Some(id), Some(version)) = (manifest["id"].as_str().filter(|s| plain(s)), manifest["version"].as_str().filter(|s| plain(s))) else { continue };
-    let dir = root.join(id).join(version);
-    // (In a development build, always as the repository has it: it's what's being worked on.)
-    if !dir.exists() || cfg!(debug_assertions) {
-      let made = root.join(id).join(format!(".{version}-new"));
-      let _ = fs::remove_dir_all(&made);
-      let ok = files.iter().all(|(p, b)| {
-        let to = made.join(p);
-        to.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) && fs::write(&to, b).is_ok()
-      });
-      if !ok { eprintln!("extension {id} not installed"); let _ = fs::remove_dir_all(&made); continue; }
-      let _ = fs::remove_dir_all(&dir);
-      if fs::rename(&made, &dir).is_err() { continue; }
-    }
-    kept.retain(|k| k["id"] != id);
-    kept.push(json!({ "id": id, "version": version, "from": "openp41ge" }));
-  }
-  let _ = fs::create_dir_all(&root);
-  let _ = fs::write(root.join("extensions.json"), serde_json::to_string_pretty(&json!({ "installed": kept })).unwrap_or_default());
-  let mut all = Vec::new();
-  for k in &kept {
-    let (Some(id), Some(version)) = (k["id"].as_str().filter(|s| plain(s)), k["version"].as_str().filter(|s| plain(s))) else { continue };
-    let dir = root.join(id).join(version);
-    if let Some(manifest) = fs::read_to_string(dir.join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|m| m["id"] == id) {
-      all.push(Ext { id: id.into(), manifest, dir });
+  // (The built-in storefront's tree, written out as a registered one's is: storefront.rs.)
+  let tree = crate::storefront::builtin_tree(app);
+  if let Some(tree) = &tree {
+    let _ = fs::remove_dir_all(tree);
+    for (path, bytes) in BUNDLED {
+      let to = tree.join(path);
+      if to.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) { let _ = fs::write(&to, bytes); }
     }
   }
-  *INSTALLED.lock().unwrap() = all;
+  let kept = kept_file(&root);
+  let removed: Vec<String> = kept["removed"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+  let installed: Vec<Value> = kept["installed"].as_array().cloned().unwrap_or_default();
+  if let Some(tree) = &tree {
+    for folder in fs::read_dir(tree).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+      let Some(manifest) = fs::read_to_string(folder.join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+      let (Some(id), Some(version)) = (manifest["id"].as_str(), manifest["version"].as_str()) else { continue };
+      if removed.iter().any(|r| r == id) { continue; }
+      // (Never over one from another storefront; in a development build, always as the repository
+      // has it, as it's what's being worked on.)
+      let had = installed.iter().find(|k| k["id"] == id);
+      if had.is_some_and(|k| k["from"] != crate::storefront::BUILTIN) { continue; }
+      if had.is_some_and(|k| k["version"] == version) && root.join(id).join(version).exists() && !cfg!(debug_assertions) { continue; }
+      if let Err(e) = install(app, crate::storefront::BUILTIN, &folder, None) { eprintln!("extension {id} not installed: {e}"); }
+    }
+  }
+  load(app);
   reap(app.clone());
   // What changes in the library, told to each extension page about its own document only.
   let heard = app.clone();
@@ -82,6 +75,132 @@ pub fn ready(app: &AppHandle) {
   });
 }
 
+/// extensions.json: what's installed (`installed`: each one's id, version, the storefront it's from and
+/// the commit), and the built-in storefront's the person removed (`removed`), not put back as the app
+/// starts.
+fn kept_file(root: &std::path::Path) -> Value {
+  let kept: Value = fs::read_to_string(root.join("extensions.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+  let list = |k: &str| kept[k].as_array().cloned().unwrap_or_default();
+  json!({ "installed": list("installed"), "removed": list("removed") })
+}
+fn keep_file(root: &std::path::Path, kept: &Value) -> Result<(), String> {
+  fs::create_dir_all(root).map_err(|e| e.to_string())?;
+  fs::write(root.join("extensions.json"), serde_json::to_string_pretty(kept).unwrap_or_default()).map_err(|e| e.to_string())
+}
+/// What's installed, as extensions.json says: each one's id, version, storefront and commit.
+pub fn kept(app: &AppHandle) -> Vec<Value> { root(app).map(|r| kept_file(&r)["installed"].as_array().cloned().unwrap_or_default()).unwrap_or_default() }
+/// Reads every one installed.
+fn load(app: &AppHandle) {
+  let Some(root) = root(app) else { return };
+  let mut all = Vec::new();
+  for k in kept_file(&root)["installed"].as_array().into_iter().flatten() {
+    let (Some(id), Some(version)) = (k["id"].as_str().filter(|s| plain(s)), k["version"].as_str().filter(|s| plain(s))) else { continue };
+    let dir = root.join(id).join(version);
+    if let Some(manifest) = fs::read_to_string(dir.join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|m| m["id"] == id) {
+      all.push(Ext { id: id.into(), manifest, dir });
+    }
+  }
+  *INSTALLED.lock().unwrap() = all;
+}
+
+/// The kinds of card that are the app's own, and the names it keeps for itself, which no extension
+/// may take.
+const APP_KINDS: &[&str] = &["pdf", "note", "notes", "table", "tables", "code", "codes", "diagrams", "web", "start", "thread", "threads", "topic", "home", "settings", "store", "markdown", "repo"];
+const MOST_FILES: usize = 400;
+const MOST_BYTES: u64 = 25 * 1024 * 1024;
+
+/// Whether a manifest is one this app can install: its id, version and kind plain, its kind not the
+/// app's own, and its AI tools named for its kind (`read_<kind>`, `change_<kind>`, `new_<kind>`…), so
+/// no two extensions' tools, nor the app's, can share a name. What's wrong, if it isn't.
+pub fn checked(manifest: &Value) -> Result<(), String> {
+  let id = manifest["id"].as_str().filter(|s| plain(s) && !s.starts_with("p-")).ok_or("its id isn’t plain (letters, digits, dots, dashes)")?;
+  manifest["version"].as_str().filter(|s| plain(s)).ok_or("its version isn’t plain")?;
+  if manifest["app"].as_u64() != Some(1) { return Err(format!("{id} is made for another version of openp41ge")); }
+  let kind = manifest["data"]["kind"].as_str().filter(|k| !k.is_empty() && k.len() <= 40 && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())).ok_or("its kind of card isn’t plain (lower-case letters and digits)")?;
+  if APP_KINDS.contains(&kind) { return Err(format!("“{kind}” cards are the app’s own")); }
+  for t in manifest["tools"].as_array().into_iter().flatten() {
+    let name = t["name"].as_str().unwrap_or("");
+    let ok = name.strip_suffix(&format!("_{kind}")).is_some_and(|verb| !verb.is_empty() && verb.chars().all(|c| c.is_ascii_lowercase()));
+    if !ok { return Err(format!("its AI tool “{name}” isn’t named for its kind, as a verb and _{kind}")); }
+    if !matches!(t["does"].as_str(), Some("read" | "change" | "make")) { return Err(format!("its AI tool “{name}” doesn’t say whether it reads, changes or makes")); }
+  }
+  Ok(())
+}
+
+/// Installs the extension in a folder of a storefront's (`from`, the storefront's id; `commit`, the
+/// commit it's from, if it's a repository's), over any other version of it, so long as it's not
+/// another storefront's, and its kind isn't another extension's. Only its plain files are copied
+/// (never a link), so many and so big at most.
+pub fn install(app: &AppHandle, from: &str, folder: &std::path::Path, commit: Option<&str>) -> Result<Value, String> {
+  let root = root(app).ok_or("there’s no data folder")?;
+  let manifest: Value = fs::read_to_string(folder.join("extension.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or("it has no extension.json")?;
+  checked(&manifest)?;
+  let (id, version, kind) = (manifest["id"].as_str().unwrap_or(""), manifest["version"].as_str().unwrap_or(""), manifest["data"]["kind"].as_str().unwrap_or(""));
+  let mut kept = kept_file(&root);
+  if let Some(other) = kept["installed"].as_array().into_iter().flatten().find(|k| k["id"] == id && k["from"] != from) {
+    return Err(format!("{id} is already installed from another storefront ({}): remove it first", other["from"].as_str().unwrap_or("")));
+  }
+  if let Some(other) = installed().into_iter().find(|e| e.id != id && e.manifest["data"]["kind"] == kind) {
+    return Err(format!("{} already makes “{kind}” cards", other.manifest["name"].as_str().unwrap_or(&other.id)));
+  }
+  // Its files, plain ones only.
+  let mut files = Vec::new();
+  fn walk(dir: &std::path::Path, under: &std::path::Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    for e in fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+      let kind = e.file_type().map_err(|e| e.to_string())?;
+      if e.file_name().to_string_lossy().starts_with('.') || kind.is_symlink() { continue; }
+      if kind.is_dir() { walk(&e.path(), under, files)?; } else if kind.is_file() { files.push(e.path().strip_prefix(under).map_err(|e| e.to_string())?.to_path_buf()); }
+      if files.len() > MOST_FILES { return Err(format!("it has more than {MOST_FILES} files")); }
+    }
+    Ok(())
+  }
+  walk(folder, folder, &mut files)?;
+  let bytes: u64 = files.iter().filter_map(|f| fs::metadata(folder.join(f)).ok()).map(|m| m.len()).sum();
+  if bytes > MOST_BYTES { return Err("it’s bigger than 25 MB".into()); }
+  let made = root.join(id).join(format!(".{version}-new"));
+  let _ = fs::remove_dir_all(&made);
+  for f in &files {
+    let to = made.join(f);
+    if !to.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) || fs::copy(folder.join(f), &to).is_err() { let _ = fs::remove_dir_all(&made); return Err("its files couldn’t be copied".into()); }
+  }
+  // In its place, any other version of it gone.
+  for old in fs::read_dir(root.join(id)).into_iter().flatten().flatten() { if old.file_name() != made.file_name().unwrap_or_default() { let _ = fs::remove_dir_all(old.path()); } }
+  fs::rename(&made, root.join(id).join(version)).map_err(|e| e.to_string())?;
+  let record = json!({ "id": id, "version": version, "from": from, "commit": commit });
+  if let Some(all) = kept["installed"].as_array_mut() { all.retain(|k| k["id"] != id); all.push(record.clone()); }
+  if let Some(r) = kept["removed"].as_array_mut() { r.retain(|r| r != id); }
+  keep_file(&root, &kept)?;
+  changed(app, kind);
+  Ok(record)
+}
+
+/// Takes an extension away (the person's choice, asked first in store.html's tab): its folder, and its
+/// line in extensions.json. What its cards show is the person's, and stays, to open again once it's
+/// installed again. One of the built-in storefront's isn't put back as the app starts.
+pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
+  let root = root(app).ok_or("there’s no data folder")?;
+  let ext = by_id(id).ok_or("it isn’t installed")?;
+  let mut kept = kept_file(&root);
+  let builtin = kept["installed"].as_array().into_iter().flatten().any(|k| k["id"] == id && k["from"] == crate::storefront::BUILTIN);
+  if let Some(all) = kept["installed"].as_array_mut() { all.retain(|k| k["id"] != id); }
+  if builtin { match kept["removed"].as_array_mut() { Some(r) => r.push(json!(id)), None => kept["removed"] = json!([id]) } }
+  keep_file(&root, &kept)?;
+  let _ = fs::remove_dir_all(root.join(id));
+  changed(app, ext.manifest["data"]["kind"].as_str().unwrap_or(""));
+  Ok(())
+}
+
+/// After one's installed, updated or removed: read again, its tools' view closed and what they said
+/// of themselves forgotten, and the window told.
+fn changed(app: &AppHandle, kind: &str) {
+  use tauri::{Emitter, Manager};
+  load(app);
+  if let Some(a) = ABOUT.lock().unwrap().as_mut() { a.remove(kind); }
+  let tools: Vec<String> = USED.lock().unwrap().as_mut().map(|u| u.drain().map(|(l, _)| l).collect()).unwrap_or_default();
+  for label in tools { closed(&label); if let Some(v) = app.get_webview(&label) { let _ = v.close(); } }
+  let _ = app.emit("extensions-changed", extensions());
+}
+
 pub fn installed() -> Vec<Ext> { INSTALLED.lock().unwrap().clone() }
 fn by_id(id: &str) -> Option<Ext> { INSTALLED.lock().unwrap().iter().find(|e| e.id == id).cloned() }
 /// The extension whose cards show documents of a kind (`data.kind` in its manifest).
@@ -90,48 +209,40 @@ pub fn for_kind(kind: &str) -> Option<Ext> { INSTALLED.lock().unwrap().iter().fi
 /// its card's page.
 #[tauri::command]
 pub fn extensions() -> Vec<Value> {
-  installed().iter().map(|e| json!({ "id": e.id, "kind": e.manifest["data"]["kind"], "name": e.manifest["name"], "page": format!("{SCHEME}://{}/{}", e.id, e.manifest["card"].as_str().unwrap_or("card.html")) })).collect()
+  installed().iter().map(|e| {
+    let d = &e.manifest["data"];
+    let name = e.manifest["name"].as_str().unwrap_or(&e.id).to_string();
+    json!({ "id": e.id, "kind": d["kind"], "name": name, "page": format!("{SCHEME}://{}/{}", e.id, e.manifest["card"].as_str().unwrap_or("card.html")),
+      "called": d["called"].as_str().unwrap_or(&name.to_lowercase()), "plural": d["plural"].as_str().map(String::from).unwrap_or_else(|| { let w = d["called"].as_str().unwrap_or(&name); let mut c = w.chars(); c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default() + "s" }),
+      "icon": e.manifest["icon"].as_str().filter(|n| plain(n)).map(|n| format!("{SCHEME}://{}/{n}", e.id)) })
+  }).collect()
 }
 
-/// The storefront a tab of its own shows (the user's choice, 2026-12-29: "a new 'openp41ge store'
-/// tab", its name "defined by the config file in the repo we reference when connecting it"): the
-/// catalogue at its repository's root, storefront.json. The openp41ge storefront, the only one yet,
-/// is extensions/ until openp41ge/storefront is made (step 3), and its extensions those installed
-/// from there.
-pub fn storefront_of() -> Value {
-  let kept: Value = BUNDLED.iter().find(|(p, _)| *p == "storefront.json").and_then(|(_, b)| serde_json::from_slice(b).ok()).unwrap_or(json!({}));
-  let text = |v: &Value, most: usize| v.as_str().map(|s| s.chars().take(most).collect::<String>()).filter(|s| !s.trim().is_empty());
-  json!({
-    "id": "openp41ge",
-    "name": text(&kept["name"], 40).unwrap_or_else(|| "Store".into()),
-    "publisher": text(&kept["publisher"], 80), "summary": text(&kept["summary"], 200), "home": text(&kept["home"], 200),
-    "extensions": installed().iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
-  })
-}
-#[tauri::command]
-pub fn storefront() -> Value { storefront_of() }
-
-/// What its store page shows (plans/2026-12-29-extension-format.md): its name, version, icon and
-/// what it asks for, read from its manifest, never from what it says of itself; and from its
-/// store.json, its summary, who publishes it, its tags, its about (Markdown) and its banner's page.
-#[tauri::command]
-pub fn extension_store(id: String) -> Result<Value, String> {
-  let e = by_id(&id).ok_or("it isn’t installed")?;
-  let store: Value = fs::read_to_string(e.dir.join("store.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
-  let file = |name: &Value| name.as_str().filter(|n| plain(n) && !n.contains('/')).map(|n| e.dir.join(n));
+/// An extension's store page, from a folder of a storefront's tree (storefront.rs), served at `host`
+/// for its banner: its name, version, icon and what it asks for, read from its manifest, never from
+/// what it says of itself; and from its store.json, its summary, who publishes it, its tags, its
+/// about (Markdown) and its banner's page.
+pub fn store_info(dir: &std::path::Path, host: &str) -> Option<Value> {
+  let manifest: Value = fs::read_to_string(dir.join("extension.json")).ok().and_then(|t| serde_json::from_str(&t).ok())?;
+  let store: Value = fs::read_to_string(dir.join("store.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+  let file = |name: &Value| name.as_str().filter(|n| plain(n)).map(|n| dir.join(n));
   let about = file(&store["about"]).and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
-  let banner = store["showcase"]["page"].as_str().filter(|p| *p == "store.html" && e.dir.join(p).exists()).map(|p| format!("{SCHEME}://{}/{p}", e.id));
+  let banner = store["showcase"]["page"].as_str().filter(|p| *p == "store.html" && dir.join(p).exists()).map(|p| format!("{SCHEME}://{host}/{p}"));
   let text = |v: &Value, most: usize| v.as_str().map(|s| s.chars().take(most).collect::<String>()).unwrap_or_default();
-  Ok(json!({
-    "id": e.id, "name": text(&e.manifest["name"], 60), "version": text(&e.manifest["version"], 40), "kind": e.manifest["data"]["kind"],
-    "icon": e.manifest["icon"].as_str().filter(|n| plain(n)).map(|n| format!("{SCHEME}://{}/{n}", e.id)),
-    "asks": e.manifest["asks"].as_array().cloned().unwrap_or_default(),
+  Some(json!({
+    "id": text(&manifest["id"], 80), "name": text(&manifest["name"], 60), "version": text(&manifest["version"], 40), "kind": manifest["data"]["kind"],
+    "icon": manifest["icon"].as_str().filter(|n| plain(n) && dir.join(n).exists()).map(|n| format!("{SCHEME}://{host}/{n}")),
+    "asks": manifest["asks"].as_array().cloned().unwrap_or_default(),
     "summary": text(&store["summary"], 200), "publisher": text(&store["publisher"], 80),
     "tags": store["tags"].as_array().map(|t| t.iter().filter_map(|x| x.as_str()).take(8).map(String::from).collect::<Vec<_>>()).unwrap_or_default(),
     "about": about.chars().take(20000).collect::<String>(), "banner": banner,
-    "from": "openp41ge",
+    "problem": checked(&manifest).err(),
   }))
 }
+/// The folders of storefronts' trees shown before they're installed, by the host they're served at
+/// (`p-…`, which no extension's id may be): only as store pages are, sandboxed, with no network.
+static PREVIEWS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+pub fn preview(host: &str, dir: PathBuf) { PREVIEWS.lock().unwrap().get_or_insert_with(HashMap::new).insert(host.into(), dir); }
 
 /// The extension an address of ours is, by its host.
 pub fn of_url(url: &str) -> Option<String> {
@@ -173,8 +284,8 @@ fn mime(path: &str) -> &'static str {
 /// Its pages' policy: its own files only, nothing inline, no network but the app's IPC (no host it
 /// could ask for is in version 1). A store page's is stricter still: no IPC, and sandboxed, its
 /// origin opaque, so not even its extension's own storage.
-fn policy(id: &str, path: &str) -> String {
-  let store = path == "store.html";
+fn policy(id: &str, path: &str, shown: bool) -> String {
+  let store = shown || path == "store.html";
   let connect = if store { "'none'" } else { "ipc: http://ipc.localhost" };
   // (Sandboxed, its origin is opaque, which 'self' never matches: its own address, named.)
   let own = if store { format!("{SCHEME}://{id}") } else { "'self'".into() };
@@ -198,17 +309,18 @@ pub fn serve(app: &AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri:
 fn serve_file(app: &AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
   let uri = request.uri();
   let (Some(id), path) = (uri.host(), uri.path().trim_start_matches('/')) else { return answer(400, "text/plain", None, b"no extension".to_vec()) };
-  let Some(ext) = by_id(id) else { return answer(404, "text/plain", None, b"no such extension".to_vec()) };
+  // (An extension installed, or one of a storefront's shown before it is, only as a store page is.)
+  let (dir, shown) = match by_id(id) { Some(e) => (e.dir, false), None => match PREVIEWS.lock().unwrap().as_ref().and_then(|p| p.get(id).cloned()) { Some(d) => (d, true), None => return answer(404, "text/plain", None, b"no such extension".to_vec()) } };
   if let Some(name) = path.strip_prefix("_app/1/") {
     let Some((_, file)) = APP_FILES.iter().find(|(n, _)| *n == name) else { return answer(404, "text/plain", None, vec![]) };
-    return match app.asset_resolver().get(file.to_string()) { Some(a) => answer(200, mime(name), Some(policy(&ext.id, name)), a.bytes), None => answer(404, "text/plain", None, vec![]) };
+    return match app.asset_resolver().get(file.to_string()) { Some(a) => answer(200, mime(name), Some(policy(id, name, shown)), a.bytes), None => answer(404, "text/plain", None, vec![]) };
   }
   // (Nothing outside its folder: no `..`, nothing hidden.)
   if path.is_empty() || path.split('/').any(|p| p.is_empty() || p.starts_with('.')) { return answer(404, "text/plain", None, vec![]) }
-  let file = ext.dir.join(path);
-  let inside = file.canonicalize().ok().zip(ext.dir.canonicalize().ok()).is_some_and(|(f, d)| f.starts_with(d));
+  let file = dir.join(path);
+  let inside = file.canonicalize().ok().zip(dir.canonicalize().ok()).is_some_and(|(f, d)| f.starts_with(d));
   if !inside { return answer(404, "text/plain", None, vec![]) }
-  match fs::read(&file) { Ok(bytes) => answer(200, mime(path), Some(policy(&ext.id, path)), bytes), Err(_) => answer(404, "text/plain", None, vec![]) }
+  match fs::read(&file) { Ok(bytes) => answer(200, mime(path), Some(policy(id, path, shown)), bytes), Err(_) => answer(404, "text/plain", None, vec![]) }
 }
 
 // --- Its one door ---------------------------------------------------------------------------------
@@ -362,6 +474,18 @@ pub fn run_for(app: &AppHandle, kind: &str, name: &str, input: Vec<Value>) -> Re
 }
 /// The ending of a kind's files, its extension's (`data.ext`).
 pub fn ending(kind: &str) -> Option<String> { for_kind(kind).and_then(|e| e.manifest["data"]["ext"].as_str().map(String::from)) }
+/// Every kind of card installed extensions show (their manifests' `data.kind`).
+pub fn kinds() -> Vec<String> { installed().iter().filter_map(|e| e.manifest["data"]["kind"].as_str().map(String::from)).collect() }
+/// Whether a kind of card is an extension's.
+pub fn is_kind(kind: &str) -> bool { for_kind(kind).is_some() }
+/// The kind an extension's empty card (its list) is made to hold: `<kind>s`, its list.
+pub fn kind_of_list(list: &str) -> Option<String> { list.strip_suffix('s').filter(|k| is_kind(k)).map(String::from) }
+/// The files every extension's drafts are kept as.
+pub fn endings() -> Vec<String> { installed().iter().filter_map(|e| e.manifest["data"]["ext"].as_str().map(String::from)).collect() }
+/// The letter an extension's cards are called by in a thread (D1, D2…), its manifest's.
+pub fn letter(kind: &str) -> String { for_kind(kind).and_then(|e| e.manifest["data"]["letter"].as_str().map(String::from)).unwrap_or_else(|| "X".into()) }
+/// An extension's own word for one of its cards ("diagram"), or its kind.
+pub fn called(kind: &str) -> String { for_kind(kind).and_then(|e| e.manifest["data"]["called"].as_str().map(String::from)).unwrap_or_else(|| kind.to_string()) }
 /// What an extension's `about` says, asked once.
 pub fn about(app: &AppHandle, kind: &str) -> Value {
   if let Some(v) = ABOUT.lock().unwrap().as_ref().and_then(|k| k.get(kind)) { return v.clone(); }
