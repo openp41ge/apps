@@ -2,7 +2,7 @@
 // diagram-draw.js to mark where each sits: added, removed or changed, never drawn twice (the user's
 // choices, 2026-12-22, from the wireframes). Each marked item has its own switch, Before or After,
 // and Changed too where its words were edited rather than replaced, or a quadrant's point moved.
-import { diffLists } from './word-diff.js';
+import { diffLists } from '/_app/1/word-diff.js';
 
 // Each kind's lists, and the fields that are words.
 export const LISTS = {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-keep"
+description = "Enables the tab_keep command without any pre-configured scope."
+commands.allow = ["tab_keep"]
+
+[[permission]]
+identifier = "deny-tab-keep"
+description = "Denies the tab_keep command without any pre-configured scope."
+commands.deny = ["tab_keep"]

@@ -1,0 +1,6 @@
+{
+  "identifier": "extensions",
+  "description": "An extension's card page (x-*), and its tools' view (xt-*): two commands of the app's, extension_call and extension_listen (its channel), which answer only for the card that view shows (src/extension.rs). No events, no window, nothing else.",
+  "webviews": ["x-*", "xt-*"],
+  "permissions": ["allow-extension-call", "allow-extension-listen"]
+}

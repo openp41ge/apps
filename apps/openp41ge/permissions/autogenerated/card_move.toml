@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-card-move"
+description = "Enables the card_move command without any pre-configured scope."
+commands.allow = ["card_move"]
+
+[[permission]]
+identifier = "deny-card-move"
+description = "Denies the card_move command without any pre-configured scope."
+commands.deny = ["card_move"]

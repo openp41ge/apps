@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-card-link-gone"
+description = "Enables the card_link_gone command without any pre-configured scope."
+commands.allow = ["card_link_gone"]
+
+[[permission]]
+identifier = "deny-card-link-gone"
+description = "Denies the card_link_gone command without any pre-configured scope."
+commands.deny = ["card_link_gone"]

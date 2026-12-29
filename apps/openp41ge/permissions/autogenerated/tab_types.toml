@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-types"
+description = "Enables the tab_types command without any pre-configured scope."
+commands.allow = ["tab_types"]
+
+[[permission]]
+identifier = "deny-tab-types"
+description = "Denies the tab_types command without any pre-configured scope."
+commands.deny = ["tab_types"]

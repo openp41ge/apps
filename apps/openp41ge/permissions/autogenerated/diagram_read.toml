@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-diagram-read"
+description = "Enables the diagram_read command without any pre-configured scope."
+commands.allow = ["diagram_read"]
+
+[[permission]]
+identifier = "deny-diagram-read"
+description = "Denies the diagram_read command without any pre-configured scope."
+commands.deny = ["diagram_read"]

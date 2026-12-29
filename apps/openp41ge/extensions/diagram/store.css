@@ -1,0 +1,7 @@
+/* The banner: the drawing in the middle, filling it, with a line saying what's being drawn. Nothing
+ * scrolls in it: the store page scrolls past it. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page-bg); }
+#stage { position: absolute; inset: 0 0 34px; overflow: hidden; }
+#page { position: absolute; left: 0; top: 0; width: max-content; transform-origin: 0 0; transition: transform 0.5s ease; }
+#caption { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; text-align: center; font: 13px -apple-system, system-ui, sans-serif; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { #page { transition: none; } }

@@ -1,18 +1,19 @@
-// A diagram card's page: see diagram.html. The diagram is one of the library's documents
-// (src/diagram.rs), drawn by diagram-draw.js. It's read here, not changed: the AI writes its next
+// A diagram card's page: see card.html. The diagram extension's (extension.json; the first card
+// moved out of the app, plans/2026-12-29-extension-format.md): it reaches the app only through
+// /_app/1/card.js, for its own card. The diagram is one of the library's documents, drawn by
+// diagram-draw.js, its data checked and changed by tools.js. It's read here, not changed: the AI writes its next
 // draft, and the row along the bottom has its drafts, as Markdown's and tables' do. A draft preview
 // is drawn with what it changed marked where it is, not beside the draft before it: each marked part
 // has its own switch, and the row has Before and After for all of them at once (the user's choices,
 // 2026-12-22).
-import { ask } from './ask.js';
-import { createDocBar } from './doc-bar.js';
+import { ask } from '/_app/1/ask.js';
+import { card, row } from '/_app/1/card.js';
+import { pinches, ZOOMS, zoomIn, zoomOut } from '/_app/1/zoom.js';
 import { compareDiagrams } from './diagram-diff.js';
 import { drawDiagram, isEmpty } from './diagram-draw.js';
-import { pinches, ZOOMS, zoomIn, zoomOut } from './zoom.js';
 
-const { invoke } = window.__TAURI__.core;
-const { emitTo, listen } = window.__TAURI__.event;
-const VIEW = window.__TAURI__.webview.getCurrentWebview().label;
+// (What it's told is for this card alone: its channel is its own.)
+const listen = (what, f) => card.on(what, (payload) => f({ payload }));
 const at = new URLSearchParams(location.search), DOC = at.get('doc');
 const scroll = document.getElementById('scroll'), page = document.getElementById('page'), keyEl = document.getElementById('key');
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
@@ -121,7 +122,7 @@ new ResizeObserver(fade).observe(keyEl);
 let zoom = 1;
 function tellState() {
   bar.update({ zoom, pages: 1, layout: 'single' });
-  emitTo('main', 'pdf-state', { view: VIEW, zoom, pages: 1, layout: 'single' });
+  card.state({ zoom, pages: 1, layout: 'single' });
 }
 // What's at the point (or the middle) stays there.
 function zoomTo(next, point = null) {
@@ -188,13 +189,13 @@ const acts = { 'zoom-in': () => zoomTo(zoomIn(zoom)), 'zoom-out': () => zoomTo(z
 const act = (name) => acts[name]?.();
 pinches(scroll, () => zoom, zoomTo);
 // (Compared in place, not beside: the row's own Compare is hidden, diagram.html.)
-const bar = createDocBar({ draft: DOC, variation: at.get('variation'), act, goTo: goToDraft, compare: () => {}, comparing: () => false, ask, openSuggestion: () => {} });
+const bar = row({ draft: DOC, variation: at.get('variation'), act, goTo: goToDraft, compare: () => {}, comparing: () => false, ask, openSuggestion: () => {} });
 function goToDraft({ name, doc, variation }) {
   const places = kept('pdf-places', {});
   if (places[DOC] && !places[doc]) localStorage.setItem('pdf-places', JSON.stringify({ ...places, [doc]: { ...places[DOC], at: Date.now() } }));
-  location.replace(`diagram.html?${new URLSearchParams({ name, doc, variation })}`);
+  location.replace(`card.html?${new URLSearchParams({ name, doc, variation })}`);
 }
-listen('pdf-act', ({ payload }) => { if (payload.view === VIEW) act(payload.action); });
+listen('pdf-act', ({ payload }) => act(payload.action));
 addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]') || !e.metaKey || e.ctrlKey || e.altKey) return;
   const does = { '=': () => act('zoom-in'), '+': () => act('zoom-in'), '-': () => act('zoom-out'), 0: () => act('zoom-reset') }[e.key.toLowerCase()];
@@ -203,7 +204,6 @@ addEventListener('keydown', (e) => {
   does();
 });
 listen('show-waiting', async ({ payload }) => {
-  if (payload.view !== VIEW) return;
   await opened;
   if (!document.getElementById('to-preview').hidden) document.getElementById('to-preview').click();
 });
@@ -237,7 +237,7 @@ async function compareWith(library) {
   if (!from) { if (cmp) { cmp = null; views.clear(); draw(); } return; }
   if (cmp?.from === from) return;
   try {
-    const was = await invoke('diagram_read', { id: from });
+    const was = await card.data(from);
     cmp = { ...compareDiagrams(was, diagram), was, now: diagram, wasName, from };
     views.clear();
   } catch (error) {
@@ -251,10 +251,7 @@ listen('library-changed', ({ payload }) => { if (diagram) compareWith(payload.li
 // --- For the tab's threads ---------------------------------------------------------------------------------
 
 // (Suggestions on passages aren't for diagrams: src/reading.rs says so before asking.)
-listen('card-ask', ({ payload }) => {
-  if (payload.view !== VIEW) return;
-  invoke('card_answer', { id: payload.id, said: { problem: 'suggestions aren’t for diagrams' } });
-});
+listen('card-ask', ({ payload }) => card.answer(payload.id, { problem: 'suggestions aren’t for diagrams' }));
 
 // Where it was looked at, kept with the documents', by which they're sorted: pdf.js.
 let placing = 0;
@@ -262,6 +259,8 @@ function keepPlace() {
   clearTimeout(placing);
   placing = setTimeout(() => {
     const places = { ...kept('pdf-places', {}), [DOC]: { zoom, x: spot?.x, y: spot?.y, at: Date.now() } };
+    // (Its own, here; and the app's, which the documents are sorted by.)
+    card.place(places[DOC]).catch(() => {});
     try { localStorage.setItem('pdf-places', JSON.stringify(Object.fromEntries(Object.entries(places).sort((a, b) => b[1].at - a[1].at).slice(0, 100)))); } catch {}
   }, 400);
 }
@@ -273,14 +272,14 @@ function said(words) {
 }
 async function open() {
   try {
-    diagram = await invoke('diagram_read', { id: DOC });
+    diagram = await card.data();
     const place = kept('pdf-places', {})[DOC];
     if (place?.zoom) zoom = Math.min(ZOOMS.at(-1), Math.max(ZOOMS[0], place.zoom));
     if (isEmpty(diagram)) return said('There’s nothing in this one yet: ask your AI, in a thread, to draw it.');
     // (Drawn once, where it was left.)
     spot = null;
     page.style.visibility = 'hidden';
-    await compareWith(await invoke('library').catch(() => null));
+    await compareWith(await card.library().catch(() => null));
     if (!cmp) draw();
     startAt(place);
     page.style.visibility = '';

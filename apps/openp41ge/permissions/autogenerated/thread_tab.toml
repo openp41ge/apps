@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thread-tab"
+description = "Enables the thread_tab command without any pre-configured scope."
+commands.allow = ["thread_tab"]
+
+[[permission]]
+identifier = "deny-thread-tab"
+description = "Denies the thread_tab command without any pre-configured scope."
+commands.deny = ["thread_tab"]

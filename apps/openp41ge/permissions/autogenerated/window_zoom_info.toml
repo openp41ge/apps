@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-zoom-info"
+description = "Enables the window_zoom_info command without any pre-configured scope."
+commands.allow = ["window_zoom_info"]
+
+[[permission]]
+identifier = "deny-window-zoom-info"
+description = "Denies the window_zoom_info command without any pre-configured scope."
+commands.deny = ["window_zoom_info"]

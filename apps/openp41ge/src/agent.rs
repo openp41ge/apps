@@ -307,7 +307,7 @@ fn tab_of(app: &AppHandle, session: &mut Session, args: &Value) -> Result<String
     Some(key) => all.into_iter().find(|t| t["tab"] == key).ok_or_else(|| format!("there’s no tab {key}: list_tabs gives their keys"))?,
     None => all.into_iter().find(|t| t["showing"] == true).ok_or("no tab is in front")?,
   };
-  if t["home"] == true || t["settings"] == true { return Err("the tab in front is the app's own page (Home or Settings), which holds no cards: ask the user to go to the tab to work in, or open one of your own with new_tab".into()); }
+  if t["home"] == true || t["settings"] == true || t["store"] == true { return Err("the tab in front is the app's own page (Home, Settings or the store), which holds no cards: ask the user to go to the tab to work in, or open one of your own with new_tab".into()); }
   let key = t["tab"].as_str().unwrap_or("").to_string();
   allowed_in(app, session, &key, t["name"].as_str().unwrap_or("New tab"))?;
   working(app, session, &key);

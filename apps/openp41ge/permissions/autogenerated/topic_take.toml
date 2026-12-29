@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-topic-take"
+description = "Enables the topic_take command without any pre-configured scope."
+commands.allow = ["topic_take"]
+
+[[permission]]
+identifier = "deny-topic-take"
+description = "Denies the topic_take command without any pre-configured scope."
+commands.deny = ["topic_take"]

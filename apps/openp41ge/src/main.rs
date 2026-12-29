@@ -4,8 +4,8 @@
 mod agent;
 mod code;
 mod connect;
+mod extension;
 mod flow;
-mod diagram;
 mod library;
 mod place;
 mod manager;
@@ -640,7 +640,7 @@ mod menus {
     }
     // New Card, at the end of any card's menu, opening it where it was clicked (the user's choice,
     // 2026-12-19). (A site with a menu of its own in place of this one has neither.)
-    if holder::label_of(view as *const AnyObject as usize).is_some_and(|l| l.starts_with("v-") || l.starts_with("h-")) && !event.is_null() {
+    if holder::label_of(view as *const AnyObject as usize).is_some_and(|l| l.starts_with("v-") || l.starts_with("x-") || l.starts_with("h-")) && !event.is_null() {
       let mtm = objc2::MainThreadMarker::new().unwrap();
       let at: objc2_foundation::NSPoint = msg_send![event, locationInWindow];
       let window: Option<Retained<objc2_app_kit::NSWindow>> = msg_send![view, window];
@@ -989,7 +989,12 @@ mod files {
 #[tauri::command]
 fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<String>, x: f64, y: f64, w: f64, h: f64, clear: Option<bool>) -> Result<(), String> {
   let window = app.get_window("main").ok_or("no window")?;
-  let site = url.starts_with("http");
+  // An extension's card is a view of its own, `x-…`, only ever on its own pages (extension.rs; the
+  // window's page picks the label, bar.html's extensionPage).
+  let ext = label.starts_with("x-");
+  if ext != url.starts_with(&format!("{}://", extension::SCHEME)) { return Err("an extension’s page opens only in an extension’s view".into()); }
+  if ext { extension::opened(&label, &url); }
+  let site = url.starts_with("http") || ext;
   // A web card's page: a site, or a new card's, which becomes one.
   #[cfg(target_os = "macos")]
   let named = label.clone();
@@ -998,7 +1003,7 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   // A document card's page too goes from one to the next (the documents, one of them),
   // and back.
   #[cfg(target_os = "macos")]
-  let goes = web_card || (label.starts_with("v-") && ["documents.html", "pdf.html", "note.html", "table.html", "diagram.html", "code.html"].iter().any(|p| url.starts_with(p)));
+  let goes = web_card || ext || (label.starts_with("v-") && ["documents.html", "pdf.html", "note.html", "table.html", "diagram.html", "code.html"].iter().any(|p| url.starts_with(p)));
   let target = if site { WebviewUrl::External(Url::parse(&url).map_err(|e| e.to_string())?) } else { WebviewUrl::App(url.into()) };
   let bar = app.clone();
   let mut builder = WebviewBuilder::new(&label, target)
@@ -1009,6 +1014,18 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
       let (app, label) = (app.clone(), label.clone());
       move |url| {
         if is_card_link(url.as_str()) { card_link(&app, &label, url.to_string()); return false; }
+        // An extension's view goes to its own pages only; a card going between an app page and an
+        // extension's goes into another view, made by the window's page (`card-swap`).
+        if label.starts_with("x-") && !extension::may_go(&label, url.as_str()) {
+          if url.scheme() == "tauri" || extension::of_url(url.as_str()).is_some() { let _ = app.emit_to("main", "card-swap", json!({ "label": label, "url": url.as_str() })); }
+          return false;
+        }
+        if label.starts_with("v-") {
+          if let Some(to) = if url.scheme() == extension::SCHEME { Some(url.to_string()) } else if url.scheme() == "tauri" { extension::page_for(url.as_str()) } else { None } {
+            let _ = app.emit_to("main", "card-swap", json!({ "label": label, "url": to }));
+            return false;
+          }
+        }
         watch_loading(&app, &label);
         true
       }
@@ -1050,6 +1067,11 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
   }); }
   Ok(())
 }
+
+/// Something the window's page tells a card's page (an event of the bar's, to that view alone): to an
+/// extension's, on its channel, as it hears nothing else (extension.rs).
+#[tauri::command]
+fn extension_tell(app: tauri::AppHandle, label: String, what: String, payload: Value) -> bool { extension::tell(&app, &label, &what, payload) }
 
 /// Where each view goes, and which show: [{ label, x, y, w, h, shown }].
 #[tauri::command]
@@ -2130,6 +2152,7 @@ fn window_radius(app: tauri::AppHandle) -> f64 {
 
 #[tauri::command]
 fn view_close(app: tauri::AppHandle, label: String) {
+  extension::closed(&label);
   if let Some(view) = app.get_webview(&label) {
     let _ = view.with_webview(|page| {
       #[cfg(target_os = "macos")]
@@ -2658,11 +2681,13 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
   let quit = MenuItem::with_id(app, "quit", format!("Quit {NAME}"), true, Some("CmdOrCtrl+Q"))?;
   let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
+  // (The store's tab, named by its storefront: extension.rs.)
+  let store = MenuItem::with_id(app, "store", extension::storefront_of()["name"].as_str().unwrap_or("Store"), true, None::<&str>)?;
   let updates = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;
   let sep = || PredefinedMenuItem::separator(app);
   let about = tauri::menu::AboutMetadata { name: Some(NAME.into()), ..Default::default() };
   let app_menu = Submenu::with_items(app, NAME, true, &[
-    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?, &settings, &sep()?,
+    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?, &settings, &store, &sep()?,
     &PredefinedMenuItem::hide(app, Some(&format!("Hide {NAME}")))?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
@@ -2687,6 +2712,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
     id if id.starts_with("new-card-") => { let _ = app.emit_to("main", "new-card", json!({ "type": &id["new-card-".len()..] })); }
     "quit" => ask_quit(app.clone()),
     "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
+    "store" => { let _ = app.emit_to("main", "store-open", ()); }
     "check-updates" => check_for_updates(app),
     id if id.starts_with("convert-topic:") => { let _ = app.emit_to("main", "tab-convert", json!({ "tab": &id["convert-topic:".len()..], "to": "topic" })); }
     id if id.starts_with("tab-type:") => { if let Some((tab, to)) = id["tab-type:".len()..].split_once(':') { let _ = app.emit_to("main", "tab-convert", json!({ "tab": tab, "to": to })); } }
@@ -2703,13 +2729,16 @@ fn main() {
   if std::env::args().nth(1).as_deref() == Some("mcp") { return agent::relay(); }
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, tabs::tabs_kept, tabs::tab_keep, tabs::tab_retype, tabs::tab_rename, tabs::tab_delete, tabs::tab_types, tabs::tab_type_save, tabs::tab_type_delete, tabs::tab_type_counts, tabs::ask_sure, tabs::ask_choice, tabs::card_move, tabs::thread_home, tabs::card_copy, new_tab_menu, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::diagram_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    // Extensions' pages (extension.rs), each from an address of its own.
+    .register_uri_scheme_protocol(extension::SCHEME, |ctx, request| extension::serve(ctx.app_handle(), &request))
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, tabs::tabs_kept, tabs::tab_keep, tabs::tab_retype, tabs::tab_rename, tabs::tab_delete, tabs::tab_types, tabs::tab_type_save, tabs::tab_type_delete, tabs::tab_type_counts, tabs::ask_sure, tabs::ask_choice, tabs::card_move, tabs::thread_home, tabs::card_copy, new_tab_menu, extension::extensions, extension::extension_store, extension::storefront, extension::extension_call, extension::extension_listen, extension_tell, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
       if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) { window.app_handle().exit(0); }
     })
     .setup(|app| {
+      extension::ready(app.handle());
       let main = app.get_webview_window("main").expect("the main window, before it holds other views");
       let _ = holder::APP.set(app.handle().clone());
       let _ = main.set_title(NAME);
@@ -2887,6 +2916,37 @@ fn main() {
                 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
                 if let Some(e) = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(NSEventType::ApplicationDefined, objc2_foundation::NSPoint::new(0.0, 0.0), NSEventModifierFlags::empty(), 0.0, 0, None, 0, 0, 0) { app.postEvent_atStart(&e, true); }
               }
+            });
+            continue;
+          }
+          // (`tools`: every tool the AI could be told, as an agent outside is. `call <tab> <name> <JSON>`:
+          // one called in a tab as the AI calls it, its answer printed.)
+          if js.trim() == "tools" {
+            let app = handle.clone();
+            std::thread::spawn(move || { reading::Desk::new(&app, "", reading::Who { thread: String::new(), ai: String::new(), run: String::new() }, None); eprintln!("eval tools: {}", serde_json::to_string(&reading::Desk::every_tool().tools()).unwrap_or_default()); });
+            continue;
+          }
+          if let Some((tab, rest)) = js.strip_prefix("call ").and_then(|t| t.trim().split_once(' ')) {
+            let (tab, rest, app) = (tab.to_string(), rest.to_string(), handle.clone());
+            std::thread::spawn(move || {
+              let (name, given) = rest.split_once(' ').unwrap_or((rest.as_str(), "{}"));
+              // (`<tab>:<thread>`, as a thread of the tab calls it.)
+              let (tab, thread) = tab.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((tab.clone(), String::new()));
+              let desk = reading::Desk::new(&app, &tab, reading::Who { thread, ai: String::new(), run: String::new() }, None).0;
+              let said = desk.call(&app, name, &serde_json::from_str(given).unwrap_or(Value::Null));
+              eprintln!("eval call: {}", match said { Ok((parts, shown)) => format!("{} | {}", parts.iter().map(|p| match p { threads::Part::Text(t) => t.clone(), _ => "(a picture)".into() }).collect::<Vec<_>>().join(" "), shown.map(|v| v.to_string()).unwrap_or_default()), Err(e) => format!("refused: {e}") });
+            });
+            continue;
+          }
+          // (`tool <kind> <name> <JSON list of what it's given>`: an extension's tool run, as the AI's
+          // tools run it, on a thread of its own.)
+          if let Some((kind, rest)) = js.strip_prefix("tool ").and_then(|t| t.trim().split_once(' ')) {
+            let (kind, rest, app) = (kind.to_string(), rest.to_string(), handle.clone());
+            std::thread::spawn(move || {
+              let (name, given) = rest.split_once(' ').unwrap_or((rest.as_str(), "[]"));
+              let input: Vec<Value> = serde_json::from_str(given).unwrap_or_default();
+              let started = std::time::Instant::now();
+              eprintln!("eval tool: {} in {:?}", match extension::run_for(&app, &kind, name, input) { Ok(v) => v.to_string(), Err(e) => format!("refused: {e}") }, started.elapsed());
             });
             continue;
           }

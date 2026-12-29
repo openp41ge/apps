@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-type-delete"
+description = "Enables the tab_type_delete command without any pre-configured scope."
+commands.allow = ["tab_type_delete"]
+
+[[permission]]
+identifier = "deny-tab-type-delete"
+description = "Denies the tab_type_delete command without any pre-configured scope."
+commands.deny = ["tab_type_delete"]

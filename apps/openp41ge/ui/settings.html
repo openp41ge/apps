@@ -75,6 +75,10 @@
   <div id="types" aria-labelledby="types-title"></div>
   <div class="row"><div class="said"><b>A type of your own</b><span>Name it and pick its cards. New Tab on Home, or the + right-clicked, opens one; a Playground’s menu saves it as one.</span></div><button class="button" id="type-new">New Type</button></div>
 
+  <h2 id="extensions-title">Extensions</h2>
+  <p class="hint">The kinds of card installed, beside web pages and threads, which are the app’s own. Each runs apart, seeing only its own cards.</p>
+  <div class="row"><div class="said"><b id="store-name">Store</b><span id="store-said"></span></div><button class="button" id="store-open">Open</button></div>
+
   <h2 id="bar-title">Card bar</h2>
   <p class="hint">Where the bar that shows all your cards, and new ones, is.</p>
   <div class="choices wide" id="bars" role="radiogroup" aria-labelledby="bar-title"></div>
@@ -365,7 +369,20 @@ $('type-new').addEventListener('click', async () => {
 });
 window.__TAURI__.event.listen('tabs-changed', () => { if (!document.activeElement?.closest?.('#types')) lookAtTypes(); });
 
-const look = () => { lookAtTypes(); lookAtAis(); lookAtAgents(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
+// --- Extensions ---------------------------------------------------------------------------------------
+
+// The store, a tab of its own (store.html): here only what it is and a way to it.
+async function lookAtStore() {
+  const front = await invoke('storefront').catch(() => null);
+  if (!front) return;
+  $('store-name').textContent = front.name;
+  const n = front.extensions.length;
+  $('store-said').textContent = `${n} installed from it. Its cards, and what each does.`;
+  $('store-open').textContent = `Open ${front.name}`;
+}
+$('store-open').addEventListener('click', () => window.__TAURI__.event.emitTo('main', 'store-open'));
+
+const look = () => { lookAtStore(); lookAtTypes(); lookAtAis(); lookAtAgents(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
 addEventListener('focus', look);
 look();
 // (Nothing dropped here opens in its place.)

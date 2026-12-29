@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thread-cards"
+description = "Enables the thread_cards command without any pre-configured scope."
+commands.allow = ["thread_cards"]
+
+[[permission]]
+identifier = "deny-thread-cards"
+description = "Denies the thread_cards command without any pre-configured scope."
+commands.deny = ["thread_cards"]

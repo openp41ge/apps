@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-zoom"
+description = "Enables the view_zoom command without any pre-configured scope."
+commands.allow = ["view_zoom"]
+
+[[permission]]
+identifier = "deny-view-zoom"
+description = "Denies the view_zoom command without any pre-configured scope."
+commands.deny = ["view_zoom"]

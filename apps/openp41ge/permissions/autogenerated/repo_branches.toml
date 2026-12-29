@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-repo-branches"
+description = "Enables the repo_branches command without any pre-configured scope."
+commands.allow = ["repo_branches"]
+
+[[permission]]
+identifier = "deny-repo-branches"
+description = "Denies the repo_branches command without any pre-configured scope."
+commands.deny = ["repo_branches"]

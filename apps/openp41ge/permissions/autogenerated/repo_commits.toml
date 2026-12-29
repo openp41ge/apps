@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-repo-commits"
+description = "Enables the repo_commits command without any pre-configured scope."
+commands.allow = ["repo_commits"]
+
+[[permission]]
+identifier = "deny-repo-commits"
+description = "Denies the repo_commits command without any pre-configured scope."
+commands.deny = ["repo_commits"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-focus"
+description = "Enables the view_focus command without any pre-configured scope."
+commands.allow = ["view_focus"]
+
+[[permission]]
+identifier = "deny-view-focus"
+description = "Denies the view_focus command without any pre-configured scope."
+commands.deny = ["view_focus"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-new-tab-menu"
+description = "Enables the new_tab_menu command without any pre-configured scope."
+commands.allow = ["new_tab_menu"]
+
+[[permission]]
+identifier = "deny-new-tab-menu"
+description = "Denies the new_tab_menu command without any pre-configured scope."
+commands.deny = ["new_tab_menu"]

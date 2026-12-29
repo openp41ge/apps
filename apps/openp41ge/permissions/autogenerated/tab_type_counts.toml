@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-type-counts"
+description = "Enables the tab_type_counts command without any pre-configured scope."
+commands.allow = ["tab_type_counts"]
+
+[[permission]]
+identifier = "deny-tab-type-counts"
+description = "Denies the tab_type_counts command without any pre-configured scope."
+commands.deny = ["tab_type_counts"]

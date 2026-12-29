@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-radius"
+description = "Enables the window_radius command without any pre-configured scope."
+commands.allow = ["window_radius"]
+
+[[permission]]
+identifier = "deny-window-radius"
+description = "Denies the window_radius command without any pre-configured scope."
+commands.deny = ["window_radius"]

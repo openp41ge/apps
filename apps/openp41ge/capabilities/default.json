@@ -1,7 +1,6 @@
 {
   "identifier": "default",
-  "description": "openp41ge's own pages: the window's bar and new cards (sites get no IPC: it is for the app's own origin only)",
-  "windows": ["main", "handle-*", "overlay", "foot", "menu"],
-  "webviews": ["main", "home", "settings", "v-*", "h-*"],
-  "permissions": ["core:default", "core:window:allow-start-dragging", "core:event:default"]
+  "description": "openp41ge's own pages, by their views' labels, never their window's (every card's view is the main window's, an extension's too): the bar, Home, Settings, cards and their heads, the focus bars, the overlay, the card bar and the menu. Sites get no IPC: it is for the app's own origin only. An extension's pages are capabilities/extensions.json's.",
+  "webviews": ["main", "home", "settings", "store", "v-*", "h-*", "handle-*", "overlay", "foot", "menu"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:event:default", "app-pages"]
 }

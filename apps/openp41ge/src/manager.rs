@@ -198,6 +198,8 @@ fn give(thread: &mut Value, ai: &str) {
 }
 /// The tabs showing a thread.
 fn open_in(thread: &str) -> Vec<String> { CARDS.lock().unwrap().iter().filter(|c| c.thread.as_deref() == Some(thread)).map(|c| c.tab.clone()).collect() }
+/// The card a view shows, as the bar's page last said.
+pub fn card_of(view: &str) -> Option<Card> { CARDS.lock().unwrap().iter().find(|c| c.view == view).cloned() }
 pub fn tab_with(view: &str) -> Result<String, String> { CARDS.lock().unwrap().iter().find(|c| c.view == view).map(|c| c.tab.clone()).ok_or("This card isn’t in a tab.".into()) }
 
 /// The tab's threads: those its cards show, and any with something under way, its card closed or not.

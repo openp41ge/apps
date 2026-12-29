@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-go"
+description = "Enables the view_go command without any pre-configured scope."
+commands.allow = ["view_go"]
+
+[[permission]]
+identifier = "deny-view-go"
+description = "Denies the view_go command without any pre-configured scope."
+commands.deny = ["view_go"]

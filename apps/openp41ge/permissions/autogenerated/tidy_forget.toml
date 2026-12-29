@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tidy-forget"
+description = "Enables the tidy_forget command without any pre-configured scope."
+commands.allow = ["tidy_forget"]
+
+[[permission]]
+identifier = "deny-tidy-forget"
+description = "Denies the tidy_forget command without any pre-configured scope."
+commands.deny = ["tidy_forget"]

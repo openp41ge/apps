@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-suggestion-decide"
+description = "Enables the suggestion_decide command without any pre-configured scope."
+commands.allow = ["suggestion_decide"]
+
+[[permission]]
+identifier = "deny-suggestion-decide"
+description = "Denies the suggestion_decide command without any pre-configured scope."
+commands.deny = ["suggestion_decide"]

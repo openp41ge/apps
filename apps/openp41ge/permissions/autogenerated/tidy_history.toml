@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tidy-history"
+description = "Enables the tidy_history command without any pre-configured scope."
+commands.allow = ["tidy_history"]
+
+[[permission]]
+identifier = "deny-tidy-history"
+description = "Denies the tidy_history command without any pre-configured scope."
+commands.deny = ["tidy_history"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-repo-latest"
+description = "Enables the repo_latest command without any pre-configured scope."
+commands.allow = ["repo_latest"]
+
+[[permission]]
+identifier = "deny-repo-latest"
+description = "Denies the repo_latest command without any pre-configured scope."
+commands.deny = ["repo_latest"]

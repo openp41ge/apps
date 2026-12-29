@@ -148,7 +148,8 @@ shared by every tab.
 1. Tab types, the Topic tabs made one; cards a tab's own, resources shared, and what's kept moved
    over; dragging a card to another tab copying it; internal and ingress links.
 2. The extension's manifest, its sandbox and the app's services, proved by moving the diagram card
-   (its own file format, small AI tools) to openp41ge/storefront.
+   (its own file format, small AI tools) to openp41ge/storefront. Written out in
+   `2026-12-29-extension-format.md`.
 3. Storefronts: registering one, the Storefront tab, installing, updating and removing, and the first
    run's onboarding.
 4. Extensions made on this Mac by the person's AI.

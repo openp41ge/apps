@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-doc-info"
+description = "Enables the doc_info command without any pre-configured scope."
+commands.allow = ["doc_info"]
+
+[[permission]]
+identifier = "deny-doc-info"
+description = "Denies the doc_info command without any pre-configured scope."
+commands.deny = ["doc_info"]

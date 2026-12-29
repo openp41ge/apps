@@ -13,8 +13,11 @@
 // ({ id, name }), and `comparing()` says if there's one; `ask`: a question (ask.js).
 import { SUGGESTION } from './suggest-icons.js';
 import { ZOOMS } from './zoom.js';
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+// The app's commands and events it uses (the library, and changing it): the app's own, or what an
+// extension's page is given in their place (extension-card.js), which answers for its card only.
+let invoke = (...a) => window.__TAURI__.core.invoke(...a);
+let listen = (...a) => window.__TAURI__.event.listen(...a);
+export function useApp(app) { ({ invoke, listen } = app); }
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className && { className }, text != null && { textContent: text });
 const GAP = 12; // the least space between the draft's button and the middle

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-links-ready"
+description = "Enables the links_ready command without any pre-configured scope."
+commands.allow = ["links_ready"]
+
+[[permission]]
+identifier = "deny-links-ready"
+description = "Denies the links_ready command without any pre-configured scope."
+commands.deny = ["links_ready"]

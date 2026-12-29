@@ -1,0 +1,105 @@
+{
+  "id": "openp41ge.diagram",
+  "name": "Diagram",
+  "version": "1.0.0",
+  "app": 1,
+  "icon": "icon.svg",
+  "card": "card.html",
+  "data": {
+    "kind": "diagram",
+    "ext": "diagram",
+    "letter": "D",
+    "called": "diagram"
+  },
+  "tools": [
+    {
+      "name": "read_diagram",
+      "does": "read",
+      "run": "read",
+      "description": "A diagram in the tab: its kind, what its fields are, and it, as JSON, every item with its id."
+    },
+    {
+      "name": "change_diagram",
+      "does": "change",
+      "run": "change",
+      "description": "Writes a diagram's next draft by changing it, in order, all or none, the rest staying as it is: a preview for the user to compare with it, then accept or discard. Only when the user asked for the diagram to be changed. Read it first. Keep items' ids: the user compares drafts item by item, so change an item with set rather than taking it out and adding another.",
+      "input": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "do"
+            ],
+            "properties": {
+              "do": {
+                "type": "string",
+                "enum": [
+                  "add",
+                  "set",
+                  "remove",
+                  "move"
+                ],
+                "description": "add: an item to a list (list, item, and after or before an item's id; neither for the end). set: an item's fields (id, fields; null takes one out), or with no id the diagram's own fields. remove: an item (id), with what needs it, such as a node's links. move: an item to another place in its list (id, after or before)"
+              },
+              "list": {
+                "type": "string",
+                "description": "The list it's added to, such as nodes"
+              },
+              "item": {
+                "type": "object",
+                "description": "Its fields, and an id of your own if later changes refer to it"
+              },
+              "id": {
+                "type": "string",
+                "description": "An item's id"
+              },
+              "fields": {
+                "type": "object",
+                "description": "The fields to set, by name"
+              },
+              "after": {
+                "type": "string",
+                "description": "An item's id"
+              },
+              "before": {
+                "type": "string",
+                "description": "An item's id"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "new_diagram",
+      "does": "make",
+      "run": "make",
+      "description": "Makes a new diagram, which the app lays out and draws itself. Only when they asked for a diagram, or one shows what they asked to keep better than words do.",
+      "about": "told",
+      "input": {
+        "diagram": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "description": "Its kind, its own fields and its lists, as above. Give items ids of your own, short and plain (such as start or n1), so others can refer to them",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "flow",
+                "sequence",
+                "mindmap",
+                "timeline",
+                "tree",
+                "quadrant"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "asks": []
+}

@@ -27,6 +27,9 @@
 //! `split`.) It's read and written whole, as one, and only the files of what's changed are written.
 use crate::{doc_file, docs_dir, write_doc, write_doc_in};
 use serde_json::{json, Value};
+/// A diagram's files' ending: the diagram extension's (extensions/diagram/extension.json), kept
+/// here as its documents were the app's before it, and are still found by it.
+const DIAGRAM: &str = "diagram";
 use std::{collections::HashSet, fs, path::Path, sync::Mutex};
 use tauri::Emitter;
 
@@ -34,7 +37,7 @@ use tauri::Emitter;
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// The file a draft of a document of this kind is kept in: Markdown's text, a table's, or a PDF.
-pub fn ext_of(kind: &str) -> &'static str { match kind { "note" => "md", "table" => crate::table::EXT, "diagram" => crate::diagram::EXT, "code" => crate::code::EXT, _ => "pdf" } }
+pub fn ext_of(kind: &str) -> &'static str { match kind { "note" => "md", "table" => crate::table::EXT, "diagram" => DIAGRAM, "code" => crate::code::EXT, _ => "pdf" } }
 /// The kind a document's in the lists as.
 fn kind_of(document: &Value) -> &'static str { match document["kind"].as_str() { Some("note") => "note", Some("table") => "table", Some("diagram") => "diagram", Some("code") => "code", _ => "pdf" } }
 fn empty() -> Value { json!({ "version": 1, "folders": [], "documents": [] }) }
@@ -147,7 +150,7 @@ pub fn read_at(dir: &Path, docs: &Path) -> Result<Value, String> {
   let mut found = vec![];
   for info in fs::read_dir(docs).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
     let Some(info) = fs::read_to_string(&info).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
-    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && ["pdf", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT].iter().any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
+    let Some(id) = info["doc"].as_str().filter(|id| !known.iter().any(|k| k == id) && crate::plain_key(id) && ["pdf", "md", crate::table::EXT, DIAGRAM, crate::code::EXT].iter().any(|ext| docs.join(format!("{id}.{ext}")).exists())) else { continue };
     found.push(document(id, info["name"].as_str().unwrap_or("Document"), info["kind"].as_str().unwrap_or("pdf"), given_at(id, &info)));
   }
   if !found.is_empty() {
@@ -357,7 +360,7 @@ fn carry_threads(app: &tauri::AppHandle, from: &str, to: &str) {
 pub fn print(app: &tauri::AppHandle, id: &str) -> Option<String> {
   if doc_file(app, id, "md").ok()?.exists() { return Some(format!("note:{id}")); }
   if doc_file(app, id, crate::table::EXT).ok()?.exists() { return Some(format!("table:{id}")); }
-  if doc_file(app, id, crate::diagram::EXT).ok()?.exists() { return Some(format!("diagram:{id}")); }
+  if doc_file(app, id, DIAGRAM).ok()?.exists() { return Some(format!("diagram:{id}")); }
   if doc_file(app, id, crate::code::EXT).ok()?.exists() { return Some(format!("code:{id}")); }
   fs::read(doc_file(app, id, "pdf").ok()?).ok().map(|pdf| crate::manager::print_of(&pdf))
 }
@@ -376,11 +379,12 @@ pub fn new_table(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&
   made(app, &id, topic);
   Ok((id, name))
 }
-/// A diagram the AI's made, as the user asked: its id.
-/// (A tab's own, the tab it's made in: `tab`.)
-pub fn new_diagram(app: &tauri::AppHandle, name: &str, text: &str, topic: Option<&str>, tab: &str) -> Result<(String, String), String> {
+/// An extension's card the AI's made, as the user asked (its data as it's kept, `text`): its id and
+/// name. (A tab's own, the tab it's made in: `tab`.)
+pub fn new_of(app: &tauri::AppHandle, kind: &str, name: &str, text: &str, topic: Option<&str>, tab: &str) -> Result<(String, String), String> {
   let name = clean(&name.into())?;
-  let id = write_doc_in(app, &name, "diagram", json!([]), crate::diagram::EXT, text.as_bytes(), Some(tab))?.0;
+  let ending = crate::extension::ending(kind).ok_or("its extension isn’t installed")?;
+  let id = write_doc_in(app, &name, kind, json!([]), &ending, text.as_bytes(), Some(tab))?.0;
   made(app, &id, topic);
   Ok((id, name))
 }
@@ -417,7 +421,7 @@ pub fn copy_to_tab(app: &tauri::AppHandle, draft: &str, tab: &str) -> Result<Str
     if new_of.contains_key(&old) { continue; }
     let new = crate::space::new_id("d");
     crate::place::own_doc(app, &new, tab);
-    for ext in ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT] {
+    for ext in ["json", "pdf", "html", "md", crate::table::EXT, DIAGRAM, crate::code::EXT] {
       let Ok(from) = doc_file(app, &old, ext) else { continue };
       let Ok(bytes) = fs::read(&from) else { continue };
       let to = doc_file(app, &new, ext)?;
@@ -447,7 +451,7 @@ pub fn move_to_tab(app: &tauri::AppHandle, draft: &str, tab: &str) -> Result<(),
   ids.extend(document["id"].as_str().map(String::from));
   ids.dedup();
   for id in &ids {
-    let was: Vec<(std::path::PathBuf, &str)> = ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT].iter().filter_map(|ext| doc_file(app, id, ext).ok().filter(|f| f.exists()).map(|f| (f, *ext))).collect();
+    let was: Vec<(std::path::PathBuf, &str)> = ["json", "pdf", "html", "md", crate::table::EXT, DIAGRAM, crate::code::EXT].iter().filter_map(|ext| doc_file(app, id, ext).ok().filter(|f| f.exists()).map(|f| (f, *ext))).collect();
     crate::place::own_doc(app, id, tab);
     for (from, ext) in was {
       let to = doc_file(app, id, ext)?;
@@ -485,7 +489,7 @@ pub fn table_of(app: &tauri::AppHandle, doc: &str) -> Option<(String, Value)> {
 }
 /// A draft's files, deleted. (What's known of it first: that's what `read` finds one left behind by.)
 fn remove(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-  for ext in ["json", "pdf", "html", "md", crate::table::EXT, crate::diagram::EXT, crate::code::EXT] {
+  for ext in ["json", "pdf", "html", "md", crate::table::EXT, DIAGRAM, crate::code::EXT] {
     let file = doc_file(app, id, ext)?;
     if file.exists() { fs::remove_file(file).map_err(|e| format!("It couldn’t be deleted: {e}."))?; }
   }
@@ -610,10 +614,6 @@ pub fn note_read(app: tauri::AppHandle, id: String) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn table_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
   crate::table::parse(&fs::read_to_string(doc_file(&app, &id, crate::table::EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)
-}
-#[tauri::command(async)]
-pub fn diagram_read(app: tauri::AppHandle, id: String) -> Result<Value, String> {
-  crate::diagram::parse(&fs::read_to_string(doc_file(&app, &id, crate::diagram::EXT)?).map_err(|_| "it’s no longer kept on this Mac")?)
 }
 #[tauri::command(async)]
 pub fn library(app: tauri::AppHandle, webview: tauri::Webview) -> Result<Value, String> {

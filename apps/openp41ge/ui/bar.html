@@ -67,10 +67,10 @@
   .tab .kind { flex: none; display: grid; place-items: center; width: 16px; margin-left: -3px; }
   .tab .kind svg { width: 14px; height: 14px; fill: none; stroke: var(--kind); stroke-width: 1.8; stroke-linejoin: round; }
   .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
-  .tab.home svg, .tab.settings svg { width: 16px; height: 16px; }
+  .tab.home svg, .tab.settings svg, .tab.store svg { width: 16px; height: 16px; }
   /* Settings: a gear and its name (the user's choice, 2026-12-19), as wide as they need. */
-  .tab.settings { flex: none; gap: 6px; }
-  .tab.settings .close svg { width: 11px; height: 11px; }
+  .tab.settings, .tab.store { flex: none; gap: 6px; }
+  .tab.settings .close svg, .tab.store .close svg { width: 11px; height: 11px; }
   .tab .close { width: 20px; height: 20px; border-radius: 5px; align-self: center; }
   /* A tab's close button pointed at: a shade apart from its tab's (an inactive tab pointed at is
      --button-active itself, so its button needs one deeper). */
@@ -201,6 +201,7 @@ const ICONS = {
   close: '<svg viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
+  store: '<svg viewBox="0 0 24 24"><path d="M4 7.5h16l-1.2 12a1.5 1.5 0 0 1-1.5 1.4H6.7a1.5 1.5 0 0 1-1.5-1.4L4 7.5Z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg>',
   settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.9l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.9-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.9l-.1.1a1.7 1.7 0 0 0 1.2 2.8h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" stroke-width="1.7"/></svg>',
   full: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
   unfull: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
@@ -233,7 +234,10 @@ function newTab({ home = false, page = home ? HOME_VIEW : null, key = newKey(), 
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
   const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key, type, name, used: Date.now() };
-  if (page === SETTINGS_VIEW) tabs.splice(tabs.findIndex((o) => o.home) + 1, 0, t); else tabs.push(t);
+  // (Settings just after Home, the store just after them.)
+  if (page === SETTINGS_VIEW) tabs.splice(tabs.findIndex((o) => o.home) + 1, 0, t);
+  else if (page === STORE_VIEW) tabs.splice(Math.max(tabs.findIndex((o) => o.home), tabs.findIndex((o) => o.page === SETTINGS_VIEW)) + 1, 0, t);
+  else tabs.push(t);
   return t;
 }
 
@@ -261,6 +265,25 @@ async function openSettings() {
   showTab(t);
 }
 listen('settings-open', openSettings);
+// The store's tab (the user's choice, 2026-12-29: "a new 'openp41ge store' tab", not in Settings): as
+// Settings is, a page of ours (store.html, the view `store`), opened when asked for (the app menu, or
+// Settings' Extensions), with a bag on its tab and the name its storefront gives itself in its
+// repository's storefront.json (extension.rs's `storefront`).
+const STORE_VIEW = 'store';
+let storeMade = false, storeName = 'Store';
+invoke('storefront').then((s) => { storeName = s.name; render(); }).catch(() => {});
+async function openStore() {
+  if (!storeMade) {
+    storeMade = true;
+    await invoke('view_open', { label: STORE_VIEW, url: 'store.html', script: null, x: 0, y: TOP, w: 10, h: 10 });
+  }
+  const open = tabs.find((t) => t.page === STORE_VIEW);
+  if (open) return showTab(open);
+  const from = activeTab, t = newTab({ page: STORE_VIEW });
+  t.from = from;
+  showTab(t);
+}
+listen('store-open', openStore);
 // A link from outside (another app, or Home): always a new tab, with a web card of it (the
 // user's rule: never into a tab already open; a link dragged into a tab is a card there).
 async function openLink(url) {
@@ -301,12 +324,35 @@ const EMPTY = {
 };
 const emptyOf = (kind) => Object.values(EMPTY).find((e) => e.kind === kind);
 const emptyPage = (kind) => emptyOf(kind)?.page;
+// The extensions installed (extension.rs): each one's id, the kind of document its cards show, its
+// name and its card's page. A card on one's pages is a view of its own, `x-…`, which hears only on
+// its channel and can reach only its own card (plans/2026-12-29-extension-format.md).
+let extensionsKnown = [];
+const extensionsReady = invoke('extensions').then((all) => { extensionsKnown = all; }, (error) => say(`extensions not read: ${error}`));
+// An app page of a kind an extension has taken (`diagram.html?…`, as lists and cards kept from
+// before open one): the extension's page, with the same query. An extension's own page as it is.
+function extensionPage(page) {
+  if (!page) return null;
+  if (page.startsWith('openp41ge-x://')) return page;
+  const at = new URL(page, location.href);
+  if (at.origin !== location.origin) return null;
+  const ext = extensionsKnown.find((e) => `/${e.kind}.html` === at.pathname);
+  return ext ? `${ext.page}${at.search}` : null;
+}
+// What a view's told by this page: to an extension's, on its channel (it hears nothing else).
+function tellView(label, what, payload) {
+  if (label?.startsWith('x-')) return invoke('extension_tell', { label, what, payload }).catch(() => {});
+  return window.__TAURI__.event.emitTo(label, what, payload);
+}
 async function newCard(t, { kind = 'start', url, script = null, title = 'New web card', doc = null, thread = null, key = newKey(), number = null } = {}, box = null) {
+  await extensionsReady;
   const card = { id: newId('k'), view: newId('v'), kind, title, url: url ?? null, doc, thread, world: null, key, number };
   t.cards.push(card);
   t.boxes[card.id] = box ?? { cx: 0.5, cy: 0.5, w: 0.5, h: 0.8, snap: t.cards.length === 1 ? 'whole' : null };
   t.order.push(card.id);
-  const page = !url && emptyPage(kind) ? `${emptyPage(kind)}?${new URLSearchParams({ ...emptyOf(kind).at, card: card.id, ...(thread && { thread }) })}` : url;
+  let page = !url && emptyPage(kind) ? `${emptyPage(kind)}?${new URLSearchParams({ ...emptyOf(kind).at, card: card.id, ...(thread && { thread }) })}` : url;
+  const ext = extensionPage(page);
+  if (ext) { page = ext; card.view = newId('x'); }
   await invoke('view_open', { label: card.view, url: page, script, x: 0, y: TOP, w: 10, h: 10 });
   // Its head: a small page of its own, held natively above the card's page (head.html).
   card.head = newId('h');
@@ -1013,7 +1059,7 @@ function placeViews(t, { frames }) {
   if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
 }
 
-const PAGES = [HOME_VIEW, SETTINGS_VIEW];
+const PAGES = [HOME_VIEW, SETTINGS_VIEW, STORE_VIEW];
 // The Home tab showing, or Settings: its page over the whole board (to the window's rounded bottom corners),
 // every card hidden, and nothing of the board's (focus zone bars, foot, overlay).
 function drawPage(page) {
@@ -1399,10 +1445,11 @@ function drawTabs() {
     }
     const close = el('span', 'close', ICONS.close);
     close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
-    if (t.page === SETTINGS_VIEW) {
-      node.classList.add('settings');
-      node.innerHTML = ICONS.settings;
-      node.append(Object.assign(el('span', 'title'), { textContent: 'Settings' }), close);
+    if (t.page === SETTINGS_VIEW || t.page === STORE_VIEW) {
+      const store = t.page === STORE_VIEW;
+      node.classList.add(store ? 'store' : 'settings');
+      node.innerHTML = store ? ICONS.store : ICONS.settings;
+      node.append(Object.assign(el('span', 'title'), { textContent: store ? storeName : 'Settings' }), close);
       node.addEventListener('click', () => showTab(t));
       row.append(node);
       continue;
@@ -1662,10 +1709,10 @@ listen('code-draft-done', ({ payload }) => {
 // A Claude Code session, say, working in the window, in the tabs the user allows it in (agent.rs
 // says which: it's told all of them here, and passes on only those): their cards, by their lasting
 // keys, and what it opens, brings forward and closes. Each answered here, as the user's own clicks are.
-const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : isTopic(t) ? t.topic.name : t.name ? t.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
+const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : t.page === STORE_VIEW ? storeName : isTopic(t) ? t.topic.name : t.name ? t.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
 const agentCard = (t, c) => ({ card: keyOf(c), number: numberOf(c), kind: c.kind, title: c.title, ...(c.url?.startsWith('http') && { url: c.url }), ...(c.doc && { doc: c.doc }), ...(c.thread && { thread: c.thread }), ...(c.pinned && { pinned: true }), ...(focusedCard === c.id && t.id === activeTab && { focused: true }) });
 const agentTabs = () => ({
-  tabs: tabs.map((t) => ({ tab: t.key, name: tabNameOf(t), ...(t.id === activeTab && { showing: true }), ...(t.home && { home: true }), ...(t.page === SETTINGS_VIEW && { settings: true }), ...(isTopic(t) && { topic: true }), cards: t.order.map(cardOf).filter(Boolean).map((c) => agentCard(t, c)) })),
+  tabs: tabs.map((t) => ({ tab: t.key, name: tabNameOf(t), ...(t.id === activeTab && { showing: true }), ...(t.home && { home: true }), ...(t.page === SETTINGS_VIEW && { settings: true }), ...(t.page === STORE_VIEW && { store: true }), ...(isTopic(t) && { topic: true }), cards: t.order.map(cardOf).filter(Boolean).map((c) => agentCard(t, c)) })),
 });
 const agentFind = (key) => { for (const t of tabs) { const card = t.cards.find((c) => keyOf(c) === key); if (card) return { t, card }; } return null; };
 async function agentDo(a) {
@@ -1855,7 +1902,7 @@ function showWaiting(t, { ids, thread, suggestion }) {
   const card = t.cards.find((c) => isDoc(c) && ids.includes(c.doc));
   if (!card) return showThread(t, [suggestion ?? { id: thread }]);
   showCard(t, card);
-  window.__TAURI__.event.emitTo(card.view, 'show-waiting', { view: card.view, thread: suggestion?.id ?? null });
+  tellView(card.view, 'show-waiting', { view: card.view, thread: suggestion?.id ?? null });
 }
 
 // --- A passage's thread, from a long press on it (pdf.js) -----------------------------------------
@@ -1909,7 +1956,7 @@ listen('passage-open', async ({ payload }) => {
     t.mode = 'focus';
     now.again = true;
     render();
-    return setTimeout(() => window.__TAURI__.event.emitTo(payload.view, 'passage-again', { view: payload.view }), 400);
+    return setTimeout(() => tellView(payload.view, 'passage-again', { view: payload.view }), 400);
   }
   const f = lastFrames.find((o) => o.card.id === from.card.id);
   if (!f) return;
@@ -2010,7 +2057,7 @@ async function openCardLink(address, outside = false) {
     // (The one in front, if there are several.)
     const card = t.cards.find((c) => c.id === t.order.filter((o) => shows(cardOf(o))).at(-1));
     showCard(t, card);
-    if (card.kind === 'note') { if (part) window.__TAURI__.event.emitTo(card.view, 'part-show', { view: card.view, part }); } else if (page) window.__TAURI__.event.emitTo(card.view, 'page-show', { view: card.view, page });
+    if (card.kind === 'note') { if (part) tellView(card.view, 'part-show', { view: card.view, part }); } else if (page) tellView(card.view, 'page-show', { view: card.view, page });
     return;
   }
   if (here && !outside) { await addCard(here, what); return saveSession(); }
@@ -2826,7 +2873,7 @@ function tellHead(t, f) {
   tellNumber(card);
 }
 // Its number, to its own page too, which says it (code.js), and when that page asks.
-const tellNumber = (card) => { if (card.number != null) window.__TAURI__.event.emitTo(card.view, 'card-number', { view: card.view, number: `#${card.number}` }); };
+const tellNumber = (card) => { if (card.number != null) tellView(card.view, 'card-number', { view: card.view, number: `#${card.number}` }); };
 listen('card-number-ask', ({ payload }) => { const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload?.view); if (card) tellNumber(card); });
 // --- A card's menu (the user's choice, 2026-12-14: its ⋯ button, as Chrome's menu): Keep in
 // front (pinned), and its page's zoom; menu.html, in a window of its own under the button.
@@ -2878,7 +2925,7 @@ listen('menu-act', ({ payload }) => {
       break;
     case 'zoom-in': case 'zoom-out': case 'zoom-reset': {
       // (A document is zoomed by its own page, which says what it came to: `pdf-state`.)
-      if (isDoc(card)) { window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break; }
+      if (isDoc(card)) { tellView(card.view, 'pdf-act', { view: card.view, action: payload.action }); break; }
       const now = card.zoom ?? 1;
       card.zoom = payload.action === 'zoom-reset' ? 1
         : payload.action === 'zoom-in' ? ZOOMS.find((z) => z > now + 1e-6) ?? now : [...ZOOMS].reverse().find((z) => z < now - 1e-6) ?? now;
@@ -2888,14 +2935,14 @@ listen('menu-act', ({ payload }) => {
     }
     // A PDF's: how its pages are laid out, the menu staying to show it; and Find, which closes it,
     // the typing going to the card.
-    case 'layout-single': case 'layout-two': case 'layout-book': window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: payload.action }); break;
+    case 'layout-single': case 'layout-two': case 'layout-book': tellView(card.view, 'pdf-act', { view: card.view, action: payload.action }); break;
     case 'record':
       closeMenu();
-      window.__TAURI__.event.emitTo(card.view, 'record-open', { card: card.id });
+      tellView(card.view, 'record-open', { card: card.id });
       return;
     case 'find':
       closeMenu();
-      invoke('view_focus', { label: card.view, again: true }).then(() => window.__TAURI__.event.emitTo(card.view, 'pdf-act', { view: card.view, action: 'find' }));
+      invoke('view_focus', { label: card.view, again: true }).then(() => tellView(card.view, 'pdf-act', { view: card.view, action: 'find' }));
       return;
   }
   window.__TAURI__.event.emitTo('menu', 'menu-state', menuState(card));
@@ -2926,7 +2973,7 @@ listen('head', ({ payload }) => {
   switch (payload.action) {
     // (Pressed anywhere in it: its page told, which closes what it has open over itself, a menu, as
     // a press elsewhere on the page does: table.js's.)
-    case 'touched': return window.__TAURI__.event.emitTo(card.view, 'head-touched', { view: card.view });
+    case 'touched': return tellView(card.view, 'head-touched', { view: card.view });
     case 'ready': delete told[card.id]; return render();
     case 'typed': card.typing = false; return render();
     case 'typing':
@@ -2944,7 +2991,7 @@ listen('head', ({ payload }) => {
     case 'crumb': return invoke('view_go', { label: card.view, url: new URL(payload.to, location.href).href }).catch((error) => say(`go failed ${error}`));
     case 'back': case 'forward': return invoke('view_history', { label: card.view, step: payload.action === 'back' ? -1 : 1 }).catch((error) => say(`history failed ${error}`));
     // (Hovering its pill: the words its page has for it, shown there, under the head.)
-    case 'notice': return window.__TAURI__.event.emitTo(card.view, 'notice-tip', { view: card.view, show: !!payload.show, at: payload.at ?? 0.5 });
+    case 'notice': return tellView(card.view, 'notice-tip', { view: card.view, show: !!payload.show, at: payload.at ?? 0.5 });
     case 'dblclick': return t.full ? ((t.full = null), render()) : fillOrRestore(t, card.id);
     case 'go': return goTo(card, payload.url);
     case 'press': {
@@ -4266,7 +4313,9 @@ const OWN_PAGES = { '/documents.html': (at) => { const e = EMPTY[at.get('of')] ?
   '/diagram.html': (at) => ({ kind: 'diagram', title: at.get('name') || 'Diagram', doc: at.get('doc'), variation: at.get('variation') }),
   '/code.html': (at) => (at.get('doc') ? { kind: 'code', title: at.get('name') || 'Code', doc: at.get('doc') } : { kind: 'codes', title: 'Code', repo: at.get('repo'), commit: at.get('commit') }) };
 function ownPage(card, payload) {
-  const at = new URL(payload.url), page = !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
+  const at = new URL(payload.url), ext = at.protocol === 'openp41ge-x:' && extensionsKnown.find((e) => e.id === at.hostname);
+  const page = ext ? (q) => ({ kind: ext.kind, title: q.get('name') || ext.name, doc: q.get('doc'), variation: q.get('variation') })
+    : !at.protocol.startsWith('http') || at.hostname === location.hostname ? OWN_PAGES[at.pathname] : null;
   if (!page || !['pdfs', 'pdf', 'notes', 'note', 'tables', 'table', 'diagrams', 'diagram', 'codes', 'code'].includes(card.kind)) return;
   const was = { kind: card.kind, doc: card.doc, variation: card.variation ?? null, title: card.title, repo: card.repo ?? null, commit: card.commit ?? null };
   Object.assign(card, { icon: undefined, doc: null, variation: null, repo: null, commit: null }, page(at.searchParams), { back: !!payload.back, forward: !!payload.forward });
@@ -4329,6 +4378,34 @@ listen('library-changed', ({ payload }) => {
   render();
   sendOverview();
   saveSession();
+});
+// A card going between an app page and an extension's (extension.rs refused the navigation): into
+// a view of the other kind, in the same place, its head kept.
+listen('card-swap', async ({ payload }) => {
+  const card = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.label);
+  if (!card) return;
+  await extensionsReady;
+  const ext = extensionPage(payload.url), to = ext ?? payload.url.replace(/^tauri:\/\/localhost\//, '');
+  if (!ext && !to.match(/^[a-z-]+\.html/)) return;
+  const was = card.view;
+  card.view = newId(ext ? 'x' : 'v');
+  await invoke('view_open', { label: card.view, url: to, script: null, x: 0, y: TOP, w: 10, h: 10 });
+  invoke('view_close', { label: was });
+  ownPage(card, { url: ext ?? new URL(to, location.href).href });
+  tellThreadCards();
+  stacked = '';
+  render();
+  saveSession();
+  invoke('view_focus', { label: card.view });
+});
+// Where an extension's card was looked at, kept with the documents' (by which they're sorted).
+listen('extension-place', ({ payload }) => {
+  if (typeof payload?.doc !== 'string' || !payload.place || typeof payload.place !== 'object') return;
+  try {
+    const places = JSON.parse(localStorage.getItem('pdf-places') ?? '{}');
+    places[payload.doc] = { ...payload.place, at: Date.now() };
+    localStorage.setItem('pdf-places', JSON.stringify(Object.fromEntries(Object.entries(places).sort((a, b) => b[1].at - a[1].at).slice(0, 100))));
+  } catch {}
 });
 listen('view-url', ({ payload }) => {
   const own = tabs.flatMap((t) => t.cards).find((c) => c.view === payload.label);

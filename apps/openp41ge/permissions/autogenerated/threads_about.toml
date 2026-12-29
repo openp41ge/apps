@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-threads-about"
+description = "Enables the threads_about command without any pre-configured scope."
+commands.allow = ["threads_about"]
+
+[[permission]]
+identifier = "deny-threads-about"
+description = "Denies the threads_about command without any pre-configured scope."
+commands.deny = ["threads_about"]

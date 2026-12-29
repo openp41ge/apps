@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-history"
+description = "Enables the view_history command without any pre-configured scope."
+commands.allow = ["view_history"]
+
+[[permission]]
+identifier = "deny-view-history"
+description = "Denies the view_history command without any pre-configured scope."
+commands.deny = ["view_history"]

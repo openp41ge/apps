@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-card-copy"
+description = "Enables the card_copy command without any pre-configured scope."
+commands.allow = ["card_copy"]
+
+[[permission]]
+identifier = "deny-card-copy"
+description = "Denies the card_copy command without any pre-configured scope."
+commands.deny = ["card_copy"]

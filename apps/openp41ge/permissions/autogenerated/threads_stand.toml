@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-threads-stand"
+description = "Enables the threads_stand command without any pre-configured scope."
+commands.allow = ["threads_stand"]
+
+[[permission]]
+identifier = "deny-threads-stand"
+description = "Denies the threads_stand command without any pre-configured scope."
+commands.deny = ["threads_stand"]

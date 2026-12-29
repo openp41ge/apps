@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tidy-state"
+description = "Enables the tidy_state command without any pre-configured scope."
+commands.allow = ["tidy_state"]
+
+[[permission]]
+identifier = "deny-tidy-state"
+description = "Denies the tidy_state command without any pre-configured scope."
+commands.deny = ["tidy_state"]

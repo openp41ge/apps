@@ -1,0 +1,9 @@
+{
+  "summary": "Diagrams your AI draws: flows, sequences, mind maps, timelines, trees and quadrants.",
+  "about": "about.md",
+  "publisher": "openp41ge",
+  "home": "https://github.com/openp41ge/apps",
+  "tags": ["diagrams", "planning"],
+  "pictures": [],
+  "showcase": { "page": "store.html" }
+}

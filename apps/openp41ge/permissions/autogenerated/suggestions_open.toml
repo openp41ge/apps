@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-suggestions-open"
+description = "Enables the suggestions_open command without any pre-configured scope."
+commands.allow = ["suggestions_open"]
+
+[[permission]]
+identifier = "deny-suggestions-open"
+description = "Denies the suggestions_open command without any pre-configured scope."
+commands.deny = ["suggestions_open"]

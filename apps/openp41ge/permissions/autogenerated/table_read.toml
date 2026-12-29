@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-table-read"
+description = "Enables the table_read command without any pre-configured scope."
+commands.allow = ["table_read"]
+
+[[permission]]
+identifier = "deny-table-read"
+description = "Denies the table_read command without any pre-configured scope."
+commands.deny = ["table_read"]

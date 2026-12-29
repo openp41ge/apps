@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-topics"
+description = "Enables the topics command without any pre-configured scope."
+commands.allow = ["topics"]
+
+[[permission]]
+identifier = "deny-topics"
+description = "Denies the topics command without any pre-configured scope."
+commands.deny = ["topics"]

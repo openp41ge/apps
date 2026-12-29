@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-type-save"
+description = "Enables the tab_type_save command without any pre-configured scope."
+commands.allow = ["tab_type_save"]
+
+[[permission]]
+identifier = "deny-tab-type-save"
+description = "Denies the tab_type_save command without any pre-configured scope."
+commands.deny = ["tab_type_save"]

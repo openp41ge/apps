@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-card-link-ask"
+description = "Enables the card_link_ask command without any pre-configured scope."
+commands.allow = ["card_link_ask"]
+
+[[permission]]
+identifier = "deny-card-link-ask"
+description = "Denies the card_link_ask command without any pre-configured scope."
+commands.deny = ["card_link_ask"]
