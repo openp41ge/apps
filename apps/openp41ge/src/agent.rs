@@ -103,21 +103,41 @@ fn same_user(stream: &UnixStream) -> bool {
 /// A session: who it says it is, the tabs the user's allowed it in (by their keys) and those they
 /// haven't, whether it may open tabs of its own, and what it's been told of each tab, the ids it
 /// reads and changes documents by.
-struct Session { number: u64, client: String, allowed: HashSet<String>, refused: HashSet<String>, may_open: Option<bool>, desks: HashMap<String, Desk> }
+/// (`working`, the tab it's working in, whose tools it's offered, and `listed`, the names it was last
+/// given, so it's told when they change.)
+struct Session { number: u64, client: String, allowed: HashSet<String>, refused: HashSet<String>, may_open: Option<bool>, desks: HashMap<String, Desk>, working: Option<String>, listed: Vec<String> }
 
+/// Each session's way out, so the app can tell it something unasked: that its tools have changed.
+static OUTS: Mutex<Option<HashMap<u64, UnixStream>>> = Mutex::new(None);
+/// Tells every agent connected that the tools have changed (an extension installed, updated or
+/// removed: extension.rs), so it asks for them again, as MCP has it (tools.listChanged).
+pub fn tools_changed() {
+  let note = json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" });
+  if let Some(outs) = OUTS.lock().unwrap().as_mut() { outs.retain(|_, out| send(out, note.clone()).is_ok()); }
+}
 fn serve(app: &AppHandle, stream: UnixStream) {
   static SESSIONS: AtomicU64 = AtomicU64::new(1);
-  let mut session = Session { number: SESSIONS.fetch_add(1, Ordering::Relaxed), client: "An agent".into(), allowed: HashSet::new(), refused: HashSet::new(), may_open: None, desks: HashMap::new() };
-  let Ok(mut out) = stream.try_clone() else { return };
+  let mut session = Session { number: SESSIONS.fetch_add(1, Ordering::Relaxed), client: "An agent".into(), allowed: HashSet::new(), refused: HashSet::new(), may_open: None, desks: HashMap::new(), working: None, listed: Vec::new() };
+  let Ok(out) = stream.try_clone() else { return };
+  let number = session.number;
+  OUTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(number, out);
+  // (Its answers go out the same way, one at a time with anything told it unasked.)
+  let out = |m: Value| -> std::io::Result<()> { match OUTS.lock().unwrap().as_mut().and_then(|o| o.get_mut(&number)) { Some(o) => send(o, m), None => Err(std::io::ErrorKind::BrokenPipe.into()) } };
   for line in BufReader::new(stream).lines() {
     let Ok(line) = line else { break };
     if line.trim().is_empty() { continue; }
-    let asked: Value = match serde_json::from_str(&line) { Ok(v) => v, Err(_) => { let _ = send(&mut out, json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "not JSON" } })); continue } };
+    let asked: Value = match serde_json::from_str(&line) { Ok(v) => v, Err(_) => { let _ = out(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "not JSON" } })); continue } };
     // (Notifications have no id, and get no answer.)
     if asked.get("id").is_none_or(Value::is_null) { continue; }
     let answer = handle(app, &mut session, &asked);
-    if send(&mut out, answer).is_err() { break; }
+    if out(answer).is_err() { break; }
+    // (Its tools changed, by working in another tab or that tab's cards changing: told, to ask again.)
+    if asked["method"] == "tools/call" && !session.listed.is_empty() {
+      let now: Vec<String> = tools(app, &session).iter().filter_map(|t| t["name"].as_str().map(String::from)).collect();
+      if now != session.listed { session.listed = now; if out(json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" })).is_err() { break; } }
+    }
   }
+  if let Some(o) = OUTS.lock().unwrap().as_mut() { o.remove(&number); }
   // (Gone: anything it had the bar's page keeping for it goes too.)
   let _ = app.emit_to("main", "agent-gone", json!({ "session": session.number }));
 }
@@ -130,11 +150,11 @@ fn handle(app: &AppHandle, session: &mut Session, asked: &Value) -> Value {
       let c = &asked["params"]["clientInfo"];
       let name = c["title"].as_str().or(c["name"].as_str()).unwrap_or("").trim();
       session.client = match name { "" => "An agent".into(), "claude-code" => "Claude Code".into(), n => n.chars().take(60).collect() };
-      json!({ "protocolVersion": asked["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": { "tools": {} }, "serverInfo": { "name": "openp41ge", "version": app.package_info().version.to_string() },
+      json!({ "protocolVersion": asked["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": { "tools": { "listChanged": true } }, "serverInfo": { "name": "openp41ge", "version": app.package_info().version.to_string() },
         "instructions": "openp41ge is the user's app of tabs, each holding cards: web pages, PDFs, Markdown, tables, diagrams, code explained, and threads with their AI. These tools work in it as the user sees it, in a tab at a time, each one the user allows you in (they're asked the first time you use it), or one of your own from new_tab. A tool works in the tab it names (its key, from list_tabs), or the one in front. list_tabs lists only those you're allowed in. To work with a document that isn't in your tab, ask the user to open it there. Before reading or changing a tab's documents, call look_at_tab: it names them (P1, M1, T1, D1, C1…), and those ids are what the other tools take, until you look again. Changes to a document are drafts, waiting for the user to accept or discard in its card; what you make opens as a card in the tab." })
     }
     Some("ping") => json!({}),
-    Some("tools/list") => json!({ "tools": tools() }),
+    Some("tools/list") => { let all = tools(app, session); session.listed = all.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect(); json!({ "tools": all }) }
     Some("tools/call") => {
       let name = asked["params"]["name"].as_str().unwrap_or("");
       let args = if asked["params"]["arguments"].is_object() { asked["params"]["arguments"].clone() } else { json!({}) };
@@ -194,7 +214,11 @@ fn ask_user(app: &AppHandle, who: &str, what: Ask) -> bool {
 const NOT_OURS: [&str; 5] = ["change_suggestion", "suggest_changes", "offer_card", "earlier_messages", "open_repo"];
 const WINDOW: [&str; 9] = ["list_tabs", "look_at_tab", "show_tab", "new_tab", "open_card", "show_card", "close_card", "see_card", "see_tab"];
 
-fn tools() -> Vec<Value> {
+/// The window's tools, and the tab's it's working in, only (the user's choice, 2026-12-29: "isolate
+/// tools per tab from the agent's perspective… to avoid overloading the agent with tools"): those
+/// for its cards, and the kinds of card it may have, extensions' too. Working in another tab, it's
+/// told its tools have changed.
+fn tools(app: &AppHandle, session: &Session) -> Vec<Value> {
   let tab = json!({ "type": "string", "description": "The tab's key, from list_tabs. Left out, the tab in front" });
   let card = json!({ "type": "string", "description": "The card's key, from list_tabs" });
   let tool = |name: &str, about: &str, keys: Value, required: &[&str]| json!({ "name": name, "description": about, "inputSchema": { "type": "object", "additionalProperties": false, "required": required, "properties": keys } });
@@ -211,12 +235,13 @@ fn tools() -> Vec<Value> {
     tool("see_card", "A picture of a card's page, as it looks now.", json!({ "card": card }), &["card"]),
     tool("see_tab", "A picture of a tab as the user sees it, its cards laid out, to review how it looks. Only while it's in front: bring it there with show_tab, if the user doesn't mind.", json!({ "tab": tab }), &[]),
   ];
-  // (And the app's own AI's, each in a tab: reading.rs's.)
-  let desk = Desk::every_tool();
+  // (And the app's own AI's, in the tab it's working in: reading.rs's.)
+  let Some(working) = session.working.as_deref() else { return all };
+  let (desk, _) = Desk::new(app, working, who(session), None);
   for mut t in desk.tools().into_iter().filter(|t| !NOT_OURS.contains(&t["name"].as_str().unwrap_or(""))) {
     t["inputSchema"]["properties"]["tab"] = tab.clone();
     let about = t["description"].as_str().unwrap_or("").to_string();
-    t["description"] = format!("{about} Its ids are look_at_tab's for the tab.").into();
+    t["description"] = format!("{about} Its ids are look_at_tab's for the tab. (For the tab you're working in: another tab's tools are offered as you work in it.)").into();
     all.push(t);
   }
   all
@@ -295,7 +320,7 @@ fn call(app: &AppHandle, session: &mut Session, name: &str, args: &Value) -> Res
 
 /// The tabs it's allowed in, marked as an agent's, and the one it's working in now, its mark
 /// breathing (bar.html's `agent-tabs`; the user's ask, 2026-12-29).
-fn working(app: &AppHandle, session: &Session, tab: &str) { let _ = app.emit_to("main", "agent-tabs", json!({ "session": session.number, "client": session.client, "tabs": session.allowed, "working": tab })); }
+fn working(app: &AppHandle, session: &mut Session, tab: &str) { session.working = Some(tab.to_string()); let _ = app.emit_to("main", "agent-tabs", json!({ "session": session.number, "client": session.client, "tabs": session.allowed, "working": tab })); }
 /// Whose work it is, for what it writes: no thread's (a draft says which thread wrote it, and none did).
 fn who(session: &Session) -> Who { Who { thread: String::new(), ai: "agent".into(), run: format!("agent-{}", session.number) } }
 /// The tab a tool's for, once the user's allowed the session in it: the one it names, which must be

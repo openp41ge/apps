@@ -2941,6 +2941,12 @@ fn main() {
             std::thread::spawn(move || { reading::Desk::new(&app, "", reading::Who { thread: String::new(), ai: String::new(), run: String::new() }, None); eprintln!("eval tools: {}", serde_json::to_string(&reading::Desk::every_tool().tools()).unwrap_or_default()); });
             continue;
           }
+          // (`tools <tab>`: the names of the tools a tab offers, as an agent working in it is offered them.)
+          if let Some(tab) = js.strip_prefix("tools ").map(|t| t.trim().to_string()) {
+            let app = handle.clone();
+            std::thread::spawn(move || { let (desk, _) = reading::Desk::new(&app, &tab, reading::Who { thread: String::new(), ai: String::new(), run: String::new() }, None); eprintln!("eval tools {tab}: {}", desk.tools().iter().filter_map(|t| t["name"].as_str().map(String::from)).collect::<Vec<_>>().join(",")); });
+            continue;
+          }
           if let Some((tab, rest)) = js.strip_prefix("call ").and_then(|t| t.trim().split_once(' ')) {
             let (tab, rest, app) = (tab.to_string(), rest.to_string(), handle.clone());
             std::thread::spawn(move || {
