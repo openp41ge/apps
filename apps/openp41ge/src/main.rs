@@ -2683,7 +2683,10 @@ fn new_cards() -> Vec<(String, String)> {
 
 /// The app's menu: its own Close Card (⌘W), which the bar's page does (a card, then its tab, then
 /// asking to quit), and Quit (⌘Q), which asks first; the standard Edit items, for typing in pages.
-fn make_menu(app: &tauri::App) -> tauri::Result<()> {
+/// The app's menu made again, on the main thread.
+pub fn menu_again(app: &tauri::AppHandle) { let a = app.clone(); let _ = app.run_on_main_thread(move || { let _ = make_menu(&a, false); }); }
+/// (Made again as an extension's installed or removed, its New … Card with it: `menu_again`.)
+fn make_menu(app: &tauri::AppHandle, first: bool) -> tauri::Result<()> {
   use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
   let new_tab = MenuItem::with_id(app, "new-tab", "New Tab", true, Some("CmdOrCtrl+T"))?;
   let close = MenuItem::with_id(app, "close-card", "Close Card", true, Some("CmdOrCtrl+W"))?;
@@ -2715,6 +2718,7 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
   let spread = MenuItem::with_id(app, "spread", "Show All Cards", true, Some("CmdOrCtrl+Shift+Backslash"))?;
   let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?, &sep()?, &spread])?;
   app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &window])?)?;
+  if !first { return Ok(()); }
   app.on_menu_event(|app, event| match event.id().as_ref() {
     "close-card" => { let _ = app.emit_to("main", "close-card", ()); }
     "new-tab" => { let _ = app.emit_to("main", "new-tab", ()); }
@@ -2759,7 +2763,7 @@ fn main() {
         // bundle to name it).
         objc2_foundation::NSProcessInfo::processInfo().setProcessName(&objc2_foundation::NSString::from_str(NAME));
       }
-      make_menu(app)?;
+      make_menu(app.handle(), true)?;
       #[cfg(target_os = "macos")]
       if let Some(view) = app.get_webview("main") {
         let app = app.handle().clone();

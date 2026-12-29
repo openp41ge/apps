@@ -21,16 +21,22 @@ function state(x) {
   return [`${x.version}`, false];
 }
 
+// (Only the latest look draws: one started before another, such as a refresh's, finishing after it,
+// would show what was asked for before.)
+let looks = 0;
 async function look() {
-  [fronts, front] = await Promise.all([invoke('storefronts').catch(() => []), invoke('storefront', { id: showing }).catch(() => null)]);
-  if (!front) { showing = 'openp41ge'; front = await invoke('storefront', { id: showing }).catch(() => null); }
-  if (!front) return;
+  const mine = ++looks;
+  let [all, got] = await Promise.all([invoke('storefronts').catch(() => []), invoke('storefront', { id: showing }).catch(() => null)]);
+  if (!got && mine === looks) { showing = 'openp41ge'; got = await invoke('storefront', { id: showing }).catch(() => null); }
+  if (mine !== looks || !got) return;
+  [fronts, front] = [all, got];
   // (Drawn again only if something's changed.)
   const now = JSON.stringify([fronts, front]);
   if (now === shown) return;
   shown = now;
   document.title = front.name;
-  emitTo('main', 'store-shown', { name: front.name });
+  // (The tab keeps the storefront's name while it's Installed that's shown.)
+  if (showing !== 'installed') emitTo('main', 'store-shown', { name: front.name });
   $('name').textContent = front.name;
   $('summary').textContent = [front.summary, front.publisher && `From ${front.publisher}.`].filter(Boolean).join(' ');
   $('back').textContent = `‹ ${front.name}`;
@@ -39,8 +45,9 @@ async function look() {
     b.setAttribute('aria-pressed', String(f.id === showing));
     b.addEventListener('click', () => { showing = f.id; say('front-said'); look(); });
     return b;
-  }), Object.assign(el('button', 'front', 'Add Storefront…'), { onclick: () => { $('adding').hidden = false; $('address').focus(); } }));
-  $('front-actions').hidden = false;
+  }), (() => { const b = el('button', 'front', 'Installed'); b.setAttribute('aria-pressed', String(showing === 'installed')); b.addEventListener('click', () => { showing = 'installed'; say('front-said'); look(); }); return b; })(),
+  Object.assign(el('button', 'front', 'Add Storefront…'), { onclick: () => { $('adding').hidden = false; $('address').focus(); } }));
+  $('front-actions').hidden = showing === 'installed';
   $('front-remove').hidden = front.builtin;
   $('tiles').replaceChildren(...front.extensions.map((x) => {
     const tile = el('button', 'tile');
@@ -48,11 +55,12 @@ async function look() {
     const words = el('div');
     const [line, fresh] = state(x);
     words.append(el('b', '', x.name), el('span', '', x.summary), el('span', 'state' + (fresh ? ' new' : ''), line));
+    if (x.from_name) words.append(el('span', 'state', `From ${x.from_name}`));
     tile.append(words);
     tile.addEventListener('click', () => open(x.folder));
     return tile;
   }));
-  if (!front.extensions.length) $('tiles').replaceChildren(el('p', 'hint', 'There’s nothing in this storefront yet.'));
+  if (!front.extensions.length) $('tiles').replaceChildren(el('p', 'hint', showing === 'installed' ? 'Nothing’s installed yet: pick a storefront above.' : 'There’s nothing in this storefront yet.'));
   if (opened) open(opened, false);
 }
 
@@ -130,12 +138,12 @@ function doing(x) {
     });
     return b;
   };
-  const install = () => invoke('extension_install', { id: showing, folder: x.folder });
-  if (x.problem) return box;
+  const install = () => invoke('extension_install', { id: x.storefront ?? showing, folder: x.folder });
+  if (x.problem && !x.installed) return box;
   if (x.elsewhere) { box.append(el('span', 'who', 'Installed from another storefront')); return box; }
   if (!x.installed) box.append(act('Install', install));
   else {
-    if (x.installed !== x.version) box.append(act(`Update to ${x.version}`, install));
+    if (x.installed !== x.version && !x.problem && !x.gone) box.append(act(`Update to ${x.version}`, install));
     else box.append(el('span', 'who', 'Installed'));
     box.append(act('Remove…', () => invoke('extension_remove', { id: x.id })));
   }

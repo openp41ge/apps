@@ -140,8 +140,13 @@ and the user hasn't seen it yet.
   it's first fetched (Check for Updates), so a new install works with no network; its extensions are
   installed from the copy only the first time, and newer ones offered, never installed unasked. (A
   development build always shows the copy.)
-- Not yet: the first run's onboarding; an "Installed" list across every storefront; menus made again
-  when an extension's installed (the File menu's new cards are made as the app starts).
+- The store's Installed: everything installed, from every storefront, each with its storefront's
+  name and any update waiting (as its storefront offers it now, or as installed if that storefront's
+  gone). The app's menu is made again as an extension's installed or removed, its New … Card with it.
+- `@openp41ge/create-storefront` (npm, 0.1.0, in openp41ge/storefront's packages/): makes a
+  storefront with an example extension, and checks one as the app will; its test/cases.json, an
+  example of each rule, is run by the app's `cargo test` too.
+- Not yet: the first run's onboarding.
 
 ## Tabs keep their cards; resources are shared
 

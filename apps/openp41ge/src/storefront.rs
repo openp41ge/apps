@@ -89,6 +89,7 @@ pub fn storefronts(app: AppHandle) -> Vec<Value> {
 #[tauri::command]
 pub fn storefront(app: AppHandle, id: Option<String>) -> Result<Value, String> {
   let id = id.unwrap_or_else(|| BUILTIN.into());
+  if id == INSTALLED { return installed_all(&app); }
   let t = tree(&app, &id)?;
   let mut c = catalogue(&t);
   let kept = extension::kept(&app);
@@ -114,6 +115,35 @@ pub fn storefront(app: AppHandle, id: Option<String>) -> Result<Value, String> {
   c["extensions"] = json!(found);
   c["installed"] = json!(kept.len());
   Ok(c)
+}
+
+/// Everything installed, from every storefront, as a storefront of its own is shown (the plan: "and
+/// everything installed, from every storefront… with any updates waiting"): each as its storefront
+/// offers it now, so an update shows, or, if that storefront's gone, as it's installed.
+pub const INSTALLED: &str = "installed";
+fn installed_all(app: &AppHandle) -> Result<Value, String> {
+  let mut all = Vec::new();
+  let fronts = storefronts(app.clone());
+  for k in extension::kept(app) {
+    let (id, from) = (k["id"].as_str().unwrap_or(""), k["from"].as_str().unwrap_or(""));
+    let offered = storefront(app.clone(), Some(from.to_string())).ok().and_then(|f| f["extensions"].as_array()?.iter().find(|e| e["id"] == id).cloned());
+    let mut info = match offered {
+      Some(o) => o,
+      None => {
+        let Some(e) = extension::installed().into_iter().find(|e| e.id == id) else { continue };
+        let Some(mut i) = extension::store_info(&e.dir, id) else { continue };
+        i["folder"] = json!(id);
+        i["installed"] = k["version"].clone();
+        i["gone"] = json!(true);
+        i
+      }
+    };
+    info["storefront"] = json!(from);
+    info["from_name"] = fronts.iter().find(|f| f["id"] == from).map(|f| f["name"].clone()).unwrap_or(json!("a storefront that’s been removed"));
+    info["elsewhere"] = json!(false);
+    all.push(info);
+  }
+  Ok(json!({ "id": INSTALLED, "name": "Installed", "summary": "Everything installed, from every storefront.", "builtin": true, "installed": all.len(), "extensions": all }))
 }
 
 /// What one of a storefront's says of itself, for its store page.

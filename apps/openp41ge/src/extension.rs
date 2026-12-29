@@ -202,6 +202,7 @@ fn changed(app: &AppHandle, kind: &str) {
   let tools: Vec<String> = USED.lock().unwrap().as_mut().map(|u| u.drain().map(|(l, _)| l).collect()).unwrap_or_default();
   for label in tools { closed(&label); if let Some(v) = app.get_webview(&label) { let _ = v.close(); } }
   let _ = app.emit("extensions-changed", extensions());
+  crate::menu_again(app);
 }
 
 pub fn installed() -> Vec<Ext> { INSTALLED.lock().unwrap().clone() }
