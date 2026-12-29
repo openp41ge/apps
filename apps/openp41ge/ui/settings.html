@@ -42,6 +42,7 @@
   #history .more { justify-content: center; border-bottom: 0; }
   .button { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 12.5px; }
   .button[hidden] { display: none; }
+  #agents .row .said span.problem { color: light-dark(#c22f2f, #ff6b62); }
 </style>
 </head>
 <body>
@@ -53,6 +54,10 @@
   <h2 id="ai-title">AI for threads</h2>
   <p class="hint">What a new tab’s threads start with. Each tab uses one AI for all its threads, which you can change there.</p>
   <div class="choices wide" id="ais" role="radiogroup" aria-labelledby="ai-title"></div>
+
+  <h2 id="agents-title">Agents</h2>
+  <p class="hint">Let an agent on this Mac, such as Claude Code, work in openp41ge: see a tab’s cards, read and make documents, and write drafts for you to accept or discard. Connecting allows nothing by itself: openp41ge asks you first, a tab at a time, each time an agent starts.</p>
+  <div id="agents" aria-labelledby="agents-title"></div>
 
   <h2 id="bar-title">Card bar</h2>
   <p class="hint">Where the bar that shows all your cards, and new ones, is.</p>
@@ -267,7 +272,30 @@ $('forget-no').addEventListener('click', () => { sure = false; lookAtCode(); });
 
 // Shown again, or changed in a card meanwhile.
 addEventListener('storage', () => { showEngine(engineKept()); showAi(aiKept()); showBar(barKept()); });
-const look = () => { lookAtAis(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
+// --- Agents connected to the app's MCP server (connect.rs: the user's choice, 2026-12-29) ----------
+const agentRows = new Map();
+async function lookAtAgents(problem = null) {
+  const { agents } = await invoke('agents_list').catch(() => ({ agents: [] }));
+  const rows = agents.map((a) => {
+    const row = agentRows.get(a.id) ?? el('div', 'row'), said = el('div', 'said'), button = el('button', 'button');
+    agentRows.set(a.id, row);
+    said.append(el('b', null, a.name), el('span', null, !a.found ? 'Not on this Mac' : a.elsewhere ? 'Connected to another copy of openp41ge' : a.connected ? `Connected${a.id === 'claude-desktop' ? ': restart Claude Desktop to see it' : ''}` : 'Not connected'));
+    if (problem?.id === a.id) said.append(el('span', 'problem', problem.said));
+    button.textContent = a.connected && !a.elsewhere ? 'Disconnect' : 'Connect';
+    button.hidden = !a.found;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      let failed = null;
+      try { await invoke('agent_connect', { id: a.id, on: !(a.connected && !a.elsewhere) }); } catch (e) { failed = { id: a.id, said: String(e) }; }
+      lookAtAgents(failed);
+    });
+    row.replaceChildren(said, button);
+    return row;
+  });
+  $('agents').replaceChildren(...rows);
+}
+
+const look = () => { lookAtAis(); lookAtAgents(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
 addEventListener('focus', look);
 look();
 // (Nothing dropped here opens in its place.)

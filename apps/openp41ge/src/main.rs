@@ -1,7 +1,9 @@
 // openp41ge, on Tauri: one window, its bar a page of our own (bar.html) under every other
 // view, and each tab a web view of its own laid over it where its column is. A tab is a column's
 // Home (home.html, ours), a web page, or a PDF (pdf.html, ours).
+mod agent;
 mod code;
+mod connect;
 mod flow;
 mod diagram;
 mod library;
@@ -2587,9 +2589,11 @@ fn make_menu(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
+  // `openp41ge mcp`: a relay for an agent outside the app, to the app running (agent.rs).
+  if std::env::args().nth(1).as_deref() == Some("mcp") { return agent::relay(); }
   tauri::Builder::default()
     .plugin(tauri_plugin_updater::Builder::new().build())
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::diagram_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, library::diagram_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2619,6 +2623,10 @@ fn main() {
       // (Housekeeping: what nothing kept needs, cleared, the user's choice, 2026-12-23.)
       tidy::start(app.handle().clone());
       watch_spaces(app.handle());
+      // (Agents outside the app, such as a Claude Code session, the user allowing each: agent.rs.)
+      agent::listen(app.handle());
+      // (And the agents connected to it, following it if it's moved: connect.rs.)
+      connect::follow(app.handle());
       // The focus zone's half bars, at the top and bottom of each of its edges, over the cards (its
       // whole bars, in the middle, are the bar's page's, under them).
       // And whole bars of their own (`middle`), only while the sides are closed: the edge is then

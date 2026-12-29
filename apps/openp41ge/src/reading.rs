@@ -63,7 +63,10 @@ pub struct Place { pub print: String, pub page: u64, pub start: u64, pub end: u6
 /// each once (`filled`).
 /// `repos`: the repositories of the tab's code cards, at their commits, which it can read, and those
 /// it opens as it works.
-pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(String, Card)>, empty: Vec<(String, Card)>, repos: RefCell<Vec<Repo>>, filled: RefCell<Vec<String>>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>> }
+pub struct Desk { tab: String, who: Who, pub deciding: bool, documents: Vec<(String, Card)>, empty: Vec<(String, Card)>, repos: RefCell<Vec<Repo>>, filled: RefCell<Vec<String>>, earlier: Option<String>, read: RefCell<HashMap<String, String>>, wrote: RefCell<HashMap<String, String>>,
+  /// Every tool there could be, whatever the tab has: for an agent outside the app (agent.rs), which
+  /// is told its tools once, before it's looked at any tab.
+  pub every: bool }
 impl Desk {
   /// The topic its tab is, if it's one: what it makes is its own.
   fn topic(&self) -> Option<&str> { Some(self.tab.as_str()).filter(|t| crate::topic::is_topic(t)) }
@@ -147,14 +150,19 @@ impl Desk {
       let about = format!("This tab is one of the user’s topics, called {}: a tab they keep for learning about or preparing for one thing, put away on their Home when it’s closed and opened again as it was. Its own documents are kept in it and listed nowhere else, and so is anything you make here with new_markdown, new_table or new_diagram: say it’s kept in this topic, not with their other documents. Asked to rename the topic, call rename_topic. Questions here are most likely about what the topic is for. When an answer of yours is worth keeping in the topic, such as an explanation of what was asked about, offer it as a card with offer_card.", json!(name));
       words = if words.is_empty() { about } else { format!("{about}\n\n{words}") };
     }
-    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, empty, repos: RefCell::new(repos), filled: RefCell::default(), earlier, read: RefCell::default(), wrote: RefCell::default() }, words)
+    (Desk { tab: tab.into(), deciding: crate::suggest::open_one(app, &who.thread).is_some(), who, documents, empty, repos: RefCell::new(repos), filled: RefCell::default(), earlier, read: RefCell::default(), wrote: RefCell::default(), every: false }, words)
+  }
+  /// One for listing every tool there could be, in no tab (agent.rs).
+  pub fn every_tool() -> Desk {
+    Desk { tab: String::new(), who: Who { thread: String::new(), ai: String::new(), run: String::new() }, deciding: false, documents: Vec::new(), empty: Vec::new(), repos: RefCell::default(), filled: RefCell::default(), earlier: None, read: RefCell::default(), wrote: RefCell::default(), every: true }
   }
   pub fn tools(&self) -> Vec<Value> {
     let mut all = Vec::new();
     let tool = |name: &str, about: &str, keys: Value| { let names: Vec<String> = keys.as_object().unwrap().keys().cloned().collect(); json!({ "name": name, "description": about, "inputSchema": { "type": "object", "additionalProperties": false, "required": names, "properties": keys } }) };
     let card = json!({ "type": "string", "description": "The PDF's id, such as P1" });
     let page = |about: &str| json!({ "type": "integer", "minimum": 1, "description": about });
-    let (pdfs, notes, tables, diagrams) = (self.documents.iter().any(|d| d.1.kind == "pdf"), self.documents.iter().any(|d| is_note(&d.1)), self.documents.iter().any(|d| is_table(&d.1)), self.documents.iter().any(|d| is_diagram(&d.1)));
+    let any = |is: fn(&Card) -> bool| self.every || self.documents.iter().any(|d| is(&d.1));
+    let (pdfs, notes, tables, diagrams) = (any(|c| c.kind == "pdf"), any(is_note), any(is_table), any(is_diagram));
     let either = json!({ "type": "string", "description": "The document's id, such as P1, M1, T1 or D1" });
     let diagram = json!({ "type": "string", "description": "The diagram's id, such as D1" });
     let table = json!({ "type": "string", "description": "The table's id, such as T1" });
@@ -203,7 +211,7 @@ impl Desk {
             "fork": fork } } },
           "skipped": skipped } } } } })); }
     }
-    if self.documents.iter().any(|d| is_code(&d.1)) { all.push(tool("read_code_card", "A code card in the tab: what it says each part of the code is, and where.", json!({ "card": { "type": "string", "description": "The code card's id, such as C1" } }))); }
+    if any(is_code) { all.push(tool("read_code_card", "A code card in the tab: what it says each part of the code is, and where.", json!({ "card": { "type": "string", "description": "The code card's id, such as C1" } }))); }
     if diagrams { all.push(tool("read_diagram", "A diagram in the tab: its kind, what its fields are, and it, as JSON, every item with its id.", json!({ "card": diagram }))); }
     if notes { all.push(tool("read_markdown", "The text of a Markdown document in the tab, as it's written. A long one may come in parts, and says where to go on from.", json!({ "card": note, "from": { "type": "integer", "minimum": 1, "description": "The line to begin at: 1 for the start" } }))); }
     if pdfs {
@@ -212,7 +220,7 @@ impl Desk {
       all.push(tool("see_page", "A picture of a page of a PDF in the tab: for its look, a chart, a picture, or a page with no text.", json!({ "card": card, "page": page("The page") })));
     }
     if self.deciding { all.push(tool("change_suggestion", "Changes the wording this conversation's suggestion gives its passage. Only when the user wants it different, or agrees it should be.", json!({ "wording": { "type": "string", "description": "The whole passage as it would be. Empty takes it out" } }))); }
-    else if !self.documents.is_empty() {
+    else if self.every || !self.documents.is_empty() {
       all.push(tool("suggest_changes", "Puts suggestions on a PDF or Markdown document in the tab, each beside its passage in a thread of its own, for the user to accept, reject or question. Read the document first. Only when the user asked for suggestions or improvements.", json!({ "card": either, "suggestions": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["page", "passage", "wording", "why", "title"], "properties": {
         "page": page("The page the passage is on: 1 for Markdown"),
         "passage": { "type": "string", "description": "The words it would change, copied exactly from the page (from Markdown, without the marks that format them): as few as make sense on their own, such as a sentence or a line, all on that page. To add something, the words it goes after" },
@@ -272,14 +280,14 @@ impl Desk {
     // In a topic, an answer worth keeping is offered as a card of its own, for the user to keep with
     // a click (the user's choice, 2026-12-22).
     if !self.deciding && self.topic().is_some() { all.push(tool("offer_card", "Offers the user a button under your reply that keeps something as a Markdown card of this topic's own, when they click it. Use it, once, when your answer is worth keeping in the topic, such as an explanation of what they asked about; not when they've asked you to make one (then use new_markdown), nor for small talk.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it, standing on its own as a card: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
-    if !self.deciding && self.topic().is_some() { all.push(tool("rename_topic", "Renames this topic, as its tab and the user's Home show it. Only when the user asks for it to be renamed, or for a name.", json!({ "name": { "type": "string", "description": "Its new name, in a few words" } }))); }
+    if !self.deciding && (self.every || self.topic().is_some()) { all.push(tool("rename_topic", "Renames this topic, as its tab and the user's Home show it. Only when the user asks for it to be renamed, or for a name.", json!({ "name": { "type": "string", "description": "Its new name, in a few words" } }))); }
     if !self.deciding { all.push(tool("new_markdown", &format!("Makes a new Markdown document, kept {}. Only when they asked for something to keep as a document of its own.", self.kept_in("others")), json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
     // (Each maker can name an empty card of its kind to fill.)
     for t in &mut all {
       let kind = match t["name"].as_str() { Some("new_markdown") => "note", Some("new_table") => "table", Some("new_diagram") => "diagram", Some("new_code" | "open_repo") => "code", _ => continue };
       let ids: Vec<&str> = self.empty.iter().filter(|(_, c)| crate::manager::empty_of(c) == kind).map(|(id, _)| id.as_str()).collect();
-      if ids.is_empty() { continue; }
-      t["inputSchema"]["properties"]["into"] = json!({ "type": "string", "enum": ids, "description": "An empty card of this kind open in the tab, such as E1, to put it in. Left out, it's a card of its own" });
+      if ids.is_empty() && !self.every { continue; }
+      t["inputSchema"]["properties"]["into"] = if self.every { json!({ "type": "string", "description": "An empty card of this kind open in the tab, such as E1, as look_at_tab lists them, to put it in. Left out, it's a card of its own" }) } else { json!({ "type": "string", "enum": ids, "description": "An empty card of this kind open in the tab, such as E1, to put it in. Left out, it's a card of its own" }) };
       if let Some(required) = t["inputSchema"]["required"].as_array_mut() { required.retain(|r| r != "into"); }
     }
     if self.earlier.is_some() { all.push(tool("earlier_messages", "The earlier messages of this conversation that were left out of what you were told.", json!({}))); }

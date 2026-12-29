@@ -181,6 +181,14 @@ fn program(ai: &str) -> Option<Program> {
   Some(Program { run: node.into_iter().chain([path]).collect(), roots })
 }
 
+/// An AI's program, ready to be given arguments, if it's on this Mac: for connecting it to the app's
+/// MCP server (connect.rs).
+pub fn command_of(ai: &str) -> Option<Command> {
+  let program = program(ai)?;
+  let mut c = bare(&program.run[0]);
+  c.args(&program.run[1..]).stdin(Stdio::null());
+  Some(c)
+}
 /// Whether each AI can be used: "ready", "missing" or "signed-out".
 #[tauri::command(async)]
 pub fn ais() -> Value {

@@ -52,6 +52,11 @@
   .tab .signal.failed { --tone: light-dark(#c22f2f, #ff6b62); }
   .tab .signal.to-do { --tone: light-dark(#d97706, #ffa53d); }
   .tab .signal.idle i { background: none; border: 1.5px solid var(--muted); }
+  /* An agent outside the app at work in the tab (agent.rs: the user's ask, 2026-12-29), breathing while
+     it's doing something there. */
+  .tab .agent { flex: none; display: grid; place-items: center; width: 16px; height: 20px; margin-left: -6px; color: var(--accent); }
+  .tab .agent svg { width: 12px; height: 12px; fill: currentColor; stroke: none; }
+  .tab .agent.working svg { animation: breathe 1.4s ease-in-out infinite; }
   @keyframes breathe { 50% { opacity: 0.25; } }
   /* Home: first, a house alone, as wide as it's tall, never shrinking. */
   /* A topic's tab: its book, and a tint of its own (the user's choice, 2026-12-22: the kind is shown
@@ -1343,7 +1348,7 @@ function drawTabs() {
     // A topic's, with its icon and tint, saying what it is (the tab, not the cards' room: the
     // user's choice, 2026-12-22).
     if (isTopic(t)) { node.classList.add('topic'); node.append(el('span', 'kind', ICONS.topic)); }
-    node.append(...signal(t), title, close);
+    node.append(...signal(t), ...agentMark(t), title, close);
     node.addEventListener('click', () => showTab(t));
     // (A Playground's right-click: Convert to.)
     node.addEventListener('contextmenu', (e) => {
@@ -1583,6 +1588,83 @@ listen('code-draft-done', ({ payload }) => {
   const t = tabs.find((o) => o.key === payload.tab), card = t?.cards.find((c) => c.doc === `draft:${payload.task}`);
   if (card) { removeCard(t, card); saveSession(); }
 });
+// --- An agent outside the app (agent.rs: the user's choice, 2026-12-29) ----------------------------
+// A Claude Code session, say, working in the window, in the tabs the user allows it in (agent.rs
+// says which: it's told all of them here, and passes on only those): their cards, by their lasting
+// keys, and what it opens, brings forward and closes. Each answered here, as the user's own clicks are.
+const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : isTopic(t) ? t.topic.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
+const agentCard = (t, c) => ({ card: keyOf(c), number: numberOf(c), kind: c.kind, title: c.title, ...(c.url?.startsWith('http') && { url: c.url }), ...(c.doc && { doc: c.doc }), ...(c.thread && { thread: c.thread }), ...(c.pinned && { pinned: true }), ...(focusedCard === c.id && t.id === activeTab && { focused: true }) });
+const agentTabs = () => ({
+  tabs: tabs.map((t) => ({ tab: t.key, name: tabNameOf(t), ...(t.id === activeTab && { showing: true }), ...(t.home && { home: true }), ...(t.page === SETTINGS_VIEW && { settings: true }), ...(isTopic(t) && { topic: true }), cards: t.order.map(cardOf).filter(Boolean).map((c) => agentCard(t, c)) })),
+});
+const agentFind = (key) => { for (const t of tabs) { const card = t.cards.find((c) => keyOf(c) === key); if (card) return { t, card }; } return null; };
+async function agentDo(a) {
+  const t = a.tab ? tabs.find((o) => o.key === a.tab) : null;
+  switch (a.what) {
+    case 'tabs': return agentTabs();
+    case 'views': return { views: t.cards.map((c) => c.view) };
+    case 'view': { const at = agentFind(a.card); if (!at) throw `there’s no card ${a.card}`; return { view: at.card.view, title: at.card.title, tab: at.t.key }; }
+    case 'show_tab': showTab(t); return { said: `“${tabNameOf(t)}” is in front.` };
+    case 'new_tab': { const fresh = newTab(); showTab(fresh); saveSession(); return { said: `A new tab is in front, its key ${fresh.key}.`, tab: fresh.key }; }
+    case 'show_card': { const at = agentFind(a.card); if (!at) throw `there’s no card ${a.card}`; showCard(at.t, at.card); return { said: `“${at.card.title}” is in front, in “${tabNameOf(at.t)}”.` }; }
+    case 'close_card': {
+      const at = agentFind(a.card);
+      if (!at) throw `there’s no card ${a.card}`;
+      if (isOwn(at.t, at.card)) throw 'that card is the topic’s own, which doesn’t close';
+      removeCard(at.t, at.card);
+      at.t.history = at.t.history.filter((id) => at.t.cards.some((c) => c.id === id));
+      if (focusedCard === at.card.id) focusedCard = at.t.history.at(-1) ?? at.t.order.at(-1) ?? null;
+      render();
+      saveSession();
+      return { said: `“${at.card.title}” is closed.` };
+    }
+    case 'open_card': {
+      let what;
+      if (a.url) {
+        let to;
+        try { to = new URL(a.url); } catch { throw 'that isn’t a web address'; }
+        if (!/^https?:$/.test(to.protocol)) throw 'only web pages, http or https, open as web cards';
+        what = { kind: 'web', url: to.href, title: to.hostname.replace(/^www\./, '') };
+      } else if (a.empty && EMPTY[a.empty]) {
+        what = { kind: EMPTY[a.empty].kind, title: EMPTY[a.empty].title };
+      } else throw 'say what to open: url or empty';
+      const was = focusedCard, fresh = await addCard(t, what);
+      if (t === tab()) cardFront(t, fresh); else focusedCard = was;
+      saveSession();
+      return { said: `It’s open in front in the tab ${t.key}, its key ${keyOf(fresh)}.`, card: keyOf(fresh) };
+    }
+  }
+  throw `there’s no tool ${a.what}`;
+}
+// Which tabs each session's allowed in, and the one it's working in now, if any: marked on them.
+const agentSessions = new Map(); // by session: { client, tabs, working }
+// (Breathing on for a few seconds after each thing it does: an agent's calls come quickly, one after
+// another, and would only flicker.)
+const AGENT_LINGER = 3000;
+listen('agent-tabs', ({ payload }) => {
+  const was = agentSessions.get(payload.session), now = { client: payload.client, tabs: payload.tabs, working: payload.working ?? was?.working ?? null, rest: was?.rest };
+  clearTimeout(now.rest);
+  if (!payload.working && now.working) now.rest = setTimeout(() => { const a = agentSessions.get(payload.session); if (a) { a.working = null; render(); } }, AGENT_LINGER);
+  agentSessions.set(payload.session, now);
+  render();
+});
+listen('agent-gone', ({ payload }) => { if (agentSessions.delete(payload.session)) render(); });
+function agentMark(t) {
+  const here = [...agentSessions.values()].filter((a) => a.tabs.includes(t.key));
+  if (!here.length) return [];
+  const at = here.some((a) => a.working === t.key), names = [...new Set(here.map((a) => a.client))].join(' and ');
+  const mark = el('span', `agent${at ? ' working' : ''}`, '<svg viewBox="0 0 12 12"><path d="M2 1.2l8.2 4.6-3.6 1-1.9 3.6z"/></svg>');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', `${names} ${at ? 'is working' : 'can work'} in this tab`);
+  if (at) mark.firstChild.style.animationDelay = `${-(performance.now() % 1400)}ms`;
+  return [mark];
+}
+listen('agent-ask', async ({ payload }) => {
+  let said;
+  try { said = await agentDo(payload); } catch (problem) { said = { problem: String(problem) }; }
+  invoke('agent_answer', { id: payload.id, said });
+});
+
 // A thread card says which thread it shows, once it has one, and is named after it.
 listen('thread-card', ({ payload }) => {
   const card = cardOf(payload.card);
