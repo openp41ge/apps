@@ -90,6 +90,8 @@ fn source(from: &str) -> Result<String, String> {
   let from = from.trim();
   let home = std::env::var("HOME").unwrap_or_default();
   let from = if let Some(rest) = from.strip_prefix("~/") { format!("{home}/{rest}") } else { from.to_string() };
+  // (A folder as a file:// address too, its %-escapes undone: the user's choice, 2026-12-31.)
+  let from = match from.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")) { Some(_) => unescape(&from[7..]).ok_or("That isn’t a folder’s address")?, None => from };
   if from.is_empty() { return Err("Give a repository’s address, or a folder on this Mac".into()); }
   if from.starts_with('-') || from.chars().any(|c| c.is_control()) { return Err("That isn’t a repository’s address".into()); }
   let low = from.to_ascii_lowercase();
@@ -108,6 +110,14 @@ fn source(from: &str) -> Result<String, String> {
   // (git@github.com:owner/name.git)
   if let Some((who, path)) = from.split_once(':') { if who.contains('@') && !who.contains('/') && !path.is_empty() { return Ok(from); } }
   Err("Give a repository’s address, such as https://github.com/owner/name, or a folder on this Mac".into())
+}
+/// A file:// address's path, its %XX escapes undone (none if they aren't whole, or it isn't UTF-8).
+fn unescape(path: &str) -> Option<String> {
+  let (b, mut out, mut i) = (path.as_bytes(), Vec::new(), 0);
+  while i < b.len() {
+    if b[i] == b'%' { out.push(u8::from_str_radix(path.get(i + 1..i + 3)?, 16).ok()?); i += 3; } else { out.push(b[i]); i += 1; }
+  }
+  String::from_utf8(out).ok()
 }
 /// Where a repository would be downloaded from, checked as a download is, without downloading it.
 pub fn checked(from: &str) -> Result<String, String> { source(from) }
@@ -458,6 +468,15 @@ pub fn repo_latest(app: AppHandle, id: String) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  #[test]
+  fn folders_as_file_addresses() {
+    let tmp = std::env::temp_dir().canonicalize().unwrap();
+    let t = tmp.to_string_lossy();
+    assert_eq!(checked(&format!("file://{t}")).unwrap(), t);
+    assert_eq!(unescape("/a%20b/c"), Some("/a b/c".into()));
+    assert!(unescape("/a%2").is_none());
+    assert!(checked("file:///no/such/folder/here").is_err());
+  }
   #[test]
   fn places_are_by_address() {
     let gh = ("github.com".to_string(), "openp41ge".to_string(), "apps".to_string());
