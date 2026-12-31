@@ -177,10 +177,10 @@
       "description": "Permission identifier",
       "oneOf": [
         {
-          "description": "Every command of the app's, for its own pages\n#### This permission set includes:\n\n- `allow-ais`\n- `allow-threads-list`\n- `allow-thread-title`\n- `allow-card-link-ask`\n- `allow-card-link-gone`\n- `allow-tabs-kept`\n- `allow-tab-keep`\n- `allow-tab-retype`\n- `allow-tab-rename`\n- `allow-tab-delete`\n- `allow-tab-types`\n- `allow-tab-type-save`\n- `allow-tab-type-delete`\n- `allow-tab-type-counts`\n- `allow-ask-sure`\n- `allow-ask-choice`\n- `allow-card-move`\n- `allow-thread-home`\n- `allow-card-copy`\n- `allow-new-tab-menu`\n- `allow-extensions`\n- `allow-storefront`\n- `allow-storefronts`\n- `allow-storefront-add`\n- `allow-storefront-refresh`\n- `allow-storefront-remove`\n- `allow-store-page`\n- `allow-extension-install`\n- `allow-extension-remove`\n- `allow-store-welcome`\n- `allow-store-welcomed`\n- `allow-extension-call`\n- `allow-extension-listen`\n- `allow-extension-tell`\n- `allow-thread-cards`\n- `allow-thread-tab`\n- `allow-thread-tab-ai`\n- `allow-thread-get`\n- `allow-thread-send`\n- `allow-thread-retry`\n- `allow-thread-stop`\n- `allow-thread-cancel`\n- `allow-thread-delete`\n- `allow-threads-about`\n- `allow-thread-offer-take`\n- `allow-thread-repo-decide`\n- `allow-thread-record`\n- `allow-card-answer`\n- `allow-agent-answer`\n- `allow-agents-list`\n- `allow-agent-connect`\n- `allow-suggestions`\n- `allow-suggestions-with`\n- `allow-suggestions-open`\n- `allow-threads-stand`\n- `allow-suggestion-decide`\n- `allow-links-ready`\n- `allow-open-link`\n- `allow-update-restart`\n- `allow-update-track`\n- `allow-set-update-track`\n- `allow-update-go-back`\n- `allow-update-check`\n- `allow-ask-quit`\n- `allow-doc-bytes`\n- `allow-doc-info`\n- `allow-library`\n- `allow-library-change`\n- `allow-note-read`\n- `allow-table-read`\n- `allow-code-read`\n- `allow-code-draft`\n- `allow-code-levels`\n- `allow-code-cards`\n- `allow-repos`\n- `allow-repo-again`\n- `allow-repo-branches`\n- `allow-repo-commits`\n- `allow-repo-latest`\n- `allow-tidy-state`\n- `allow-tidy-forget`\n- `allow-tidy-history`\n- `allow-table-by-hand`\n- `allow-topics`\n- `allow-topic-make`\n- `allow-topic-take`\n- `allow-topic-keep`\n- `allow-topic-delete`\n- `allow-tab-menu`\n- `allow-web-cards`\n- `allow-log`\n- `allow-demo`\n- `allow-handles-place`\n- `allow-view-open`\n- `allow-views-place`\n- `allow-view-close`\n- `allow-view-focus`\n- `allow-view-go`\n- `allow-view-history`\n- `allow-head-attach`\n- `allow-window-radius`\n- `allow-window-zoom-info`\n- `allow-window-minimize`\n- `allow-site-icon`\n- `allow-pointer-at`\n- `allow-session-save`\n- `allow-session-load`\n- `allow-snapshot-take`\n- `allow-snapshot-read`\n- `allow-snapshots-drop`\n- `allow-view-zoom`\n- `allow-window-focus`",
+          "description": "Every command of the app's, for its own pages\n#### This permission set includes:\n\n- `allow-ais`\n- `allow-threads-list`\n- `allow-thread-title`\n- `allow-card-link-ask`\n- `allow-card-link-gone`\n- `allow-tabs-kept`\n- `allow-tab-keep`\n- `allow-tab-retype`\n- `allow-tab-rename`\n- `allow-tab-delete`\n- `allow-tab-types`\n- `allow-tab-type-save`\n- `allow-tab-type-delete`\n- `allow-tab-type-counts`\n- `allow-ask-sure`\n- `allow-ask-choice`\n- `allow-card-move`\n- `allow-thread-home`\n- `allow-card-copy`\n- `allow-new-tab-menu`\n- `allow-extensions`\n- `allow-storefront`\n- `allow-storefronts`\n- `allow-storefront-add`\n- `allow-storefront-refresh`\n- `allow-storefront-remove`\n- `allow-storefront-readdress`\n- `allow-extension-share`\n- `allow-extension-builds`\n- `allow-extension-build-restore`\n- `allow-extension-build-remove`\n- `allow-store-page`\n- `allow-extension-install`\n- `allow-extension-remove`\n- `allow-store-welcome`\n- `allow-store-welcomed`\n- `allow-extension-call`\n- `allow-extension-listen`\n- `allow-extension-tell`\n- `allow-thread-cards`\n- `allow-thread-tab`\n- `allow-thread-tab-ai`\n- `allow-thread-get`\n- `allow-thread-send`\n- `allow-thread-retry`\n- `allow-thread-stop`\n- `allow-thread-cancel`\n- `allow-thread-delete`\n- `allow-threads-about`\n- `allow-thread-offer-take`\n- `allow-thread-repo-decide`\n- `allow-thread-record`\n- `allow-card-answer`\n- `allow-agent-answer`\n- `allow-agents-list`\n- `allow-agent-connect`\n- `allow-suggestions`\n- `allow-suggestions-with`\n- `allow-suggestions-open`\n- `allow-threads-stand`\n- `allow-suggestion-decide`\n- `allow-links-ready`\n- `allow-open-link`\n- `allow-update-restart`\n- `allow-update-track`\n- `allow-set-update-track`\n- `allow-update-go-back`\n- `allow-update-check`\n- `allow-ask-quit`\n- `allow-doc-bytes`\n- `allow-doc-info`\n- `allow-library`\n- `allow-library-change`\n- `allow-note-read`\n- `allow-table-read`\n- `allow-code-read`\n- `allow-code-draft`\n- `allow-code-levels`\n- `allow-code-cards`\n- `allow-repos`\n- `allow-repo-again`\n- `allow-repo-branches`\n- `allow-repo-commits`\n- `allow-repo-latest`\n- `allow-tidy-state`\n- `allow-tidy-forget`\n- `allow-tidy-history`\n- `allow-table-by-hand`\n- `allow-topics`\n- `allow-topic-make`\n- `allow-topic-take`\n- `allow-topic-keep`\n- `allow-topic-delete`\n- `allow-tab-menu`\n- `allow-web-cards`\n- `allow-log`\n- `allow-demo`\n- `allow-handles-place`\n- `allow-view-open`\n- `allow-views-place`\n- `allow-view-close`\n- `allow-view-focus`\n- `allow-view-go`\n- `allow-view-history`\n- `allow-head-attach`\n- `allow-window-radius`\n- `allow-window-zoom-info`\n- `allow-window-minimize`\n- `allow-site-icon`\n- `allow-pointer-at`\n- `allow-session-save`\n- `allow-session-load`\n- `allow-snapshot-take`\n- `allow-snapshot-read`\n- `allow-snapshots-drop`\n- `allow-view-zoom`\n- `allow-window-focus`",
           "type": "string",
           "const": "app-pages",
-          "markdownDescription": "Every command of the app's, for its own pages\n#### This permission set includes:\n\n- `allow-ais`\n- `allow-threads-list`\n- `allow-thread-title`\n- `allow-card-link-ask`\n- `allow-card-link-gone`\n- `allow-tabs-kept`\n- `allow-tab-keep`\n- `allow-tab-retype`\n- `allow-tab-rename`\n- `allow-tab-delete`\n- `allow-tab-types`\n- `allow-tab-type-save`\n- `allow-tab-type-delete`\n- `allow-tab-type-counts`\n- `allow-ask-sure`\n- `allow-ask-choice`\n- `allow-card-move`\n- `allow-thread-home`\n- `allow-card-copy`\n- `allow-new-tab-menu`\n- `allow-extensions`\n- `allow-storefront`\n- `allow-storefronts`\n- `allow-storefront-add`\n- `allow-storefront-refresh`\n- `allow-storefront-remove`\n- `allow-store-page`\n- `allow-extension-install`\n- `allow-extension-remove`\n- `allow-store-welcome`\n- `allow-store-welcomed`\n- `allow-extension-call`\n- `allow-extension-listen`\n- `allow-extension-tell`\n- `allow-thread-cards`\n- `allow-thread-tab`\n- `allow-thread-tab-ai`\n- `allow-thread-get`\n- `allow-thread-send`\n- `allow-thread-retry`\n- `allow-thread-stop`\n- `allow-thread-cancel`\n- `allow-thread-delete`\n- `allow-threads-about`\n- `allow-thread-offer-take`\n- `allow-thread-repo-decide`\n- `allow-thread-record`\n- `allow-card-answer`\n- `allow-agent-answer`\n- `allow-agents-list`\n- `allow-agent-connect`\n- `allow-suggestions`\n- `allow-suggestions-with`\n- `allow-suggestions-open`\n- `allow-threads-stand`\n- `allow-suggestion-decide`\n- `allow-links-ready`\n- `allow-open-link`\n- `allow-update-restart`\n- `allow-update-track`\n- `allow-set-update-track`\n- `allow-update-go-back`\n- `allow-update-check`\n- `allow-ask-quit`\n- `allow-doc-bytes`\n- `allow-doc-info`\n- `allow-library`\n- `allow-library-change`\n- `allow-note-read`\n- `allow-table-read`\n- `allow-code-read`\n- `allow-code-draft`\n- `allow-code-levels`\n- `allow-code-cards`\n- `allow-repos`\n- `allow-repo-again`\n- `allow-repo-branches`\n- `allow-repo-commits`\n- `allow-repo-latest`\n- `allow-tidy-state`\n- `allow-tidy-forget`\n- `allow-tidy-history`\n- `allow-table-by-hand`\n- `allow-topics`\n- `allow-topic-make`\n- `allow-topic-take`\n- `allow-topic-keep`\n- `allow-topic-delete`\n- `allow-tab-menu`\n- `allow-web-cards`\n- `allow-log`\n- `allow-demo`\n- `allow-handles-place`\n- `allow-view-open`\n- `allow-views-place`\n- `allow-view-close`\n- `allow-view-focus`\n- `allow-view-go`\n- `allow-view-history`\n- `allow-head-attach`\n- `allow-window-radius`\n- `allow-window-zoom-info`\n- `allow-window-minimize`\n- `allow-site-icon`\n- `allow-pointer-at`\n- `allow-session-save`\n- `allow-session-load`\n- `allow-snapshot-take`\n- `allow-snapshot-read`\n- `allow-snapshots-drop`\n- `allow-view-zoom`\n- `allow-window-focus`"
+          "markdownDescription": "Every command of the app's, for its own pages\n#### This permission set includes:\n\n- `allow-ais`\n- `allow-threads-list`\n- `allow-thread-title`\n- `allow-card-link-ask`\n- `allow-card-link-gone`\n- `allow-tabs-kept`\n- `allow-tab-keep`\n- `allow-tab-retype`\n- `allow-tab-rename`\n- `allow-tab-delete`\n- `allow-tab-types`\n- `allow-tab-type-save`\n- `allow-tab-type-delete`\n- `allow-tab-type-counts`\n- `allow-ask-sure`\n- `allow-ask-choice`\n- `allow-card-move`\n- `allow-thread-home`\n- `allow-card-copy`\n- `allow-new-tab-menu`\n- `allow-extensions`\n- `allow-storefront`\n- `allow-storefronts`\n- `allow-storefront-add`\n- `allow-storefront-refresh`\n- `allow-storefront-remove`\n- `allow-storefront-readdress`\n- `allow-extension-share`\n- `allow-extension-builds`\n- `allow-extension-build-restore`\n- `allow-extension-build-remove`\n- `allow-store-page`\n- `allow-extension-install`\n- `allow-extension-remove`\n- `allow-store-welcome`\n- `allow-store-welcomed`\n- `allow-extension-call`\n- `allow-extension-listen`\n- `allow-extension-tell`\n- `allow-thread-cards`\n- `allow-thread-tab`\n- `allow-thread-tab-ai`\n- `allow-thread-get`\n- `allow-thread-send`\n- `allow-thread-retry`\n- `allow-thread-stop`\n- `allow-thread-cancel`\n- `allow-thread-delete`\n- `allow-threads-about`\n- `allow-thread-offer-take`\n- `allow-thread-repo-decide`\n- `allow-thread-record`\n- `allow-card-answer`\n- `allow-agent-answer`\n- `allow-agents-list`\n- `allow-agent-connect`\n- `allow-suggestions`\n- `allow-suggestions-with`\n- `allow-suggestions-open`\n- `allow-threads-stand`\n- `allow-suggestion-decide`\n- `allow-links-ready`\n- `allow-open-link`\n- `allow-update-restart`\n- `allow-update-track`\n- `allow-set-update-track`\n- `allow-update-go-back`\n- `allow-update-check`\n- `allow-ask-quit`\n- `allow-doc-bytes`\n- `allow-doc-info`\n- `allow-library`\n- `allow-library-change`\n- `allow-note-read`\n- `allow-table-read`\n- `allow-code-read`\n- `allow-code-draft`\n- `allow-code-levels`\n- `allow-code-cards`\n- `allow-repos`\n- `allow-repo-again`\n- `allow-repo-branches`\n- `allow-repo-commits`\n- `allow-repo-latest`\n- `allow-tidy-state`\n- `allow-tidy-forget`\n- `allow-tidy-history`\n- `allow-table-by-hand`\n- `allow-topics`\n- `allow-topic-make`\n- `allow-topic-take`\n- `allow-topic-keep`\n- `allow-topic-delete`\n- `allow-tab-menu`\n- `allow-web-cards`\n- `allow-log`\n- `allow-demo`\n- `allow-handles-place`\n- `allow-view-open`\n- `allow-views-place`\n- `allow-view-close`\n- `allow-view-focus`\n- `allow-view-go`\n- `allow-view-history`\n- `allow-head-attach`\n- `allow-window-radius`\n- `allow-window-zoom-info`\n- `allow-window-minimize`\n- `allow-site-icon`\n- `allow-pointer-at`\n- `allow-session-save`\n- `allow-session-load`\n- `allow-snapshot-take`\n- `allow-snapshot-read`\n- `allow-snapshots-drop`\n- `allow-view-zoom`\n- `allow-window-focus`"
         },
         {
           "description": "Enables the agent_answer command without any pre-configured scope.",
@@ -303,6 +303,24 @@
           "markdownDescription": "Enables the doc_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the extension_build_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-extension-build-remove",
+          "markdownDescription": "Enables the extension_build_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the extension_build_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-extension-build-restore",
+          "markdownDescription": "Enables the extension_build_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the extension_builds command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-extension-builds",
+          "markdownDescription": "Enables the extension_builds command without any pre-configured scope."
+        },
+        {
           "description": "Enables the extension_call command without any pre-configured scope.",
           "type": "string",
           "const": "allow-extension-call",
@@ -325,6 +343,12 @@
           "type": "string",
           "const": "allow-extension-remove",
           "markdownDescription": "Enables the extension_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the extension_share command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-extension-share",
+          "markdownDescription": "Enables the extension_share command without any pre-configured scope."
         },
         {
           "description": "Enables the extension_store command without any pre-configured scope.",
@@ -505,6 +529,12 @@
           "type": "string",
           "const": "allow-storefront-add",
           "markdownDescription": "Enables the storefront_add command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storefront_readdress command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storefront-readdress",
+          "markdownDescription": "Enables the storefront_readdress command without any pre-configured scope."
         },
         {
           "description": "Enables the storefront_refresh command without any pre-configured scope.",
@@ -987,6 +1017,24 @@
           "markdownDescription": "Denies the doc_info command without any pre-configured scope."
         },
         {
+          "description": "Denies the extension_build_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-extension-build-remove",
+          "markdownDescription": "Denies the extension_build_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the extension_build_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-extension-build-restore",
+          "markdownDescription": "Denies the extension_build_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the extension_builds command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-extension-builds",
+          "markdownDescription": "Denies the extension_builds command without any pre-configured scope."
+        },
+        {
           "description": "Denies the extension_call command without any pre-configured scope.",
           "type": "string",
           "const": "deny-extension-call",
@@ -1009,6 +1057,12 @@
           "type": "string",
           "const": "deny-extension-remove",
           "markdownDescription": "Denies the extension_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the extension_share command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-extension-share",
+          "markdownDescription": "Denies the extension_share command without any pre-configured scope."
         },
         {
           "description": "Denies the extension_store command without any pre-configured scope.",
@@ -1189,6 +1243,12 @@
           "type": "string",
           "const": "deny-storefront-add",
           "markdownDescription": "Denies the storefront_add command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storefront_readdress command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storefront-readdress",
+          "markdownDescription": "Denies the storefront_readdress command without any pre-configured scope."
         },
         {
           "description": "Denies the storefront_refresh command without any pre-configured scope.",

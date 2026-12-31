@@ -61,6 +61,8 @@ diagram/
   id; the kinds kept now (`diagram`, …) are read as `openp41ge.<kind>`.
 - `app`: the version of the app's side (below) it's written for. The app runs any it knows; one too
   new says so on its card rather than opening.
+- `icon`: a picture file of its own. Left out (or not there), openp41ge's is shown, its 41 on the
+  charcoal tile, so every card has one (the user's choice, 2026-12-31; served as `/_app/1/icon.svg`).
 - `data`: what one of its cards keeps, one file a draft: its file's ending, and what a new one holds.
 - `tools`: what the AI can do with its cards, below.
 - `asks`: the permissions it wants, below. The diagram asks for none.

@@ -1,0 +1,127 @@
+/* The Stores and Extensions tabs' layout (the user's choice, 2026-12-31: "the table layout… and then
+ * when one is selected both should show the sidebar and content view"): every one in a table; one
+ * chosen, the rest down a sidebar beside it, and back to the table from its top. */
+:root { color-scheme: light dark; --page-bg: light-dark(#ebebef, #161618); --bg: light-dark(#fff, #232326); --side: light-dark(#f4f4f7, #1c1c1f);
+  --border: light-dark(#dcdce2, #36363b); --line: light-dark(#e6e6eb, #2f2f34); --text: light-dark(#1d1d1f, #f2f2f4); --muted: light-dark(#6e6e73, #a1a1a8);
+  --accent: light-dark(#2f6fde, #4a86ee); --link: light-dark(#1f57b8, #a9c6fb); --hover: light-dark(#f2f2f5, #2a2a2e); --chosen: light-dark(#dde8fb, #26344d);
+  --tile: light-dark(#e9e9ee, #34343a); --problem: light-dark(#c22f2f, #ff6b62); --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+html, body { margin: 0; height: 100%; background: var(--page-bg); color: var(--text); font: 14px -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; user-select: none; cursor: default; }
+img { -webkit-user-drag: none; }
+[hidden] { display: none !important; }
+h1 { font-size: 24px; font-weight: 700; margin: 0; }
+.hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.button { flex: none; height: 30px; padding: 0 14px; border-radius: 8px; font: inherit; font-size: 12.5px; }
+.button.go { --tone: light-dark(#2f6fde, #4a86ee); --fill: 20%; --words: light-dark(#1f57b8, #a9c6fb); font-weight: 600; }
+.button.red { --tone: light-dark(#c22f2f, #ff6b62); --fill: 17%; --words: light-dark(#a82626, #ffaca6); font-weight: 600; }
+.button.go:hover, .button.red:hover { --fill: 30%; }
+button:focus-visible, .pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.said { margin: 0; font-size: 12.5px; color: var(--muted); }
+.said.problem { color: var(--problem); }
+.mono { font-family: var(--mono); }
+
+/* The table. */
+#table { max-width: 1100px; margin: 0 auto; padding: 40px 40px 32px; }
+.top { display: flex; align-items: center; gap: 10px; }
+.top > div:first-child { flex: 1; min-width: 0; }
+.banner { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size: 13px; }
+.banner svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--link); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.banner .words { flex: 1; min-width: 0; }
+.banner .words span { color: var(--muted); }
+table.t { width: 100%; table-layout: fixed; margin-top: 20px; border-collapse: separate; border-spacing: 0; overflow: clip; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); font-size: 13px; }
+.t th, .t td { padding: 11px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.t thead th { padding: 9px 16px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--side); }
+.t tbody tr:last-child > * { border-bottom: 0; }
+.t tbody tr:hover { background: var(--hover); }
+.t th[scope=row] { font-weight: 400; }
+.t .end { text-align: right; white-space: nowrap; }
+.t .dim { color: var(--muted); white-space: nowrap; }
+.t .mono { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-user-select: text; user-select: text; }
+.t a { color: var(--link); text-decoration: none; }
+.t a:hover { text-decoration: underline; }
+.t .new { color: var(--link); font-size: 11.5px; margin-top: 2px; }
+.t .problem { color: var(--problem); font-size: 11.5px; margin-top: 2px; }
+.chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--chosen); color: var(--link); font-size: 11.5px; font-weight: 600; }
+.pick { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 6px; }
+.pick .words { min-width: 0; }
+.pick b { display: block; font-weight: 600; }
+.pick .about { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-button { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.icon-button:hover { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.icon-button svg, .back svg, .add-row svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Tiles: an extension's icon, or a storefront's letter (openp41ge's own its 41). */
+.tile { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--tile); color: var(--muted); font-size: 13px; font-weight: 750; overflow: hidden; }
+.tile img { width: 100%; height: 100%; }
+.tile.ours { background: #2b2d42; color: #fffaf0; font-size: 12px; }
+.tile.here { background: light-dark(#2b2d42, #fffaf0); color: light-dark(#fffaf0, #2b2d42); }
+.tile.small { width: 28px; height: 28px; border-radius: 8px; font-size: 12px; }
+.tile.big { width: 56px; height: 56px; border-radius: 14px; font-size: 21px; }
+
+/* One chosen: the sidebar and it. */
+#split { display: flex; height: 100%; }
+nav { flex: none; width: 280px; box-sizing: border-box; padding: 16px 12px; overflow-y: auto; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.back { align-self: flex-start; display: flex; align-items: center; gap: 6px; height: 30px; margin-bottom: 10px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--link); font: inherit; font-size: 13px; }
+.back:hover { background: var(--hover); }
+.side { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; }
+.side:hover { background: var(--hover); }
+.side[aria-current=true] { background: var(--chosen); }
+.side .words { flex: 1; min-width: 0; }
+.side b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side span.sub { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--accent); }
+#detail { flex: 1; min-width: 0; overflow-y: auto; }
+.detail { max-width: 820px; box-sizing: border-box; min-height: 100%; padding: 36px 44px 28px; display: flex; flex-direction: column; gap: 22px; }
+.head { display: flex; align-items: center; gap: 16px; }
+.head .words { flex: 1; min-width: 0; }
+.head .name { font-size: 24px; font-weight: 700; }
+.head .sub { margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.head .sub a { color: var(--link); text-decoration: none; }
+.head .sub a:hover { text-decoration: underline; }
+h2 { margin: 0 0 10px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.box { padding: 16px 18px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; line-height: 1.55; }
+.box.quiet { background: var(--side); color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.boxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.list { display: grid; gap: 8px; }
+.item { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border); }
+.item .words { flex: 1; min-width: 0; }
+.item b { font-size: 13.5px; font-weight: 600; }
+.item .about { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.item .state { flex: none; font-size: 12px; color: var(--muted); }
+.item .state.problem { color: var(--problem); max-width: 240px; }
+.foot { margin-top: auto; display: flex; gap: 10px; align-items: center; }
+.foot .gap { flex: 1; }
+.foot .said { flex: 1; }
+
+/* An address: as shown, and typed in, with its check at the end. */
+.field { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border); cursor: text; }
+.field:focus-within { border-color: var(--accent); }
+.field input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: 12.5px var(--mono); outline: 0; -webkit-user-select: text; user-select: text; }
+.field input::placeholder { color: var(--muted); opacity: 0.8; }
+.check { flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: var(--accent); color: #fff; }
+.check:disabled { opacity: 0.5; }
+.check svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.under { margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.under.problem { color: var(--problem); }
+/* (The skeleton row a storefront's added from, which a click makes its address: the user's choice.) */
+/* (The row a storefront's added from, under the table's last as a row of its own to come: the
+ * user's choice, 2026-12-31.) */
+table.t.with-add { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 0; }
+.add-row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; height: 56px; margin: 0; padding: 0 16px; border: 1px solid var(--border); border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; background: var(--bg); color: var(--muted); font: inherit; font-size: 13px; text-align: left; }
+.add-row:hover { background: var(--hover); color: var(--text); }
+.add-row .tile { border: 1px dashed light-dark(#c4c4cc, #4a4a50); background: none; color: inherit; box-sizing: border-box; }
+.adding { margin-top: 12px; border-style: dashed; border-color: var(--accent); }
+.side.add { margin-top: 6px; border: 1px dashed light-dark(#c4c4cc, #44444a); color: var(--muted); font-size: 13px; }
+.side.add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+/* Skeletons of what's still to come: a storefront being added (the user's choice, 2026-12-31). */
+.bone { background: light-dark(#e6e6eb, #2c2c30); }
+.bone.line { display: block; height: 11px; border-radius: 6px; }
+.bone.line + .bone.line { margin-top: 9px; }
+.bone.name { width: 38%; height: 20px; }
+.bone.about { width: 62%; }
+.bone.label { width: 90px; height: 9px; margin-bottom: 12px; }
+.bone.short { width: 28%; height: 12px; }
+.bone.long { width: 58%; }
+.bone.button-bone { flex: none; display: block; width: 130px; height: 30px; border-radius: 8px; }
+.bone.button-bone.small { width: 70px; height: 28px; }
+.tile.bone { background: light-dark(#e6e6eb, #2c2c30); }
+.side.add[aria-current=true] { border-style: solid; border-color: transparent; background: var(--chosen); color: var(--text); }

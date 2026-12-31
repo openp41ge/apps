@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter};
 pub const PLAYGROUND: &str = "playground";
 /// The kinds of card a type can offer, besides web pages and threads.
 /// (The app's own, and every installed extension's, before code.)
-pub fn kinds() -> Vec<String> { ["pdf", "note", "table"].iter().map(|s| s.to_string()).chain(crate::extension::kinds()).chain(Some("code".into())).collect() }
+pub fn kinds() -> Vec<String> { ["pdf", "note", "table"].iter().map(|s| s.to_string()).chain(crate::extension::card_kinds()).chain(Some("code".into())).collect() }
 /// Whether a card's own data, kept in its tab's folder, goes with it to another tab (a code card's,
 /// an extension's), rather than a file every tab shares.
 fn own_data(kind: &str) -> bool { kind == "code" || crate::extension::is_kind(kind) }

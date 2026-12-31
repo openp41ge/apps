@@ -55,6 +55,10 @@
   <!-- A thread card's: everything the tab's manager and its sub agents were given, decided and wrote. -->
   <div class="sep" id="record-sep" hidden></div>
   <div class="row item" id="record" hidden><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="label">What the manager did…</span></div>
+  <!-- A kind of card being made in this tab: moved to Made on this Mac (maker.rs, the user's choice,
+       2026-12-31). -->
+  <div class="sep" id="share-sep" hidden></div>
+  <div class="row item" id="share" hidden><svg viewBox="0 0 24 24"><path d="M4 13v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6"/><path d="M12 15V4M8 8l4-4 4 4"/></svg><span class="label">Move to Made on this Mac…</span></div>
   <div class="sep" id="find-sep" hidden></div>
   <div class="row item" id="find" hidden><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span class="label">Find…</span><span class="key">⌘F</span></div>
 </div>
@@ -75,6 +79,7 @@ listen('menu-state', ({ payload }) => {
   const pdf = state.pdf;
   for (const id of ['find', 'find-sep']) document.getElementById(id).hidden = !pdf;
   for (const id of ['record', 'record-sep']) document.getElementById(id).hidden = !state.thread;
+  for (const id of ['share', 'share-sep']) document.getElementById(id).hidden = !state.building;
   document.getElementById('layouts').hidden = !pdf || pdf.pages < 2;
   document.getElementById('book').hidden = !pdf || pdf.pages < 3;
   for (const id of ['single', 'two', 'book']) document.getElementById(id).classList.toggle('on', pdf?.layout === id);
@@ -88,6 +93,7 @@ document.getElementById('level').addEventListener('click', () => act('zoom-reset
 for (const id of ['single', 'two', 'book']) document.getElementById(id).addEventListener('click', () => act(`layout-${id}`));
 document.getElementById('find').addEventListener('click', () => act('find'));
 document.getElementById('record').addEventListener('click', () => act('record'));
+document.getElementById('share').addEventListener('click', () => act('share'));
 addEventListener('keydown', (event) => {
   if (event.metaKey && event.key === 'f' && state?.pdf) { event.preventDefault(); act('find'); }
   if (event.key === 'Escape') close();

@@ -25,10 +25,6 @@ static LOCK: Mutex<()> = Mutex::new(());
 fn root(app: &AppHandle) -> Option<PathBuf> { crate::store_dir(app).map(|d| d.join("storefronts")) }
 /// The built-in storefront's tree, written by extension.rs as the app starts.
 pub fn builtin_tree(app: &AppHandle) -> Option<PathBuf> { root(app).map(|r| r.join(BUILTIN).join("tree")) }
-/// What the built-in storefront calls itself, in its storefront.json.
-pub fn builtin_name() -> String {
-  extension::BUNDLED.iter().find(|(p, _)| *p == "storefront.json").and_then(|(_, b)| serde_json::from_slice::<Value>(b).ok()).and_then(|v| v["name"].as_str().map(String::from)).filter(|n| !n.trim().is_empty()).map(|n| n.chars().take(40).collect()).unwrap_or_else(|| "Store".into())
-}
 
 /// Where the built-in storefront's repository is (its storefront.json's `address`).
 fn builtin_address() -> Option<String> {
@@ -73,7 +69,7 @@ fn host(id: &str, folder: &str) -> String { format!("p-{id}-{folder}").to_ascii_
 #[tauri::command]
 pub fn storefronts(app: AppHandle) -> Vec<Value> {
   let mut all = Vec::new();
-  // (What's made on this Mac first after the built-in one: maker.rs.)
+  // (What's made on this Mac: maker.rs.)
   let made = json!({ "id": crate::maker::FROM, "name": MADE_HERE, "builtin": true, "local": true });
   for id in ids(&app) {
     let Ok(t) = tree(&app, &id) else { continue };
@@ -82,8 +78,9 @@ pub fn storefronts(app: AppHandle) -> Vec<Value> {
     c["builtin"] = json!(id == BUILTIN);
     c["from"] = registered(&app).iter().find(|s| s["id"] == id.as_str()).map(|s| s["from"].clone()).unwrap_or(Value::Null);
     all.push(c);
-    if id == BUILTIN { all.push(made.clone()); }
   }
+  // (Made on this Mac first, then the built-in one: the user's choice, 2026-12-31.)
+  all.insert(0, made);
   all
 }
 
@@ -245,6 +242,41 @@ pub fn storefront_refresh(app: AppHandle, id: String) -> Result<(), String> {
   keep(&app, &all)?;
   let _ = app.emit("storefronts-changed", ());
   Ok(())
+}
+
+/// Gives a storefront a new address (the user's choice, 2026-12-31: a storefront edited, from the
+/// Stores tab): downloaded again from there, and only if it's a storefront, in place of what it had;
+/// what's installed from it stays, its updates from the new address.
+#[tauri::command(async)]
+pub fn storefront_readdress(app: AppHandle, id: String, from: String) -> Result<Value, String> {
+  if id == BUILTIN || id == crate::maker::FROM { return Err("that storefront is built in".into()); }
+  let from = crate::repo::checked(&from)?;
+  let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+  let mut all = registered(&app);
+  let at = all.iter().position(|s| s["id"] == id.as_str()).ok_or("there’s no such storefront")?;
+  if all[at]["from"] == from.as_str() { return Ok(all[at].clone()); }
+  if all.iter().any(|s| s["from"] == from.as_str()) { return Err("another storefront has that address".into()); }
+  let r = root(&app).ok_or("there’s no data folder")?;
+  let (dir, made, was) = (r.join(&id), r.join(format!("{id}.new")), r.join(format!("{id}.was")));
+  let _ = fs::remove_dir_all(&made);
+  fs::create_dir_all(&made).map_err(|e| e.to_string())?;
+  let got = (|| {
+    crate::repo::run(crate::repo::git().args(["clone", "--bare", "--quiet", "--"]).arg(&from).arg(made.join("git")))?;
+    let commit = checkout(&made)?;
+    if !made.join("tree").join("storefront.json").is_file() { return Err("it isn’t a storefront: there’s no storefront.json at its root".to_string()); }
+    Ok(commit)
+  })();
+  let commit = match got { Ok(c) => c, Err(e) => { let _ = fs::remove_dir_all(&made); return Err(e); } };
+  // (Swapped in whole: the old clone set aside until the new one's in its place.)
+  let _ = fs::remove_dir_all(&was);
+  fs::rename(&dir, &was).map_err(|e| e.to_string())?;
+  if let Err(e) = fs::rename(&made, &dir) { let _ = fs::rename(&was, &dir); return Err(e.to_string()); }
+  let _ = fs::remove_dir_all(&was);
+  all[at]["from"] = json!(from);
+  all[at]["commit"] = json!(commit);
+  keep(&app, &all)?;
+  let _ = app.emit("storefronts-changed", ());
+  Ok(all[at].clone())
 }
 
 /// Takes a storefront away, after asking: its clone and tree. What was installed from it stays

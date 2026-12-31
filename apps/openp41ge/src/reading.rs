@@ -277,13 +277,16 @@ impl Desk {
     // Every extension's tools, as its manifest declares them (extension.rs): its cards read and
     // changed, if the tab has some, and new ones made.
     let has = |kind: &str| self.every || self.documents.iter().any(|d| d.1.kind == kind);
-    all.extend(crate::extension::tool_list(&has, self.deciding, &self.kept_in("others"), &summary));
+    all.extend(crate::extension::tool_list(&has, self.deciding, &self.kept_in("others"), &summary, &self.tab, self.every));
     // In a topic, an answer worth keeping is offered as a card of its own, for the user to keep with
     // a click (the user's choice, 2026-12-22).
     if !self.deciding && self.topic().is_some() { all.push(tool("offer_card", "Offers the user a button under your reply that keeps something as a Markdown card of this topic's own, when they click it. Use it, once, when your answer is worth keeping in the topic, such as an explanation of what they asked about; not when they've asked you to make one (then use new_markdown), nor for small talk.", json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it, standing on its own as a card: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
     if !self.deciding && (self.every || self.topic().is_some()) { all.push(tool("rename_topic", "Renames this topic, as its tab and the user's Home show it. Only when the user asks for it to be renamed, or for a name.", json!({ "name": { "type": "string", "description": "Its new name, in a few words" } }))); }
     if !self.deciding { all.push(tool("new_markdown", &format!("Makes a new Markdown document, kept {}. Only when they asked for something to keep as a document of its own.", self.kept_in("others")), json!({ "name": { "type": "string", "description": "What it's called, in a few words, without .md" }, "markdown": { "type": "string", "description": "All of it: headings, lists, tables, links and code as they need. No pictures or HTML" } }))); }
-    // (Only those its tab's type can make.)
+    // A new kind of card, made in this tab only (maker.rs; the user's choices, 2026-12-31).
+    if !self.deciding { all.extend(self.making_tools()); }
+    // (Only those its tab's type can make: a type's kinds are chosen in Settings only, the user's rule,
+    // 2026-12-31.)
     if let Some(makes) = &self.makes { all.retain(|t| makes_kind(t["name"].as_str().unwrap_or("")).is_none_or(|k| makes.iter().any(|m| *m == k))); }
     // (Each maker can name an empty card of its kind to fill.)
     for t in &mut all {
@@ -296,6 +299,83 @@ impl Desk {
     if self.earlier.is_some() { all.push(tool("earlier_messages", "The earlier messages of this conversation that were left out of what you were told.", json!({}))); }
     all
   }
+  /// The tools a new kind of card is made with, in this tab only, and changed, its changes taking
+  /// effect straight away, as its card in the tab shows (the user's choices, 2026-12-31).
+  fn making_tools(&self) -> Vec<Value> {
+    let ours: Vec<String> = crate::extension::installed().into_iter().filter(|e| e.tab.as_deref() == Some(self.tab.as_str())).map(|e| e.id).collect();
+    // (And those made on this Mac, changed as drafts: the user's choice, 2026-12-31.)
+    let shared = crate::maker::shared_ids();
+    let either: Vec<String> = ours.iter().chain(shared.iter()).cloned().collect();
+    // (A new kind is built only in a Playground, which takes any kind: a tab of a type has only the kinds
+    // chosen for its type in Settings, never one of its own: the user's rule, 2026-12-31.)
+    let mut all = Vec::new();
+    // (None in a tab of a type: changing a kind made on this Mac opens its draft's card, which isn't one
+    // of the type's kinds either.)
+    if self.makes.is_some() && !self.every { return all; }
+    if self.makes.is_none() || self.every { all.push(json!({ "name": "new_extension", "description": "Makes a new kind of card for openp41ge, which the user asked for, in this tab only: written to the tab's folder and offered in this tab's card bar at once, and a card of it, showing its sample data, opened in the tab. Changes to it, with change_extension, take effect straight away, its cards reloading. Says how its card went when it was tried: fix what went wrong. Its files: extension.json (id local.<kind>, name, version, \"app\": 1, card, icon (its own picture file, such as icon.svg; left out, openp41ge's is shown), data: { kind, ext, letter, called, plural }, tools, asks: []), its card's page (card.html, with its scripts and styles as files of their own: nothing inline, no network), tools.js if it has AI tools (each tool named a verb and _<kind>, saying whether it does read, change or make, and run: the function in tools.js it calls), and sample.json, the data its first card shows. The card's page imports { card, row } from '/_app/1/card.js': await card.data() is its data; card.on('library-changed', f) when it changes. tools.js exports each run function (given its data, then each input, in order; a change gives back { data }), and words(data) and size(data), saying it in words.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["files"], "properties": {
+      "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "By path: each file's whole text" } } } })); }
+    if either.is_empty() && !self.every { return all; }
+    let enumed = |ids: &Vec<String>| if self.every { json!({ "type": "string", "description": "The extension's id, such as local.habits" }) } else { json!({ "type": "string", "enum": ids, "description": "The extension's id" }) };
+    let which = enumed(&either);
+    let here = enumed(&ours);
+    all.push(json!({ "name": "read_extension", "description": "A kind of card being made in this tab, or one made on this Mac, as its files (one made on this Mac as its newest draft has it): without a path, its folder, every file's path and size, its versions, then extension.json and its card's page in full; with one, that file. The user or another agent may have changed its files since: read it before changing it.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["extension"], "properties": { "extension": which, "path": { "type": "string", "description": "One file to read, such as card.js. Left out, every file listed and the main ones given" } } } }));
+    all.push(json!({ "name": "change_extension", "description": "Changes a kind of card: files written whole (or taken out, as null), the rest staying as they are; its id stays as it is. One being made in this tab changes straight away, kept as a new version: its cards in the tab reload, and it says how they went: fix what went wrong. One made on this Mac is used in other tabs, so the change is its next draft, opened in its card in this tab for the user to try and accept or discard: say so, and don't change it again unless asked.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["extension", "files", "summary"], "properties": { "extension": which,
+      "files": { "type": "object", "additionalProperties": { "type": ["string", "null"] }, "description": "By path, such as card.js: each file's whole new text, or null to take it out" },
+      "summary": { "type": "string", "description": "What's changed, in a few words, for its list of versions" } } } }));
+    // (These two only for those being made in this tab.)
+    if ours.is_empty() && !self.every { return all; }
+    all.push(json!({ "name": "try_extension", "description": "Loads a kind of card being made in this tab again in its cards, and says how they went: what went wrong in each, or that it showed with nothing wrong. For after its files were changed outside, or to look again.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["extension"], "properties": { "extension": here } } }));
+    all.push(json!({ "name": "restore_extension", "description": "Puts a kind of card being made in this tab back as it was at one of its versions (read_extension lists them), kept as a new version. Only when the user asks to go back.", "inputSchema": { "type": "object", "additionalProperties": false, "required": ["extension", "version"], "properties": { "extension": here, "version": { "type": "integer", "minimum": 1 } } } }));
+    all
+  }
+  /// What a making tool does (`making_tools`): what the AI's told, and what's said of it.
+  fn making(&self, app: &AppHandle, name: &str, asked: &Value) -> Result<(Vec<Part>, Option<Value>), String> {
+    if self.tab.is_empty() { return Err("there’s no tab to make it in".into()); }
+    if self.makes.is_some() { return Err("kinds of card are built and changed only in a Playground tab: a tab of a type has only the kinds chosen for its type in Settings".into()); }
+    let id = asked["extension"].as_str().unwrap_or("").trim();
+    let tab = self.tab.as_str();
+    // (What the thread says it did, by the extension's name: thread.js's extLines.)
+    let called = crate::extension::by_id(id).and_then(|e| e.manifest["name"].as_str().map(String::from)).unwrap_or_else(|| id.to_string());
+    let did = |what: &str| Some(json!({ "what": what, "kind": "extension", "title": called }));
+    match name {
+      "new_extension" => {
+        let (id, kind, called) = crate::maker::make_in_tab(app, tab, &asked["files"])?;
+        let (doc, card) = crate::library::new_of(app, &kind, &called, &crate::maker::sample_in_tab(app, tab, &id), self.topic(), tab)?;
+        let _ = app.emit("card-made", json!({ "tab": tab, "kind": kind, "doc": doc, "name": card }));
+        let went = crate::maker::how_it_went(app, tab, &id);
+        Ok((vec![Part::Text(format!("{} ({id}) is made, in this tab only: its “{kind}” cards are offered in this tab, and a card of it, {}, showing its sample data, is open in the tab. Changes to it with change_extension take effect straight away.\nWhen it was tried: {went}", json!(called), json!(card)))], Some(json!({ "what": "make", "kind": kind, "title": card, "doc": doc, "links": [] }))))
+      }
+      "read_extension" | "change_extension" if crate::maker::shared_ids().iter().any(|s| s == id) => {
+        if name == "read_extension" { return Ok((vec![Part::Text(crate::maker::read_shared(app, tab, id, asked["path"].as_str())?)], did("read"))); }
+        let why: String = asked["summary"].as_str().unwrap_or("").trim().chars().take(200).collect();
+        let (doc, called) = crate::maker::change_shared(app, tab, id, &asked["files"], if why.is_empty() { "Changed" } else { &why }, &self.who.thread)?;
+        let _ = app.emit("card-made", json!({ "tab": tab, "kind": crate::maker::KIND, "doc": doc, "name": called }));
+        Ok((vec![Part::Text(format!("It’s written as {}’s next draft, not yet used anywhere: its card in this tab shows the draft, tried against its sample data, for the user to accept (which installs it, for every tab it’s offered in) or discard.", json!(called)))], Some(json!({ "what": "change", "kind": crate::maker::KIND, "doc": doc }))))
+      }
+      "read_extension" => {
+        let mut said = crate::maker::read_in_tab(tab, id, asked["path"].as_str())?;
+        if asked["path"].as_str().is_none_or(str::is_empty) {
+          let v = crate::maker::versions_in_tab(app, tab, id)?;
+          said = format!("{said}\n\nIts versions, newest first: {}", v.iter().take(12).map(|v| format!("{} {}", v["version"], v["why"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("; "));
+        }
+        Ok((vec![Part::Text(said)], did("read")))
+      }
+      "change_extension" | "restore_extension" => {
+        if name == "change_extension" {
+          let why: String = asked["summary"].as_str().unwrap_or("").trim().chars().take(200).collect();
+          crate::maker::change_in_tab(app, tab, id, &asked["files"], if why.is_empty() { "Changed" } else { &why })?;
+        } else {
+          crate::maker::restore_in_tab(app, tab, id, asked["version"].as_u64().ok_or("“version” should be a version’s number")?)?;
+        }
+        let went = crate::maker::how_it_went(app, tab, id);
+        Ok((vec![Part::Text(format!("It’s changed, straight away, as a new version: its cards in the tab have loaded again.\n{went}"))], did(if name == "restore_extension" { "restore" } else { "change" })))
+      }
+      _ => {
+        crate::extension::rebuilt(app, id);
+        Ok((vec![Part::Text(crate::maker::how_it_went(app, tab, id))], did("try")))
+      }
+    }
+  }
   /// Does what a tool asks, giving what the AI's told, and what to say of it to the user.
   pub fn call(&self, app: &AppHandle, name: &str, asked: &Value) -> Result<(Vec<Part>, Option<Value>), String> {
     // (An agent outside the app is told every tool, so it's asked here what its tab can make.)
@@ -304,6 +384,10 @@ impl Desk {
       if !makes.iter().any(|m| *m == kind) { return Err(format!("this tab’s type doesn’t make {} cards: nothing was made", match kind.as_str() { "note" => "Markdown", "table" => "table", "code" => "code", _ => ext.as_ref().map_or("those", |t| t.called.as_str()) })); }
     }
     if name == "earlier_messages" { return Ok((vec![Part::Text(self.earlier.clone().ok_or("there are none")?)], None)); }
+    if matches!(name, "new_extension" | "read_extension" | "change_extension" | "try_extension" | "restore_extension") {
+      if self.deciding && name != "read_extension" { return Err("this conversation is about one suggestion, which the user decides on".into()); }
+      return self.making(app, name, asked);
+    }
     if name == "change_suggestion" {
       let wording = asked["wording"].as_str().ok_or("“wording” should be the whole passage as it would be")?.trim();
       crate::suggest::revise(app, &self.who.thread, wording)?;

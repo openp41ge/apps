@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Extensions</title>
+<link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="buttons.css">
+<link rel="stylesheet" href="split.css">
+<style>
+  .t th:nth-child(1) { width: 44%; } .t th:nth-child(2) { width: 24%; } .t th:nth-child(3) { width: 16%; } .t th:nth-child(4) { width: 16%; }
+  #side { display: contents; }
+  #none { margin-top: 20px; }
+  .boxes:has(#d-versions-box:not([hidden])) { grid-template-columns: 1fr; }
+  .item .when { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<!-- The Extensions tab (the user's choices, 2026-12-31: every installed extension in one place, to
+     manage, update and open in its store; a table of them, and one chosen beside the rest). -->
+<main id="table">
+  <div class="top">
+    <div><h1>Extensions</h1></div>
+    <button class="button" id="refresh">Check for Updates</button>
+    <button class="button" id="stores">Open Stores</button>
+  </div>
+  <table class="t" id="t">
+    <thead><tr><th scope="col">Extension</th><th scope="col">Store</th><th scope="col">Version</th><th scope="col" aria-label="Update"></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="banner" id="banner" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><div class="words" id="banner-words"></div><button class="button go" id="update-all">Update All</button></div>
+  <div class="box quiet" id="none" hidden>Nothing’s installed yet. Open Stores to find kinds of card to install.</div>
+  <p class="under" id="said" hidden></p>
+</main>
+<div id="split" hidden>
+  <nav aria-label="Installed extensions">
+    <button class="back" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>All Extensions</button>
+    <div id="side"></div>
+  </nav>
+  <div id="detail">
+    <div class="detail">
+      <div class="head"><div class="tile big" id="d-tile"></div><div class="words"><div class="name" id="d-name"></div><div class="sub" id="d-sub"></div></div><button class="button go" id="d-update" hidden></button></div>
+      <div class="box quiet" id="d-state" hidden></div>
+      <div class="boxes">
+        <section class="box" id="d-about-box"><h2>What it does</h2><div id="d-about"></div></section>
+        <!-- One being built in a tab: its versions, each to go back to (the user's choice, 2026-12-31). -->
+        <section class="box" id="d-versions-box" hidden><h2>Versions</h2><div class="list" id="d-versions"></div></section>
+        <section class="box"><h2>What it asks for</h2><div id="d-asks"></div></section>
+      </div>
+      <div class="foot"><button class="button" id="d-store">Open in Store</button><button class="button" id="d-share" hidden>Move to Made on this Mac…</button><p class="said" id="d-said" hidden></p><span class="gap"></span><button class="button red" id="d-remove">Remove…</button></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="extensions.js"></script>
+</body>
+</html>

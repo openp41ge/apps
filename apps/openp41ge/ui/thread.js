@@ -67,7 +67,7 @@ function choose(list) {
 // What a reply's AI read, in a line or so for each document, from what it did (src/reading.rs).
 function readings(did) {
   const all = new Map();
-  for (const d of (did ?? []).filter((d) => !['draft', 'make', 'suggest', 'revise', 'offer', 'rename', 'ask-repo', 'asked-repo'].includes(d.what))) {
+  for (const d of (did ?? []).filter((d) => d.kind !== 'extension' && !['draft', 'make', 'suggest', 'revise', 'offer', 'rename', 'ask-repo', 'asked-repo'].includes(d.what))) {
     const one = all.get(d.view ?? d.title) ?? { title: d.title, note: d.kind === 'note' || d.kind === 'table' || d.kind === 'diagram' || d.kind === 'codecard', code: d.kind === 'code', files: new Set(), read: new Set(), see: new Set(), find: new Set() };
     all.set(d.view ?? d.title, one);
     if (d.what === 'open') one.opened = true; else if (d.what === 'find') one.find.add(d.text); else if (one.code) { if (d.file) one.files.add(d.file); } else for (let n = d.from; n <= d.to; n++) one[d.what].add(n);
@@ -88,6 +88,8 @@ function readings(did) {
       return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
     }
     const parts = [o.read.size && `read ${ranges(o.read)}`, o.see.size && `looked at ${ranges(o.see)}`, o.find.size && `searched for ${[...o.find].map((t) => `“${t}”`).join(', ')}`].filter(Boolean).join(', ');
+    // (Nothing said of what was read: only that it was.)
+    if (!parts) return `Read “${o.title}”`;
     return `${parts[0].toUpperCase()}${parts.slice(1)} in “${o.title}”`;
   });
 }
@@ -110,6 +112,9 @@ function draftLine(d) {
   return box;
 }
 // A Markdown document it made, with the way to it while it's kept.
+// A kind of card it read, changed, tried or put back (reading.rs's making tools), once each, by name.
+const EXT_DID = { read: 'Read the files of', change: 'Changed', try: 'Tried', restore: 'Put back an earlier version of' };
+const extLines = (did) => [...new Set((did ?? []).filter((d) => d.kind === 'extension' && EXT_DID[d.what]).map((d) => `${EXT_DID[d.what]} “${d.title ?? 'a kind of card'}”`))];
 const madeNotes = (did) => (did ?? []).filter((d) => d.what === 'make'), madeNote = (d) => `Made “${d.title}”`;
 function noteLine(d) {
   const box = el('div', 'did drafted'), has = library?.documents.some((o) => o.id === d.doc);
@@ -201,7 +206,7 @@ function suggestLines(did) {
   return [box];
 }
 const revised = (did) => [...(did?.some((d) => d.what === 'revise') ? ['Changed the suggested wording'] : []), ...(did ?? []).filter((d) => d.what === 'rename').map((d) => `Renamed the topic “${d.title}”`)];
-const readLines = (did) => [...[...readings(did), ...revised(did)].map((text) => el('div', 'did', text)), ...suggestLines(did), ...draftsIn(did).map(draftLine), ...madeNotes(did).map(noteLine)];
+const readLines = (did) => [...[...readings(did), ...revised(did), ...extLines(did)].map((text) => el('div', 'did', text)), ...suggestLines(did), ...draftsIn(did).map(draftLine), ...madeNotes(did).map(noteLine)];
 const knowLibrary = (now) => { library = now; if (thread) show(thread); };
 listen('library-changed', ({ payload }) => knowLibrary(payload.library));
 invoke('library').then(knowLibrary, () => {});
@@ -644,7 +649,7 @@ function entryOf(e, titles) {
     fold('What it answered', e.refused);
   } else if (e.kind === 'task') {
     line(`Wrote a reply in “${named(e.thread)}”.${e.stopped ? ' It was stopped.' : ''}`);
-    for (const text of [...readings(e.did), ...revised(e.did), ...madeIn(e.did).map((d) => `Made ${d.ids.length} suggestion${d.ids.length === 1 ? '' : 's'} for “${d.title}”`), ...draftsIn(e.did).map(wroteDraft), ...madeNotes(e.did).map(madeNote)]) line(`${text}.`, 'dim');
+    for (const text of [...readings(e.did), ...revised(e.did), ...extLines(e.did), ...madeIn(e.did).map((d) => `Made ${d.ids.length} suggestion${d.ids.length === 1 ? '' : 's'} for “${d.title}”`), ...draftsIn(e.did).map(wroteDraft), ...madeNotes(e.did).map(madeNote)]) line(`${text}.`, 'dim');
     if (e.problem) line(e.problem, 'bad');
     fold('What it was given', e.given);
     fold('What it was told of itself', e.about);

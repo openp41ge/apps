@@ -77,7 +77,8 @@
 
   <h2 id="extensions-title">Extensions</h2>
   <p class="hint">The kinds of card installed, beside web pages and threads, which are the app’s own. Each runs apart, seeing only its own cards.</p>
-  <div class="row"><div class="said"><b id="store-name">Store</b><span id="store-said"></span></div><button class="button" id="store-open">Open</button></div>
+  <div class="row"><div class="said"><b>Stores</b><span id="store-said"></span></div><button class="button" id="store-open">Open Stores</button></div>
+  <div class="row"><div class="said"><b>Installed</b><span>Every extension installed, from every storefront, to update or remove.</span></div><button class="button" id="extensions-open">Open Extensions</button></div>
 
   <h2 id="bar-title">Card bar</h2>
   <p class="hint">Where the bar that shows all your cards, and new ones, is.</p>
@@ -378,16 +379,15 @@ window.__TAURI__.event.listen('tabs-changed', () => { if (!document.activeElemen
 
 // --- Extensions ---------------------------------------------------------------------------------------
 
-// The store, a tab of its own (store.html): here only what it is and a way to it.
+// The Stores tab (stores.html), each storefront opened from it in a tab of its own: here only what
+// they are and a way to them.
 async function lookAtStore() {
-  const front = await invoke('storefront').catch(() => null);
-  if (!front) return;
-  $('store-name').textContent = front.name;
-  const n = front.installed;
-  $('store-said').textContent = `${n === 1 ? 'One' : n} installed. What each does, others to install, and storefronts of your own.`;
-  $('store-open').textContent = `Open ${front.name}`;
+  const all = await invoke('storefronts').catch(() => null);
+  if (!all) return;
+  $('store-said').textContent = `${all.length === 1 ? 'One storefront' : `${all.length} storefronts`}: what each offers, to install, and storefronts of your own to add.`;
 }
-$('store-open').addEventListener('click', () => window.__TAURI__.event.emitTo('main', 'store-open'));
+$('store-open').addEventListener('click', () => window.__TAURI__.event.emitTo('main', 'stores-open'));
+$('extensions-open').addEventListener('click', () => window.__TAURI__.event.emitTo('main', 'extensions-open'));
 
 const look = () => { lookAtStore(); lookAtTypes(); lookAtAis(); lookAtAgents(); lookAtUpdates(); lookAtCode(); if (!$('history').hidden) lookAtHistory(); };
 addEventListener('focus', look);

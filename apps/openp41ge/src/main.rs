@@ -1051,6 +1051,8 @@ fn view_open(app: tauri::AppHandle, label: String, url: String, script: Option<S
       }
     });
   if let Some(script) = script { builder = builder.initialization_script(script); }
+  // (An extension's card says what goes wrong in it: extension.rs's WATCH.)
+  if ext { builder = builder.initialization_script(extension::WATCH); }
   // (A card's head: see-through, so only what it draws past the card shows, its focus line.)
   if clear == Some(true) { builder = builder.transparent(true); }
   // Every card's page says it's Safari, as WebKit's own doesn't (no "Version/… Safari/…"), and
@@ -2679,7 +2681,8 @@ fn update_restart(app: tauri::AppHandle) {
 fn new_cards() -> Vec<(String, String)> {
   let own = |k: &str, n: &str| (k.to_string(), n.to_string());
   let mut all = vec![own("web", "Web"), own("pdf", "PDF"), own("note", "Markdown"), own("table", "Table")];
-  all.extend(extension::installed().iter().filter_map(|e| Some((e.manifest["data"]["kind"].as_str()?.to_string(), e.manifest["name"].as_str()?.to_string()))));
+  // (Not the maker's, made in the Extensions tab, never a card of its own: maker.rs.)
+  all.extend(extension::installed().iter().filter(|e| e.id != maker::ID).filter_map(|e| Some((e.manifest["data"]["kind"].as_str()?.to_string(), e.manifest["name"].as_str()?.to_string()))));
   all.extend([own("code", "Code"), own("thread", "Thread")]);
   all
 }
@@ -2696,12 +2699,15 @@ fn make_menu(app: &tauri::AppHandle, first: bool) -> tauri::Result<()> {
   let quit = MenuItem::with_id(app, "quit", format!("Quit {NAME}"), true, Some("CmdOrCtrl+Q"))?;
   let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
   // (The store's tab, named by its storefront: extension.rs.)
-  let store = MenuItem::with_id(app, "store", storefront::builtin_name().as_str(), true, None::<&str>)?;
+  // (The Stores tab, each storefront opened from it in a tab of its own: bar.html.)
+  let store = MenuItem::with_id(app, "store", "Stores", true, None::<&str>)?;
+  // (The Extensions tab, where the person's AI makes them: maker.rs.)
+  let made = MenuItem::with_id(app, "extensions", "Extensions", true, None::<&str>)?;
   let updates = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;
   let sep = || PredefinedMenuItem::separator(app);
   let about = tauri::menu::AboutMetadata { name: Some(NAME.into()), ..Default::default() };
   let app_menu = Submenu::with_items(app, NAME, true, &[
-    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?, &settings, &store, &sep()?,
+    &PredefinedMenuItem::about(app, Some(&format!("About {NAME}")), Some(about))?, &updates, &sep()?, &settings, &store, &made, &sep()?,
     &PredefinedMenuItem::hide(app, Some(&format!("Hide {NAME}")))?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
     &quit,
   ])?;
@@ -2730,7 +2736,8 @@ fn make_menu(app: &tauri::AppHandle, first: bool) -> tauri::Result<()> {
     id if id.starts_with("new-card-") => { let _ = app.emit_to("main", "new-card", json!({ "type": &id["new-card-".len()..] })); }
     "quit" => ask_quit(app.clone()),
     "settings" => { let _ = app.emit_to("main", "settings-open", ()); }
-    "store" => { let _ = app.emit_to("main", "store-open", ()); }
+    "store" => { let _ = app.emit_to("main", "stores-open", ()); }
+    "extensions" => { let _ = app.emit_to("main", "extensions-open", ()); }
     "check-updates" => check_for_updates(app),
     id if id.starts_with("convert-topic:") => { let _ = app.emit_to("main", "tab-convert", json!({ "tab": &id["convert-topic:".len()..], "to": "topic" })); }
     id if id.starts_with("tab-type:") => { if let Some((tab, to)) = id["tab-type:".len()..].split_once(':') { let _ = app.emit_to("main", "tab-convert", json!({ "tab": tab, "to": to })); } }
@@ -2749,7 +2756,7 @@ fn main() {
     .plugin(tauri_plugin_updater::Builder::new().build())
     // Extensions' pages (extension.rs), each from an address of its own.
     .register_uri_scheme_protocol(extension::SCHEME, |ctx, request| extension::serve(ctx.app_handle(), &request))
-    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, tabs::tabs_kept, tabs::tab_keep, tabs::tab_retype, tabs::tab_rename, tabs::tab_delete, tabs::tab_types, tabs::tab_type_save, tabs::tab_type_delete, tabs::tab_type_counts, tabs::ask_sure, tabs::ask_choice, tabs::card_move, tabs::thread_home, tabs::card_copy, new_tab_menu, extension::extensions, storefront::storefront, storefront::storefronts, storefront::storefront_add, storefront::storefront_refresh, storefront::storefront_remove, storefront::store_page, storefront::extension_install, storefront::extension_remove, extension::store_welcome, extension::store_welcomed, extension::extension_call, extension::extension_listen, extension_tell, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
+    .invoke_handler(tauri::generate_handler![threads::ais, threads::threads_list, threads::thread_title, card_link_ask, card_link_gone, tabs::tabs_kept, tabs::tab_keep, tabs::tab_retype, tabs::tab_rename, tabs::tab_delete, tabs::tab_types, tabs::tab_type_save, tabs::tab_type_delete, tabs::tab_type_counts, tabs::ask_sure, tabs::ask_choice, tabs::card_move, tabs::thread_home, tabs::card_copy, new_tab_menu, extension::extensions, storefront::storefront, storefront::storefronts, storefront::storefront_add, storefront::storefront_refresh, storefront::storefront_remove, storefront::storefront_readdress, maker::extension_share, maker::extension_builds, maker::extension_build_restore, maker::extension_build_remove, storefront::store_page, storefront::extension_install, storefront::extension_remove, extension::store_welcome, extension::store_welcomed, extension::extension_call, extension::extension_listen, extension_tell, manager::thread_cards, manager::thread_tab, manager::thread_tab_ai, manager::thread_get, manager::thread_send, manager::thread_retry, manager::thread_stop, manager::thread_cancel, manager::thread_delete, manager::threads_about, manager::thread_offer_take, manager::thread_repo_decide, manager::thread_record, reading::card_answer, agent::agent_answer, connect::agents_list, connect::agent_connect, suggest::suggestions, suggest::suggestions_with, suggest::suggestions_open, suggest::threads_stand, suggest::suggestion_decide, links_ready, open_link, update_restart, update_track, set_update_track, update_go_back, update_check, ask_quit, doc_bytes, doc_info, library::library, library::library_change, library::note_read, library::table_read, code::code_read, code::code_draft, code::code_levels, code::code_cards, repo::repos, repo::repo_again, repo::repo_branches, repo::repo_commits, repo::repo_latest, tidy::tidy_state, tidy::tidy_forget, tidy::tidy_history, library::table_by_hand, topic::topics, topic::topic_make, topic::topic_take, topic::topic_keep, topic::topic_delete, tab_menu, web_cards, log, demo, handles_place, view_open, views_place, view_close, view_focus, view_go, view_history, head_attach, window_radius, window_zoom_info, window_minimize, site_icon, pointer_at, session_save, session_load, snapshot_take, snapshot_read, snapshots_drop, view_zoom, window_focus])
     // openp41ge has one window: closing it (its close button) quits, rather than leaving it running
     // unseen. (⌘W closes a card: see make_menu.)
     .on_window_event(|window, event| {
@@ -2918,7 +2925,8 @@ fn main() {
           // (`answer <n>`: the box that's up says what it says, and its nth button is chosen.)
           #[cfg(all(target_os = "macos", debug_assertions))]
           if let Some(n) = js.strip_prefix("answer ").and_then(|n| n.trim().parse::<usize>().ok()) {
-            let _ = handle.run_on_main_thread(move || unsafe {
+            // (On the main queue, which a box's own loop still runs, as it doesn't the app's.)
+            dispatch2::DispatchQueue::main().exec_async(move || unsafe {
               let app = objc2_app_kit::NSApplication::sharedApplication(objc2_foundation::MainThreadMarker::new_unchecked());
               let Some(window) = app.modalWindow() else { eprintln!("eval drag: no box"); return };
               fn all(view: &objc2_app_kit::NSView, into: &mut Vec<objc2::rc::Retained<objc2_app_kit::NSView>>) { for v in view.subviews() { into.push(v.clone()); all(&v, into); } }

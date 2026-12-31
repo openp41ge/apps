@@ -1,7 +1,9 @@
-// The store's tab (store.html): the storefronts registered (storefront.rs), one shown, its extensions
-// as tiles; one opened, its store page, to install, update or remove it. What it says is the app's,
+// A store's tab (store.html?front=<id>): one storefront registered (storefront.rs), its extensions as
+// tiles; one opened, its store page, to install, update or remove it. What it says is the app's,
 // from each extension's manifest and store.json; only the banner is the extension's own, sandboxed.
-// The tab is named as the storefront shown names itself (the user's choice, 2026-12-29).
+// The tab is named as its storefront names itself (the user's choice, 2026-12-29), and is that
+// storefront's only, never switched to another (the user's choice, 2026-12-31: the Stores tab,
+// stores.html, lists them, each opened in a tab of its own; "Made on this Mac" one of them).
 import { written } from './written.js';
 
 const { invoke } = window.__TAURI__.core;
@@ -9,7 +11,8 @@ const { listen, emitTo } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
 
-let showing = 'openp41ge', front = null, fronts = [], shown = '', opened = null;
+const showing = new URLSearchParams(location.search).get('front') || 'openp41ge';
+let front = null, shown = '', opened = null;
 const say = (id, text, problem = false) => { const p = $(id); if (!p) return; p.textContent = text ?? ''; p.hidden = !text; p.classList.toggle('problem', problem); };
 
 // What a tile says of one: installed, an update, not installed, or why it can't be.
@@ -26,29 +29,21 @@ function state(x) {
 let looks = 0;
 async function look() {
   const mine = ++looks;
-  let [all, got] = await Promise.all([invoke('storefronts').catch(() => []), invoke('storefront', { id: showing }).catch(() => null)]);
-  if (!got && mine === looks) { showing = 'openp41ge'; got = await invoke('storefront', { id: showing }).catch(() => null); }
-  if (mine !== looks || !got) return;
-  [fronts, front] = [all, got];
+  const got = await invoke('storefront', { id: showing }).catch(() => null);
+  if (mine !== looks) return;
+  // (One removed: its tab closes, bar.html.)
+  if (!got) { const all = await invoke('storefronts').catch(() => null); if (all && !all.some((f) => f.id === showing)) emitTo('main', 'store-gone', { storefront: showing }); return; }
+  front = got;
   // (Drawn again only if something's changed.)
-  const now = JSON.stringify([fronts, front]);
+  const now = JSON.stringify(front);
   if (now === shown) return;
   shown = now;
   document.title = front.name;
-  // (The tab keeps the storefront's name while it's Installed that's shown.)
-  if (showing !== 'installed') emitTo('main', 'store-shown', { name: front.name });
+  emitTo('main', 'store-shown', { storefront: showing, name: front.name });
   $('name').textContent = front.name;
   $('summary').textContent = [front.summary, front.publisher && `From ${front.publisher}.`].filter(Boolean).join(' ');
   $('back').textContent = `‹ ${front.name}`;
-  $('fronts').replaceChildren(...fronts.map((f) => {
-    const b = el('button', 'front', f.name);
-    b.setAttribute('aria-pressed', String(f.id === showing));
-    b.addEventListener('click', () => { showing = f.id; say('front-said'); look(); });
-    return b;
-  }), (() => { const b = el('button', 'front', 'Installed'); b.setAttribute('aria-pressed', String(showing === 'installed')); b.addEventListener('click', () => { showing = 'installed'; say('front-said'); look(); }); return b; })(),
-  Object.assign(el('button', 'front', 'Add Storefront…'), { onclick: () => { $('adding').hidden = false; $('address').focus(); } }));
-  $('front-actions').hidden = showing === 'installed' || showing === 'local';
-  $('making').hidden = showing !== 'local';
+  $('front-actions').hidden = showing === 'local';
   $('front-remove').hidden = front.builtin;
   $('tiles').replaceChildren(...front.extensions.map((x) => {
     const tile = el('button', 'tile');
@@ -61,37 +56,18 @@ async function look() {
     tile.addEventListener('click', () => open(x.folder));
     return tile;
   }));
-  if (!front.extensions.length) $('tiles').replaceChildren(el('p', 'hint', showing === 'installed' ? 'Nothing’s installed yet: pick a storefront above.' : showing === 'local' ? 'Nothing’s been made here yet.' : 'There’s nothing in this storefront yet.'));
+  if (!front.extensions.length) $('tiles').replaceChildren(el('p', 'hint', showing === 'local' ? 'Nothing’s been made here yet.' : 'There’s nothing in this storefront yet.'));
   if (opened) open(opened, false);
 }
 
 // --- Adding a storefront, and the one shown's own ------------------------------------------------------
 
-async function add() {
-  const from = $('address').value.trim();
-  if (!from) return $('address').focus();
-  $('add-go').disabled = true;
-  say('front-said', 'Downloading it…');
-  try {
-    const made = await invoke('storefront_add', { from });
-    showing = made.id;
-    $('address').value = '';
-    $('adding').hidden = true;
-    say('front-said');
-    await look();
-  } catch (error) {
-    say('front-said', String(error), true);
-  } finally { $('add-go').disabled = false; }
-}
-$('add-go').addEventListener('click', add);
-$('address').addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); if (e.key === 'Escape') $('add-no').click(); });
-$('add-no').addEventListener('click', () => { $('adding').hidden = true; $('address').value = ''; say('front-said'); });
 $('refresh').addEventListener('click', async () => {
   say('front-said', 'Looking for what’s new…');
   try { await invoke('storefront_refresh', { id: showing }); await look(); const n = front.extensions.filter((x) => x.installed && !x.elsewhere && x.installed !== x.version).length; say('front-said', n ? `${n === 1 ? 'An update' : `${n} updates`} to install.` : 'Everything installed from it is up to date.'); } catch (error) { say('front-said', String(error), true); }
 });
 $('front-remove').addEventListener('click', async () => {
-  try { if (await invoke('storefront_remove', { id: showing })) { showing = 'openp41ge'; say('front-said'); await look(); } } catch (error) { say('front-said', String(error), true); }
+  try { if (await invoke('storefront_remove', { id: showing })) emitTo('main', 'store-gone', { storefront: showing }); } catch (error) { say('front-said', String(error), true); }
 });
 
 // --- One extension's page --------------------------------------------------------------------------
@@ -160,10 +136,16 @@ $('back').addEventListener('click', closeOne);
 
 listen('storefronts-changed', look);
 listen('extensions-changed', look);
-// (A new tab, with an extension card waiting to be filled and a thread to ask the AI in: bar.html.)
-$('make').addEventListener('click', () => emitTo('main', 'maker-new', {}));
+// One extension's page in it (the Extensions tab's Open in Store, through bar.html): asked for as
+// this page starts too, should it have been opened for it.
+listen('store-show', async ({ payload }) => {
+  if (!payload?.folder) return;
+  await look();
+  open(payload.folder);
+});
+emitTo('main', 'store-show-ask', { storefront: showing });
 // (The first run's welcome, until it's put away.)
-invoke('store_welcome').then((shown) => { $('welcome').hidden = !shown; }, () => {});
+invoke('store_welcome').then((shown) => { $('welcome').hidden = !shown || showing !== 'openp41ge'; }, () => {});
 $('welcome-done').addEventListener('click', async () => { $('welcome').hidden = true; await invoke('store_welcomed').catch(() => {}); });
 addEventListener('focus', look);
 look();

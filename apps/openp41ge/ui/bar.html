@@ -67,11 +67,11 @@
   .tab .kind { flex: none; display: grid; place-items: center; width: 16px; margin-left: -3px; }
   .tab .kind svg { width: 14px; height: 14px; fill: none; stroke: var(--kind); stroke-width: 1.8; stroke-linejoin: round; }
   .tab.home { flex: none; width: 36px; min-width: 0; padding: 0; justify-content: center; }
-  .tab.home svg, .tab.settings svg, .tab.store svg { width: 16px; height: 16px; }
+  .tab.home svg, .tab.settings svg, .tab.store svg, .tab.extensions svg { width: 16px; height: 16px; }
   .x-icon { width: 16px; height: 16px; display: block; }
   /* Settings: a gear and its name (the user's choice, 2026-12-19), as wide as they need. */
-  .tab.settings, .tab.store { flex: none; gap: 6px; }
-  .tab.settings .close svg, .tab.store .close svg { width: 11px; height: 11px; }
+  .tab.settings, .tab.store, .tab.extensions { flex: none; gap: 6px; }
+  .tab.settings .close svg, .tab.store .close svg, .tab.extensions .close svg { width: 11px; height: 11px; }
   .tab .close { width: 20px; height: 20px; border-radius: 5px; align-self: center; }
   /* A tab's close button pointed at: a shade apart from its tab's (an inactive tab pointed at is
      --button-active itself, so its button needs one deeper). */
@@ -203,6 +203,7 @@ const ICONS = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
   store: '<svg viewBox="0 0 24 24"><path d="M4 7.5h16l-1.2 12a1.5 1.5 0 0 1-1.5 1.4H6.7a1.5 1.5 0 0 1-1.5-1.4L4 7.5Z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg>',
+  puzzle: '<svg viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 1 1 4 0V6h4a1 1 0 0 1 1 1v4h-1.5a2 2 0 1 0 0 4H19v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 1 0-4 0V20H6a1 1 0 0 1-1-1v-4h1.5a2 2 0 1 0 0-4H5V7a1 1 0 0 1 1-1h4z"/></svg>',
   settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.9l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.9-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.9l-.1.1a1.7 1.7 0 0 0 1.2 2.8h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" stroke-width="1.7"/></svg>',
   full: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
   unfull: '<svg viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
@@ -235,9 +236,10 @@ function newTab({ home = false, page = home ? HOME_VIEW : null, key = newKey(), 
   // (`history`: its cards in the order they were last the active one, the latest last, so ⌘W,
   // closing the active card, makes the one before it active again.)
   const t = { id: newId('t'), cards: [], boxes: {}, order: [], mode: 'focus', zone: 1, full: null, view: null, selected: new Set(), history: [], home, page, key, type, name, used: Date.now() };
-  // (Settings just after Home, the store just after them.)
+  // (Settings just after Home, then Stores, then Extensions; a store's tab with the others.)
   if (page === SETTINGS_VIEW) tabs.splice(tabs.findIndex((o) => o.home) + 1, 0, t);
-  else if (page === STORE_VIEW) tabs.splice(Math.max(tabs.findIndex((o) => o.home), tabs.findIndex((o) => o.page === SETTINGS_VIEW)) + 1, 0, t);
+  else if (page === STORES_VIEW) tabs.splice(Math.max(tabs.findIndex((o) => o.home), tabs.findIndex((o) => o.page === SETTINGS_VIEW)) + 1, 0, t);
+  else if (page === EXTENSIONS_VIEW) tabs.splice(Math.max(tabs.findIndex((o) => o.home), tabs.findIndex((o) => o.page === SETTINGS_VIEW), tabs.findIndex((o) => o.page === STORES_VIEW)) + 1, 0, t);
   else tabs.push(t);
   return t;
 }
@@ -270,34 +272,73 @@ listen('settings-open', openSettings);
 // Settings is, a page of ours (store.html, the view `store`), opened when asked for (the app menu, or
 // Settings' Extensions), with a bag on its tab and the name its storefront gives itself in its
 // repository's storefront.json (extension.rs's `storefront`).
-const STORE_VIEW = 'store';
-let storeMade = false, storeName = 'Store';
-invoke('storefront').then((s) => { storeName = s.name; render(); }).catch(() => {});
-// (The storefront the tab shows, named as it names itself: store.js.)
-listen('store-shown', (event) => { storeName = String(event.payload?.name || 'Store'); render(); });
-async function openStore() {
-  if (!storeMade) {
-    storeMade = true;
-    await invoke('view_open', { label: STORE_VIEW, url: 'store.html', script: null, x: 0, y: TOP, w: 10, h: 10 });
+// The Stores tab (the user's choice, 2026-12-31: "a tab that shows all registered stores and then
+// allows opening each in its own tab"): as Settings is, a page of ours (stores.html, the view
+// `stores`), opened from the app menu, Settings or the Extensions tab, after Settings.
+const STORES_VIEW = 'stores';
+let storesMade = false;
+async function openStores() {
+  if (!storesMade) {
+    storesMade = true;
+    await invoke('view_open', { label: STORES_VIEW, url: 'stores.html', script: null, x: 0, y: TOP, w: 10, h: 10 });
   }
-  const open = tabs.find((t) => t.page === STORE_VIEW);
+  const open = tabs.find((t) => t.page === STORES_VIEW);
   if (open) return showTab(open);
-  const from = activeTab, t = newTab({ page: STORE_VIEW });
+  const from = activeTab, t = newTab({ page: STORES_VIEW });
   t.from = from;
   showTab(t);
 }
-listen('store-open', openStore);
-// Making an extension (maker.rs): a tab of its own, with an extension card waiting for the AI to fill
-// it, and a thread to ask it in.
-listen('maker-new', async () => {
-  if (!EMPTY.extension) return;
-  const t = newTab();
+listen('stores-open', openStores);
+// A store's tab: one storefront's (store.html?front=<id>, the view `store-<id>`), never switched to
+// another (the user's choice, 2026-12-31), "Made on this Mac" (`local`) one of them; with a bag on
+// its tab and the name its storefront gives itself (store.js tells it). Each view is made the first
+// time, then kept out of sight, as Settings' is. (`folder`: one extension's page in it, from the
+// Extensions tab's Open in Store, kept until the page asks for it, should it be loading.)
+const storeView = (id) => `store-${id}`;
+const isStore = (t) => !!t?.page?.startsWith('store-');
+const storeNames = {};
+invoke('storefronts').then((all) => { for (const f of all) storeNames[f.id] = f.name; render(); }).catch(() => {});
+listen('store-shown', ({ payload }) => { if (payload?.storefront) { storeNames[payload.storefront] = String(payload.name || 'Store'); render(); } });
+const storeShow = {};
+listen('store-show-ask', ({ payload }) => { const label = storeView(payload?.storefront); if (storeShow[label]) window.__TAURI__.event.emitTo(label, 'store-show', { folder: storeShow[label] }); delete storeShow[label]; });
+async function openStore(event) {
+  const id = String(event?.payload?.storefront || 'openp41ge'), folder = event?.payload?.folder ?? null;
+  if (!/^[a-z0-9-]+$/i.test(id)) return;
+  const label = storeView(id);
+  if (folder) { storeShow[label] = folder; window.__TAURI__.event.emitTo(label, 'store-show', { folder }); }
+  if (!PAGES.includes(label)) {
+    PAGES.push(label);
+    await invoke('view_open', { label, url: `store.html?${new URLSearchParams({ front: id })}`, script: null, x: 0, y: TOP, w: 10, h: 10 });
+  }
+  const open = tabs.find((t) => t.page === label);
+  if (open) return showTab(open);
+  const from = activeTab, t = newTab({ page: label });
+  t.from = from;
+  t.storefront = id;
   showTab(t);
-  await addCard(t, { kind: EMPTY.extension.kind, title: EMPTY.extension.title });
-  await addCard(t, { kind: 'thread', title: 'New thread card' });
-  render();
-  saveSession();
-});
+}
+listen('store-open', openStore);
+// (One removed, in its own tab: the tab closes.)
+listen('store-gone', ({ payload }) => { const t = tabs.find((o) => o.page === storeView(payload?.storefront)); if (t) closeTab(t); });
+// The Extensions tab (the user's choice, 2026-12-31: "so that we can see and manage all installed
+// extensions in one place. And we can open the relevant store tab for the app and install updates"):
+// as the store is, a page of ours (extensions.html, the view `extensions`), opened from the app
+// menu or Settings, after the store: every extension installed, from every storefront, each with
+// its updates, removed there, or opened in the store.
+const EXTENSIONS_VIEW = 'extensions';
+let extensionsMade = false;
+async function openExtensions() {
+  if (!extensionsMade) {
+    extensionsMade = true;
+    await invoke('view_open', { label: EXTENSIONS_VIEW, url: 'extensions.html', script: null, x: 0, y: TOP, w: 10, h: 10 });
+  }
+  const open = tabs.find((t) => t.page === EXTENSIONS_VIEW);
+  if (open) return showTab(open);
+  const from = activeTab, t = newTab({ page: EXTENSIONS_VIEW });
+  t.from = from;
+  showTab(t);
+}
+listen('extensions-open', openExtensions);
 // A link from outside (another app, or Home): always a new tab, with a web card of it (the
 // user's rule: never into a tab already open; a link dragged into a tab is a card there).
 async function openLink(url) {
@@ -356,14 +397,16 @@ function takeExtensions(all) {
   extensionsKnown = all;
   extKindsTaken = all.map((e) => e.kind);
   for (const e of all) {
-    EMPTY[e.kind] = { kind: `${e.kind}s`, page: 'documents.html', at: { of: e.kind }, title: e.plural };
     if (e.icon) ICONS[`x-${e.kind}`] = `<img class="x-icon" src="${encodeURI(e.icon)}" alt="">`;
     // (The diagram keeps the glyph the app drew for it.)
     GLYPH[e.kind] = GLYPH[`${e.kind}s`] = ICONS[e.kind] ? e.kind : e.icon ? `x-${e.kind}` : 'card';
+    // (The maker's isn't a card offered, though its cards show its icon: maker.rs.)
+    if (e.app) continue;
+    EMPTY[e.kind] = { kind: `${e.kind}s`, page: 'documents.html', at: { of: e.kind }, title: e.plural };
     // (In the order Rust's new_cards has them: the app's, each extension's, then code and threads.)
     const { code, thread, ...before } = NEW_CARDS;
     NEW_CARDS = { ...before, [e.kind]: `${e.name} card`, code, thread };
-    LISTS[e.kind] = { name: e.plural, icon: GLYPH[e.kind] };
+    LISTS[e.kind] = { name: e.plural, icon: GLYPH[e.kind], ...(e.icon && !ICONS[e.kind] && { img: e.icon }) };
   }
 }
 // An app page of a kind an extension has taken (`diagram.html?…`, as lists and cards kept from
@@ -1096,7 +1139,8 @@ function placeViews(t, { frames }) {
   if (first) requestAnimationFrame(() => { const latest = pendingPlaces, window = pendingWindow; pendingPlaces = pendingWindow = null; invoke('views_place', { places: latest, window }); });
 }
 
-const PAGES = [HOME_VIEW, SETTINGS_VIEW, STORE_VIEW];
+// (And each store's tab's, as it's made: openStore.)
+const PAGES = [HOME_VIEW, SETTINGS_VIEW, STORES_VIEW, EXTENSIONS_VIEW];
 // The Home tab showing, or Settings: its page over the whole board (to the window's rounded bottom corners),
 // every card hidden, and nothing of the board's (focus zone bars, foot, overlay).
 function drawPage(page) {
@@ -1289,6 +1333,16 @@ async function reopen(r, topic = null) {
   if (focusedCard) invoke('view_focus', { label: cardOf(focusedCard).view });
 }
 listen('home-reopen', ({ payload }) => reopenSaved(payload.key));
+// One being built in a tab removed (maker.rs): its cards there close, as nothing shows them now.
+listen('extension-build-removed', ({ payload }) => {
+  const t = tabs.find((o) => o.key === payload.tab);
+  if (!t) return;
+  for (const c of t.cards.filter((c) => c.kind === payload.kind)) removeCard(t, c);
+  render();
+  saveSession();
+});
+// A tab shown by its key (the Extensions tab's, for one being built in it): open, or opened again.
+listen('tab-show', ({ payload }) => { const t = tabs.find((o) => o.key === payload.key); if (t) showTab(t); else reopenSaved(payload.key); });
 // One put away, deleted from Home once the user's agreed there (tabs.rs): its threads and its cards'
 // own data with it, and its cards' pictures.
 listen('home-forget', async ({ payload }) => {
@@ -1442,7 +1496,10 @@ async function readTypes() { try { tabTypes = await invoke('tab_types'); } catch
 const tabType = (id) => tabTypes.find((o) => o.id === id) ?? tabTypes[0];
 const typeName = (id) => tabType(id)?.name ?? 'Playground';
 // The cards a tab's type lets it make: web pages and threads always (the user's choice, 2026-12-29).
-const offers = (t) => ['web', ...(t && !t.page ? tabType(t.type)?.cards ?? [] : Object.keys(NEW_CARDS)), 'thread'];
+// (A kind of card being made in a tab is offered in that tab only, and only in a Playground: a tab of a
+// type has only the kinds chosen for it in Settings, the user's rule, 2026-12-31. maker.rs.)
+const ownKinds = (t) => extensionsKnown.filter((e) => e.tab && e.tab === t?.key).map((e) => e.kind);
+const offers = (t) => ['web', ...(t && !t.page ? [...(tabType(t.type)?.cards ?? []), ...(t.type === 'playground' ? ownKinds(t) : [])] : Object.keys(NEW_CARDS).filter((k) => !extensionsKnown.some((e) => e.kind === k && e.tab))), 'thread'];
 async function openTopic(id) {
   const open = tabs.find((t) => t.key === id);
   if (open) return showTab(open);
@@ -1482,11 +1539,11 @@ function drawTabs() {
     }
     const close = el('span', 'close', ICONS.close);
     close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
-    if (t.page === SETTINGS_VIEW || t.page === STORE_VIEW) {
-      const store = t.page === STORE_VIEW;
-      node.classList.add(store ? 'store' : 'settings');
-      node.innerHTML = store ? ICONS.store : ICONS.settings;
-      node.append(Object.assign(el('span', 'title'), { textContent: store ? storeName : 'Settings' }), close);
+    if (t.page === SETTINGS_VIEW || t.page === STORES_VIEW || t.page === EXTENSIONS_VIEW || isStore(t)) {
+      const is = isStore(t) || t.page === STORES_VIEW ? 'store' : t.page === EXTENSIONS_VIEW ? 'extensions' : 'settings';
+      node.classList.add(is);
+      node.innerHTML = ICONS[{ store: 'store', extensions: 'puzzle', settings: 'settings' }[is]];
+      node.append(Object.assign(el('span', 'title'), { textContent: tabNameOf(t) }), close);
       node.addEventListener('click', () => showTab(t));
       row.append(node);
       continue;
@@ -1746,10 +1803,10 @@ listen('code-draft-done', ({ payload }) => {
 // A Claude Code session, say, working in the window, in the tabs the user allows it in (agent.rs
 // says which: it's told all of them here, and passes on only those): their cards, by their lasting
 // keys, and what it opens, brings forward and closes. Each answered here, as the user's own clicks are.
-const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : t.page === STORE_VIEW ? storeName : isTopic(t) ? t.topic.name : t.name ? t.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
+const tabNameOf = (t) => (t.home ? 'Home' : t.page === SETTINGS_VIEW ? 'Settings' : t.page === STORES_VIEW ? 'Stores' : isStore(t) ? storeNames[t.storefront] ?? 'Store' : t.page === EXTENSIONS_VIEW ? 'Extensions' : isTopic(t) ? t.topic.name : t.name ? t.name : (() => { const first = cardOf(t.order.at(-1)); return first ? first.title + (t.cards.length > 1 ? ` +${t.cards.length - 1}` : '') : 'New tab'; })());
 const agentCard = (t, c) => ({ card: keyOf(c), number: numberOf(c), kind: c.kind, title: c.title, ...(c.url?.startsWith('http') && { url: c.url }), ...(c.doc && { doc: c.doc }), ...(c.thread && { thread: c.thread }), ...(c.pinned && { pinned: true }), ...(focusedCard === c.id && t.id === activeTab && { focused: true }) });
 const agentTabs = () => ({
-  tabs: tabs.map((t) => ({ tab: t.key, name: tabNameOf(t), ...(t.id === activeTab && { showing: true }), ...(t.home && { home: true }), ...(t.page === SETTINGS_VIEW && { settings: true }), ...(t.page === STORE_VIEW && { store: true }), ...(isTopic(t) && { topic: true }), cards: t.order.map(cardOf).filter(Boolean).map((c) => agentCard(t, c)) })),
+  tabs: tabs.map((t) => ({ tab: t.key, name: tabNameOf(t), ...(t.id === activeTab && { showing: true }), ...(t.home && { home: true }), ...(t.page === SETTINGS_VIEW && { settings: true }), ...(t.page === STORES_VIEW && { stores: true }), ...(isStore(t) && { store: t.storefront }), ...(t.page === EXTENSIONS_VIEW && { extensions: true }), ...(isTopic(t) && { topic: true }), cards: t.order.map(cardOf).filter(Boolean).map((c) => agentCard(t, c)) })),
 });
 const agentFind = (key) => { for (const t of tabs) { const card = t.cards.find((c) => keyOf(c) === key); if (card) return { t, card }; } return null; };
 async function agentDo(a) {
@@ -2290,7 +2347,9 @@ async function addCard(t, what = {}) {
   // (One its type can't make, a file dropped on it or a link followed in it, say: in a new Playground
   // of its own instead, as nothing can be made in a tab that its type doesn't make: tabs.rs.)
   const kind = { pdfs: 'pdf', notes: 'note', tables: 'table', codes: 'code' }[what.kind] ?? extOfList(what.kind)?.kind ?? what.kind;
-  if (t && !t.page && (['pdf', 'note', 'table', 'code'].includes(kind) || isExtKind(kind)) && !offers(t).includes(kind)) {
+  // (Not the maker's, a draft of a kind made on this Mac, shown in the tab it was changed in: maker.rs.)
+  const maker = extensionsKnown.some((e) => e.kind === kind && e.app);
+  if (t && !t.page && !maker && (['pdf', 'note', 'table', 'code'].includes(kind) || isExtKind(kind)) && !offers(t).includes(kind)) {
     const fresh = newTab();
     activeTab = fresh.id;
     render();
@@ -2916,7 +2975,7 @@ listen('card-number-ask', ({ payload }) => { const card = tabs.flatMap((t) => t.
 const MENU = { w: 260, h: 160 };
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 let menuOpened = -1e9, menuOf = null, menuAt = null, menuClosed = { card: null, at: 0 };
-const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: isDoc(card) && card.pages ? { pages: card.pages, layout: card.layout } : null, thread: card.kind === 'thread', opening });
+const menuState = (card, opening = false) => ({ card: card.id, pinned: !!card.pinned, zoom: card.zoom ?? 1, least: ZOOMS[0], most: ZOOMS.at(-1), pdf: isDoc(card) && card.pages ? { pages: card.pages, layout: card.layout } : null, thread: card.kind === 'thread', building: extensionsKnown.some((e) => e.tab && e.kind === card.kind), opening });
 function toggleMenu(t, card, f, payload) {
   // (Its ⋯ pressed again while it's open: the menu closed as the press took the keys, so not again.)
   if (menuOf === card.id || (menuClosed.card === card.id && performance.now() - menuClosed.at < 300)) return closeMenu();
@@ -2972,6 +3031,11 @@ listen('menu-act', ({ payload }) => {
     // A PDF's: how its pages are laid out, the menu staying to show it; and Find, which closes it,
     // the typing going to the card.
     case 'layout-single': case 'layout-two': case 'layout-book': tellView(card.view, 'pdf-act', { view: card.view, action: payload.action }); break;
+    // (A kind of card being made in this tab, moved to Made on this Mac, asked first: maker.rs.)
+    case 'share':
+      closeMenu();
+      invoke('extension_share', { tab: t.key, kind: card.kind }).catch((error) => say(`not moved: ${error}`));
+      return;
     case 'record':
       closeMenu();
       tellView(card.view, 'record-open', { card: card.id });
@@ -4382,6 +4446,9 @@ function crumbsOf(card) {
   if (card.kind === 'code') return [{ ...LISTS.code, to: 'code.html' }, { name: card.title }];
   const list = Object.keys(LISTS).find((k) => EMPTY[k].kind === card.kind);
   if (list) return [LISTS[list]];
+  // (The maker's, a kind of card made on this Mac being changed: maker.rs.)
+  const maker = extensionsKnown.find((e) => e.kind === card.kind && e.app);
+  if (maker) return [{ name: 'Made on this Mac', img: maker.icon }, { name: card.title }];
   if (!isDoc(card)) return null;
   const of = card.kind, to = (at) => `documents.html?${new URLSearchParams({ of, ...at })}`;
   const trail = [{ ...LISTS[of], to: to({}) }];

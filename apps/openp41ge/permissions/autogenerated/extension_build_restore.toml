@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-extension-build-restore"
+description = "Enables the extension_build_restore command without any pre-configured scope."
+commands.allow = ["extension_build_restore"]
+
+[[permission]]
+identifier = "deny-extension-build-restore"
+description = "Denies the extension_build_restore command without any pre-configured scope."
+commands.deny = ["extension_build_restore"]

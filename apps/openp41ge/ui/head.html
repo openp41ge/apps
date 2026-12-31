@@ -57,8 +57,8 @@
   .trail .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .crumb { flex: 0 1 auto; min-width: 34px; max-width: 160px; display: flex; align-items: center; gap: 6px; height: 24px; box-sizing: border-box; padding: 0 6px; border-radius: 6px; color: var(--muted); }
   .crumb:first-child { flex: none; }
-  .crumb:hover { background: var(--button-hover); color: var(--text); }
-  .crumb:active { background: var(--button-press); }
+  .crumb:not(.plain):hover { background: var(--button-hover); color: var(--text); }
+  .crumb:not(.plain):active { background: var(--button-press); }
   .trail .sep { flex: none; color: var(--muted); opacity: 0.8; }
   .trail .title { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
   @media (max-width: 420px) { .trail .mid { display: none; } }
@@ -201,13 +201,16 @@ function draw() {
     // A document card's: where the card is, each step but the last a way back to it.
     const trail = el('nav', 'trail');
     trail.setAttribute('aria-label', 'Where this card is');
-    state.crumbs.forEach(({ name, icon, to }, i) => {
+    state.crumbs.forEach(({ name, icon, img, to }, i) => {
       if (i) trail.append(el('span', `sep${i > 1 ? ' mid' : ''}`, '›'));
       const last = i === state.crumbs.length - 1;
-      const crumb = el('span', `${last ? 'title' : 'crumb'}${i && !last ? ' mid' : ''}`);
+      // (One with nowhere to go, as the maker's "Made on this Mac", is only said.)
+      const crumb = el('span', `${last ? 'title' : 'crumb'}${i && !last ? ' mid' : ''}${!last && !to ? ' plain' : ''}`);
       crumb.append(Object.assign(el('span', 'name'), { textContent: name }));
-      if (icon) crumb.prepend(el('span', 'mark', ICONS[icon]));
-      if (!last) {
+      // (A kind of card's own picture, an extension's: every card has one, its own or openp41ge's.)
+      if (img) crumb.prepend(Object.assign(el('img', 'mark icon'), { src: img, alt: '' }));
+      else if (icon && ICONS[icon]) crumb.prepend(el('span', 'mark', ICONS[icon]));
+      if (!last && to) {
         // (On the press, as the other buttons: a card not in front comes forward as it's pressed.)
         crumb.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (e.button === 0) send('crumb', { to }); });
         crumb.addEventListener('dblclick', (e) => e.stopPropagation());

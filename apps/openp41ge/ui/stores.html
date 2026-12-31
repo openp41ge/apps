@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Stores</title>
+<link rel="stylesheet" href="scrollbars.css">
+<link rel="stylesheet" href="buttons.css">
+<link rel="stylesheet" href="split.css">
+<style>
+  .t th:nth-child(1) { width: 34%; } .t th:nth-child(2) { width: 11%; } .t th:nth-child(3) { width: 30%; } .t th:nth-child(4) { width: 9%; } .t th:nth-child(5) { width: 10%; } .t th:nth-child(6) { width: 6%; }
+  #side { display: contents; }
+</style>
+</head>
+<body>
+<!-- The Stores tab (the user's choices, 2026-12-31: every storefront, "Made on this Mac" first, each
+     opened in a tab of its own; a table of them, and one chosen beside the rest, down a sidebar). -->
+<main id="table">
+  <div class="top">
+    <div><h1>Stores</h1></div>
+    <button class="button" id="refresh">Check for Updates</button>
+  </div>
+  <table class="t with-add">
+    <thead><tr><th scope="col">Store</th><th scope="col">Kind</th><th scope="col">Address</th><th scope="col">Installed</th><th scope="col">Updates</th><th scope="col" aria-label="Open"></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <button class="add-row" id="add"><span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>Add a Storefront</button>
+  <p class="under" id="said" hidden></p>
+</main>
+<div id="split" hidden>
+  <nav aria-label="Stores">
+    <button class="back" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>All Stores</button>
+    <div id="side"></div>
+    <button class="side add" id="side-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a Storefront</button>
+  </nav>
+  <div id="detail">
+    <!-- A storefront being added (the user's choice, 2026-12-31): a page of skeletons, all but its
+         address, which is typed in, and its check adds it. -->
+    <div class="detail" id="new" hidden>
+      <div class="head" aria-hidden="true"><div class="tile big bone"></div><div class="words"><span class="bone line name"></span><span class="bone line about"></span></div><span class="bone button-bone"></span></div>
+      <section aria-hidden="true"><span class="bone line label"></span><div class="list"><div class="item"><div class="tile bone"></div><div class="words"><span class="bone line short"></span><span class="bone line long"></span></div><span class="bone button-bone small"></span></div><div class="item"><div class="tile bone"></div><div class="words"><span class="bone line short"></span><span class="bone line long"></span></div><span class="bone button-bone small"></span></div></div></section>
+      <section>
+        <h2>Address</h2>
+        <div class="field" id="add-field"><input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="The storefront’s address" placeholder="https://github.com/owner/storefront"><button class="check" id="add-go" aria-label="Add this storefront"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="under" id="add-said">A git repository of extensions, by its address: https://, git@ or file://</p>
+      </section>
+      <div class="foot" aria-hidden="true"><span class="gap"></span><span class="bone button-bone"></span></div>
+    </div>
+    <div class="detail" id="shown">
+      <div class="head"><div class="tile big" id="d-tile"></div><div class="words"><div class="name" id="d-name"></div><div class="sub" id="d-about"></div></div><button class="button go" id="d-open">Open in New Tab</button></div>
+      <section><h2>In this store</h2><div class="list" id="d-list"></div></section>
+      <section id="d-address">
+        <h2>Address</h2>
+        <div class="field" id="d-field"><input id="d-from" type="text" spellcheck="false" autocomplete="off" aria-label="The storefront’s address"><button class="check" id="d-go" aria-label="Use this address" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="under" id="d-said">Change it and press the check to download the store again from there. What you’ve installed from it stays installed, and updates from the new address.</p>
+      </section>
+      <div class="box quiet" id="d-own"></div>
+      <div class="foot"><p class="said" id="d-foot-said" hidden></p><span class="gap"></span><button class="button red" id="d-remove">Remove Storefront…</button></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="stores.js"></script>
+</body>
+</html>

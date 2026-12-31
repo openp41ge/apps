@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-storefront-readdress"
+description = "Enables the storefront_readdress command without any pre-configured scope."
+commands.allow = ["storefront_readdress"]
+
+[[permission]]
+identifier = "deny-storefront-readdress"
+description = "Denies the storefront_readdress command without any pre-configured scope."
+commands.deny = ["storefront_readdress"]

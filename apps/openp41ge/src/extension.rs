@@ -21,9 +21,12 @@ pub const SCHEME: &str = "openp41ge-x";
 // (And MAKER, maker/'s: src/maker.rs.)
 include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
-/// An extension installed: its manifest, and its folder.
+/// An extension installed: its manifest, and its folder. One being made in a tab (`tab`, its key)
+/// is that tab's only, its folder the tab's, its files as they're being written (maker.rs; the user's
+/// choice, 2026-12-31: "build a new card type in the tab only, to start").
 #[derive(Clone)]
-pub struct Ext { pub id: String, pub manifest: Value, pub dir: PathBuf }
+/// (`from`: the storefront it was installed from, or "" for one being made in a tab.)
+pub struct Ext { pub id: String, pub manifest: Value, pub dir: PathBuf, pub tab: Option<String>, pub from: String }
 static INSTALLED: Mutex<Vec<Ext>> = Mutex::new(Vec::new());
 /// Each extension page's channel, by its view's label.
 static CHANNELS: Mutex<Option<HashMap<String, Channel<Value>>>> = Mutex::new(None);
@@ -76,6 +79,7 @@ pub fn ready(app: &AppHandle) {
   }
   crate::maker::ready(app);
   load(app);
+  crate::maker::watch(app.clone());
   reap(app.clone());
   // What changes in the library, told to each extension page about its own document only.
   let heard = app.clone();
@@ -83,7 +87,7 @@ pub fn ready(app: &AppHandle) {
     let Ok(said) = serde_json::from_str::<Value>(event.payload()) else { return };
     let labels: Vec<String> = CHANNELS.lock().unwrap().as_ref().map(|c| c.keys().cloned().collect()).unwrap_or_default();
     for label in labels {
-      if let Some(document) = card_document(&said["library"], &label) { tell(&heard, &label, "library-changed", json!({ "library": { "documents": [document] }, "moved": said["moved"] })); }
+      if let Some(document) = card_document_moved(&said["library"], &label, &said["moved"]) { tell(&heard, &label, "library-changed", json!({ "library": { "documents": [document] }, "moved": said["moved"] })); }
     }
   });
 }
@@ -110,7 +114,19 @@ fn load(app: &AppHandle) {
     let (Some(id), Some(version)) = (k["id"].as_str().filter(|s| plain(s)), k["version"].as_str().filter(|s| plain(s))) else { continue };
     let dir = root.join(id).join(version);
     if let Some(manifest) = fs::read_to_string(dir.join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|m| m["id"] == id) {
-      all.push(Ext { id: id.into(), manifest, dir });
+      all.push(Ext { id: id.into(), manifest, dir, tab: None, from: k["from"].as_str().unwrap_or("").into() });
+    }
+  }
+  // (And those being made in a tab, from its folder, as they are: one whose extension.json can't be
+  // read just now keeps the manifest it had.)
+  let had = installed();
+  for (key, dir) in crate::place::every_tab(app) {
+    for e in fs::read_dir(dir.join("extensions")).into_iter().flatten().flatten() {
+      let id = e.file_name().to_string_lossy().to_string();
+      if !plain(&id) || all.iter().any(|x| x.id == id) { continue; }
+      let read = fs::read_to_string(e.path().join("extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|m| m["id"] == id.as_str());
+      let Some(manifest) = read.or_else(|| had.iter().find(|x| x.id == id && x.tab.as_deref() == Some(key.as_str())).map(|x| x.manifest.clone())) else { continue };
+      all.push(Ext { id, manifest, dir: e.path(), tab: Some(key.clone()), from: String::new() });
     }
   }
   *INSTALLED.lock().unwrap() = all;
@@ -217,7 +233,7 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
 
 /// After one's installed, updated or removed: read again, its tools' view closed and what they said
 /// of themselves forgotten, and the window told.
-fn changed(app: &AppHandle, kind: &str) {
+pub fn changed(app: &AppHandle, kind: &str) {
   use tauri::{Emitter, Manager};
   load(app);
   if let Some(a) = ABOUT.lock().unwrap().as_mut() { a.remove(kind); }
@@ -229,7 +245,7 @@ fn changed(app: &AppHandle, kind: &str) {
 }
 
 pub fn installed() -> Vec<Ext> { INSTALLED.lock().unwrap().clone() }
-fn by_id(id: &str) -> Option<Ext> { INSTALLED.lock().unwrap().iter().find(|e| e.id == id).cloned() }
+pub fn by_id(id: &str) -> Option<Ext> { INSTALLED.lock().unwrap().iter().find(|e| e.id == id).cloned() }
 /// The extension whose cards show documents of a kind (`data.kind` in its manifest).
 pub fn for_kind(kind: &str) -> Option<Ext> { INSTALLED.lock().unwrap().iter().find(|e| e.manifest["data"]["kind"] == kind).cloned() }
 /// What the window's page needs of each: its id, the kind of document its cards show, its name and
@@ -241,10 +257,22 @@ pub fn extensions() -> Vec<Value> {
     let name = e.manifest["name"].as_str().unwrap_or(&e.id).to_string();
     json!({ "id": e.id, "kind": d["kind"], "name": name, "page": format!("{SCHEME}://{}/{}", e.id, e.manifest["card"].as_str().unwrap_or("card.html")),
       "called": d["called"].as_str().unwrap_or(&name.to_lowercase()), "plural": d["plural"].as_str().map(String::from).unwrap_or_else(|| { let w = d["called"].as_str().unwrap_or(&name); let mut c = w.chars(); c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default() + "s" }),
-      "icon": e.manifest["icon"].as_str().filter(|n| plain(n)).map(|n| format!("{SCHEME}://{}/{n}", e.id)) })
+      "icon": icon_of(&e.manifest, &e.dir, &e.id),
+      // (The maker's: the Extensions tab's page, never a card offered: maker.rs.)
+      "app": e.id == crate::maker::ID,
+      // (One being made in a tab: offered in that tab only.)
+      "tab": e.tab })
   }).collect()
 }
 
+/// Its icon's address: its own, or, with none (or none there), openp41ge's (the user's choice,
+/// 2026-12-31: every card has an icon), served under its own address as /_app/1/icon.svg.
+fn icon_of(manifest: &Value, dir: &std::path::Path, host: &str) -> String {
+  match manifest["icon"].as_str().filter(|n| plain(n) && dir.join(n).is_file()) {
+    Some(n) => format!("{SCHEME}://{host}/{n}"),
+    None => format!("{SCHEME}://{host}/_app/1/icon.svg"),
+  }
+}
 /// An extension's store page, from a folder of a storefront's tree (storefront.rs), served at `host`
 /// for its banner: its name, version, icon and what it asks for, read from its manifest, never from
 /// what it says of itself; and from its store.json, its summary, who publishes it, its tags, its
@@ -258,7 +286,7 @@ pub fn store_info(dir: &std::path::Path, host: &str) -> Option<Value> {
   let text = |v: &Value, most: usize| v.as_str().map(|s| s.chars().take(most).collect::<String>()).unwrap_or_default();
   Some(json!({
     "id": text(&manifest["id"], 80), "name": text(&manifest["name"], 60), "version": text(&manifest["version"], 40), "kind": manifest["data"]["kind"],
-    "icon": manifest["icon"].as_str().filter(|n| plain(n) && dir.join(n).exists()).map(|n| format!("{SCHEME}://{host}/{n}")),
+    "icon": icon_of(&manifest, dir, host),
     "asks": manifest["asks"].as_array().cloned().unwrap_or_default(),
     "summary": text(&store["summary"], 200), "publisher": text(&store["publisher"], 80),
     "tags": store["tags"].as_array().map(|t| t.iter().filter_map(|x| x.as_str()).take(8).map(String::from).collect::<Vec<_>>()).unwrap_or_default(),
@@ -289,6 +317,7 @@ pub fn opened(label: &str, url: &str) { if let Some(id) = of_url(url) { VIEWS.lo
 pub fn closed(label: &str) {
   if let Some(v) = VIEWS.lock().unwrap().as_mut() { v.remove(label); }
   if let Some(c) = CHANNELS.lock().unwrap().as_mut() { c.remove(label); }
+  if let Some(t) = TRIED.lock().unwrap().as_mut() { t.remove(label); }
 }
 /// Something told to an extension's page, on its channel: `what`, and what it is.
 pub fn tell(_app: &AppHandle, label: &str, what: &str, payload: Value) -> bool {
@@ -299,7 +328,7 @@ pub fn tell(_app: &AppHandle, label: &str, what: &str, payload: Value) -> bool {
 
 /// The app's side, served under every extension's own address at /_app/1/ (so it's the same origin
 /// as the page: no cross-origin modules): only these of ui/.
-const APP_FILES: &[(&str, &str)] = &[("card.js", "extension-card.js"), ("doc-bar.js", "doc-bar.js"), ("doc-bar.css", "doc-bar.css"), ("suggest-icons.js", "suggest-icons.js"), ("zoom.js", "zoom.js"), ("ask.js", "ask.js"), ("ask.css", "ask.css"), ("buttons.css", "buttons.css"), ("scrollbars.css", "scrollbars.css"), ("word-diff.js", "word-diff.js"), ("tools.html", "extension-tools.html"), ("tools-run.js", "extension-tools.js")];
+const APP_FILES: &[(&str, &str)] = &[("card.js", "extension-card.js"), ("doc-bar.js", "doc-bar.js"), ("doc-bar.css", "doc-bar.css"), ("suggest-icons.js", "suggest-icons.js"), ("zoom.js", "zoom.js"), ("ask.js", "ask.js"), ("ask.css", "ask.css"), ("buttons.css", "buttons.css"), ("scrollbars.css", "scrollbars.css"), ("word-diff.js", "word-diff.js"), ("tools.html", "extension-tools.html"), ("tools-run.js", "extension-tools.js"), ("icon.svg", "extension-icon.svg")];
 
 fn mime(path: &str) -> &'static str {
   match path.rsplit('.').next().unwrap_or("") {
@@ -360,8 +389,12 @@ fn serve_file(app: &AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri
 // --- Its one door ---------------------------------------------------------------------------------
 
 /// The document a card's view shows, in a library: the one with its draft.
-fn card_document(library: &Value, label: &str) -> Option<Value> {
+fn card_document(library: &Value, label: &str) -> Option<Value> { card_document_moved(library, label, &Value::Null) }
+/// (The same, its draft followed where it's moved, a preview discarded or written again, so its card's
+/// told and goes to the one in its place: doc-bar.js.)
+fn card_document_moved(library: &Value, label: &str, moved: &Value) -> Option<Value> {
   let draft = crate::manager::card_of(label)?.doc?;
+  let draft = moved[draft.as_str()].as_str().map(String::from).unwrap_or(draft);
   library["documents"].as_array()?.iter().find(|d| files(d).iter().any(|f| *f == draft)).cloned()
 }
 fn files(document: &Value) -> Vec<String> {
@@ -399,6 +432,8 @@ pub fn extension_call(app: AppHandle, webview: Webview, what: String, args: Opti
     if let Some(say) = runs.remove(&key) { let _ = say.send(if args["ready"] == true || args["ok"] == true { Ok(args["value"].clone()) } else { Err(args["error"].as_str().unwrap_or("it failed").to_string()) }); }
     return Ok(Value::Null);
   }
+  // What went wrong in its page, or that it's shown (WATCH, run before its own scripts).
+  if what == "report" { report(&label, &args); return Ok(Value::Null); }
   let card = crate::manager::card_of(&label).ok_or("this card isn’t in a tab")?;
   let kind = ext.manifest["data"]["kind"].as_str().unwrap_or("");
   let ending = ext.manifest["data"]["ext"].as_str().unwrap_or(kind);
@@ -455,6 +490,66 @@ pub fn extension_call(app: AppHandle, webview: Webview, what: String, args: Opti
     // An answer to what the app asked it, for the tab's threads (reading.rs).
     "answer" => { crate::reading::answer(&label, args["id"].as_u64().unwrap_or(0), args["said"].clone()); Ok(Value::Null) }
     _ => Err(format!("no such call: {what}")),
+  }
+}
+
+// --- Tried, as it's made ----------------------------------------------------------------------------
+
+/// Run in every extension's card before its own scripts (main.rs's view_open): what goes wrong in it
+/// (a script's error, a file that doesn't load, something its policy blocks, an error it logs) told
+/// to the app, and once it's loaded, that it has, and whether it shows anything. For one being made,
+/// so its AI hears what happened when its card was tried (the user's choice, 2026-12-31: a card that
+/// reloads as it's made). Its own scripts may not run at all, so not card.js's.
+pub const WATCH: &str = r#"(() => {
+  if (!location.protocol.startsWith('openp41ge-x')) return;
+  const tell = (args) => { try { window.__TAURI_INTERNALS__.invoke('extension_call', { what: 'report', args }); } catch {} };
+  const where = (f, l) => (f ? ` (${String(f).split('/').pop()}${l ? `:${l}` : ''})` : '');
+  addEventListener('error', (e) => {
+    const t = e.target;
+    if (t && t !== window && (t.src || t.href)) tell({ error: `${t.src || t.href} didn’t load` });
+    else tell({ error: `${e.message || 'An error'}${where(e.filename, e.lineno)}` });
+  }, true);
+  addEventListener('unhandledrejection', (e) => tell({ error: `Not caught: ${e.reason?.message ?? e.reason}` }));
+  addEventListener('securitypolicyviolation', (e) => tell({ error: `Blocked by its policy (${e.effectiveDirective}): ${e.blockedURI || 'inline'}${where(e.sourceFile, e.lineNumber)}` }));
+  const logged = console.error;
+  console.error = (...said) => { tell({ error: said.map((x) => x?.stack ?? String(x)).join(' ') }); logged.apply(console, said); };
+  addEventListener('load', () => setTimeout(() => {
+    const b = document.body;
+    const shows = !!b && (b.innerText.trim() !== '' || !!b.querySelector('canvas, svg, img, video'));
+    tell({ ready: true, shows, size: [innerWidth, innerHeight] });
+  }, 600));
+})();"#;
+
+/// What each of its cards has told since it last loaded, by its view's label.
+#[derive(Default, Clone)]
+pub struct Tried { pub ready: bool, pub shows: bool, pub errors: Vec<String> }
+static TRIED: Mutex<Option<HashMap<String, Tried>>> = Mutex::new(None);
+fn report(label: &str, args: &Value) {
+  let mut all = TRIED.lock().unwrap();
+  let t = all.get_or_insert_with(HashMap::new).entry(label.into()).or_default();
+  if let Some(e) = args["error"].as_str() { if t.errors.len() < 30 && !t.errors.iter().any(|x| x == e) { t.errors.push(e.chars().take(1000).collect()); } }
+  if args["ready"] == true { t.ready = true; t.shows = args["shows"] == true; }
+}
+/// The views showing an extension's cards.
+fn views_of(id: &str) -> Vec<String> { VIEWS.lock().unwrap().as_ref().map(|v| v.iter().filter(|(l, x)| l.starts_with("x-") && *x == id).map(|(l, _)| l.clone()).collect()).unwrap_or_default() }
+/// One being made changed: read again, and its cards loaded again, what they told forgotten.
+pub fn rebuilt(app: &AppHandle, id: &str) {
+  use tauri::Manager;
+  let kind = by_id(id).and_then(|e| e.manifest["data"]["kind"].as_str().map(String::from)).unwrap_or_default();
+  changed(app, &kind);
+  for label in views_of(id) {
+    if let Some(t) = TRIED.lock().unwrap().as_mut() { t.remove(&label); }
+    if let Some(v) = app.get_webview(&label) { let _ = v.eval("location.reload()"); }
+  }
+}
+/// How its cards went, waited for a while (`wait`): how many there are, and what each told.
+pub fn tried(id: &str, wait: std::time::Duration) -> Vec<Tried> {
+  let until = std::time::Instant::now() + wait;
+  loop {
+    let labels = views_of(id);
+    let all: Vec<Tried> = labels.iter().map(|l| TRIED.lock().unwrap().as_ref().and_then(|t| t.get(l).cloned()).unwrap_or_default()).collect();
+    if (!all.is_empty() && all.iter().all(|t| t.ready)) || std::time::Instant::now() >= until { return all; }
+    std::thread::sleep(std::time::Duration::from_millis(150));
   }
 }
 
@@ -526,6 +621,11 @@ pub fn run_for(app: &AppHandle, kind: &str, name: &str, input: Vec<Value>) -> Re
 pub fn ending(kind: &str) -> Option<String> { for_kind(kind).and_then(|e| e.manifest["data"]["ext"].as_str().map(String::from)) }
 /// Every kind of card installed extensions show (their manifests' `data.kind`).
 pub fn kinds() -> Vec<String> { installed().iter().filter_map(|e| e.manifest["data"]["kind"].as_str().map(String::from)).collect() }
+/// Those a card can be made of: not the maker's, whose are the Extensions tab's (maker.rs).
+/// Not those being made in a tab, which are only that tab's (`tab_kinds`).
+pub fn card_kinds() -> Vec<String> { installed().iter().filter(|e| e.id != crate::maker::ID && e.tab.is_none()).filter_map(|e| e.manifest["data"]["kind"].as_str().map(String::from)).collect() }
+/// The tab a kind of card is being made in, if it is.
+
 /// Whether a kind of card is an extension's.
 pub fn is_kind(kind: &str) -> bool { for_kind(kind).is_some() }
 /// The kind an extension's empty card (its list) is made to hold: `<kind>s`, its list.
@@ -567,9 +667,11 @@ pub fn maker(name: &str) -> Option<String> { tool_of(name).filter(|t| t.does == 
 /// tab has its cards (`has`), those making one unless it's `deciding` a suggestion. The app adds
 /// what every tool of what it does needs: the card (`card`, its id as the tab names it), a summary
 /// of a change (`summary`), a name and where it's kept (`kept`) for what's made.
-pub fn tool_list(has: &dyn Fn(&str) -> bool, deciding: bool, kept: &str, summary: &Value) -> Vec<Value> {
+/// (One being made in a tab, only in that tab's, `tab`; all of them for an agent told every tool.)
+pub fn tool_list(has: &dyn Fn(&str) -> bool, deciding: bool, kept: &str, summary: &Value, tab: &str, every: bool) -> Vec<Value> {
   let mut all = Vec::new();
   for e in installed() {
+    if !every && e.tab.as_deref().is_some_and(|t| t != tab) { continue; }
     let letter = e.manifest["data"]["letter"].as_str().unwrap_or("X").to_string();
     for t in tools_of(&e) {
       if t.does == "make" && deciding { continue; }
