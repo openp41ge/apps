@@ -27,7 +27,7 @@ pub fn local_dir(store: &Path) -> PathBuf {
 
 /// Today's data, moved into the Local space: each part moved whole (a rename, so nothing's copied
 /// and nothing's half there), and the library split into a file for each document and folder, the
-/// file it was kept as put aside beside them, never deleted. Each step's done only if it isn't
+/// file it was kept as put aside beside them (then in before-tabs/, cleared with it). Each step's done only if it isn't
 /// already, so one stopped part way (a crash) is finished by the next start.
 fn make_ready(store: &Path, dir: &Path) -> Result<(), String> {
   fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -123,7 +123,8 @@ fn tab_records(store: &Path, dir: &Path) -> Result<(), String> {
 }
 
 /// What was the whole space's, before tabs kept their cards (2026-12-29: place.rs), and is put aside
-/// in before-tabs/ once it's been copied to where it goes now, never deleted.
+/// in before-tabs/ once it's been copied to where it goes now, and kept there `ASIDE_DAYS`
+/// (`clear_before_tabs`).
 const BEFORE_TABS: &[&str] = &["docs", "library", "repos", "threads", "managers", "topics", "library-before-spaces.json"];
 /// The tab threads and cards' own data with no tab are kept in.
 pub const LOOSE: &str = "tab-earlier";
@@ -154,6 +155,23 @@ fn tabs_apart(store: &Path, dir: &Path) -> Result<(), String> {
   fs::rename(next.join("resources"), dir.join("resources")).map_err(|e| e.to_string())?;
   let _ = fs::remove_dir_all(&next);
   Ok(())
+}
+/// How long what was put aside in before-tabs/ is kept (the user's choice, 2026-12-31).
+const ASIDE_DAYS: u64 = 30;
+/// Deletes before-tabs/, as housekeeping runs (tidy.rs), once it was put aside `ASIDE_DAYS` ago (the
+/// folder's own time, last changed as things were put in it) and the new layout's there, finished.
+/// Says if it did. It's renamed first, so a deletion stopped part way is finished by the next run.
+pub fn clear_before_tabs(dir: &Path, now: std::time::SystemTime) -> Result<bool, String> {
+  let (aside, going) = (dir.join("before-tabs"), dir.join("before-tabs-going"));
+  if !going.exists() {
+    let Ok(m) = fs::symlink_metadata(&aside) else { return Ok(false) };
+    let old = m.modified().ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|d| d.as_secs() >= ASIDE_DAYS * 24 * 60 * 60);
+    let laid_out = dir.join("resources/docs").is_dir() && dir.join("tabs").is_dir() && !dir.join("next-tabs").exists() && !dir.join("tabs").join(LOOSE).exists();
+    if !m.is_dir() || !old || !laid_out { return Ok(false); }
+    fs::rename(&aside, &going).map_err(|e| e.to_string())?;
+  }
+  fs::remove_dir_all(&going).map_err(|e| e.to_string())?;
+  Ok(true)
 }
 fn copy_all(from: &Path, to: &Path) -> Result<(), String> {
   if from.is_dir() {
@@ -322,6 +340,18 @@ mod tests {
     // (Again: nothing more to do.)
     make_ready(&store, &dir).unwrap();
     assert!(has("tabs/p-1/threads/t-1.json"));
+    // (Put aside for 30 days, then cleared: only that, and only with the new layout there.)
+    let days = |n: u64| std::time::SystemTime::now() + std::time::Duration::from_secs(n * 24 * 60 * 60);
+    assert!(!clear_before_tabs(&dir, days(29)).unwrap() && has("before-tabs/repos/r-1.git/HEAD"));
+    fs::rename(dir.join("resources"), dir.join("resources-away")).unwrap();
+    assert!(!clear_before_tabs(&dir, days(31)).unwrap() && has("before-tabs/repos/r-1.git/HEAD"));
+    fs::rename(dir.join("resources-away"), dir.join("resources")).unwrap();
+    assert!(clear_before_tabs(&dir, days(31)).unwrap());
+    assert!(!has("before-tabs") && !has("before-tabs-going") && has("resources/repos/r-1.git/HEAD") && has("tabs/p-1/threads/t-1.json"));
+    assert!(!clear_before_tabs(&dir, days(31)).unwrap());
+    // (One stopped part way is finished, whenever that is.)
+    w("before-tabs-going/docs/d.pdf", "x");
+    assert!(clear_before_tabs(&dir, days(0)).unwrap() && !has("before-tabs-going"));
     let _ = fs::remove_dir_all(&store);
   }
 }

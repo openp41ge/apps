@@ -8,6 +8,9 @@
 //! (Home's recent tabs are in session.json with the open ones; they go after 30 days, or past the 50
 //! used last, as bar.html's loadSession has it, and what only they needed is cleared after.)
 //!
+//! And what was put aside as tabs came to keep their cards (before-tabs/, space.rs), once it's been
+//! there 30 days (the user's choice, 2026-12-31).
+//!
 //! What it does is written down, so it can be looked back on (the user's choice, 2026-12-23): each
 //! run, each repository cleared and why, each downloaded again, and what the user removed in Settings,
 //! one line each in `tidy-history.jsonl` in the space, only ever added to (but the oldest past 5,000),
@@ -34,6 +37,14 @@ fn run(app: &AppHandle) {
   let gone = crate::repo::clear(app, &keep);
   note(app, json!({ "what": "run", "kept": crate::repo::kept(app).0, "cleared": gone.len() }));
   for g in gone { note(app, json!({ "what": "cleared", "why": "no card that’s kept needed it, and your AI hadn’t used it for a day", "repo": g["repo"], "from": g["from"], "commit": g["commit"], "bytes": g["bytes"], "used": g["used"] })); }
+  // (Only here, past what's kept having been read: were the new layout not whole, the old is still there.)
+  if let Some(dir) = crate::space_dir(app) {
+    match crate::space::clear_before_tabs(&dir, std::time::SystemTime::now()) {
+      Ok(true) => note(app, json!({ "what": "before-tabs" })),
+      Ok(false) => {}
+      Err(e) => note(app, json!({ "what": "before-tabs", "problem": e })),
+    }
+  }
 }
 
 static HISTORY: Mutex<()> = Mutex::new(());

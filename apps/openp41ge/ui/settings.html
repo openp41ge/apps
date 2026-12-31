@@ -248,6 +248,7 @@ function sayEvent(e, runs) {
   if (e.what === 'run') return [`Checked, and cleared ${plural(e.cleared, 'repository', 'repositories')}`, `${plural(e.kept ?? 0, 'repository', 'repositories')} kept`];
   if (e.what === 'cleared') return [`Cleared ${repo}, ${sizeOf(e.bytes ?? 0)}`, `Why: ${e.why}${e.used ? `. Last used ${whenOf(e.used)}` : ''}.`];
   if (e.what === 'again') return [`${e.problem ? 'Couldn’t download' : 'Downloaded'} ${repo} again`, [e.card ? `Asked for in the code card “${e.card}”` : 'Asked for in the list of code cards', e.problem].filter(Boolean).join('. ')];
+  if (e.what === 'before-tabs') return [e.problem ? 'Couldn’t clear the copy kept from before tabs kept their cards' : 'Cleared the copy kept from before tabs kept their cards', e.problem ?? 'Why: it was put aside over 30 days ago, and everything in it had been copied to where it’s kept now.'];
   if (e.what === 'removed') return [`You removed ${plural(e.repos, 'cleared repository', 'cleared repositories')} and ${plural(e.cards, 'code card')} for good`, 'What this history said of them was taken out too.'];
   return [e.what, ''];
 }

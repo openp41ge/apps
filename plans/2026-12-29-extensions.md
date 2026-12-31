@@ -37,7 +37,8 @@ and the user hasn't seen it yet.
 - **On disk** (built 2026-12-29, src/place.rs; the user's choice: the files moved, not marked): each
   space has resources/ (docs/ and library/ for the files and tables, repos/) and tabs/<key>/ (its
   diagrams' and code cards' docs/ and library/, its threads/, manager.json and .jsonl, topic.json).
-  What was there before is put aside whole in before-tabs/, until the user says it can go. One shown
+  What was there before is put aside whole in before-tabs/, for 30 days, then cleared by
+  housekeeping (tidy.rs; the user's choice, 2026-12-31). One shown
   in two tabs went to the newest's (none was); those shown in none, and threads with no tab, to a
   topic of their own, "From before tabs" (tabs/topic-earlier/).
 - **Built 2026-12-29** (src/tabs.rs): every tab's record, tabs/<key>/tab.json ({ key, type, name,
