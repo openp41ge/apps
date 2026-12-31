@@ -280,7 +280,9 @@ pub fn preview(app: &tauri::AppHandle, draft: &str, read_in: Option<&str>, was: 
   }).and_then(|number| write(app, &library).map(|_| number));
   // (Not kept: nothing of it left, or it'd be found as a document of its own.)
   let number = match kept { Ok(n) => n, Err(e) => { let _ = remove(app, &id); return Err(e); } };
-  // Its threads go with it, marked on the new one.
+  // Its threads go with it, marked on the new one. (Written: let go first, as finding them reads the
+  // library, which waits for it.)
+  drop(_held);
   if let Some(old) = &before {
     carry_threads(app, old, &id);
     let _ = remove(app, old);
@@ -351,6 +353,8 @@ pub fn table_by_hand(app: tauri::AppHandle, draft: String, variation: Option<Str
   list_mut(v, "drafts").push(json!({ "id": id, "at": now_ms(), "summary": summary, "by": "user" }));
   if let Some(p) = &preview_id { v["preview"]["id"] = p.as_str().into(); v["preview"]["from"] = id.as_str().into(); }
   if let Err(e) = write(&app, &library) { let _ = remove(&app, &id); if let Some(p) = &preview_id { let _ = remove(&app, p); } return Err(e); }
+  // (Written: let go, as finding its threads reads the library, which waits for it.)
+  drop(_held);
   carry_threads(&app, &last, &id);
   let mut moved = json!({ last.as_str(): id });
   if let (Some(old), Some(new)) = (&waiting, &preview_id) { carry_threads(&app, old, new); let _ = remove(&app, old); moved[old.as_str()] = new.as_str().into(); }
@@ -654,6 +658,8 @@ pub fn library_change(app: tauri::AppHandle, what: Value) -> Result<Value, Strin
   let discarded = what["do"] == "draft-discard";
   if !discarded { for id in &gone { remove(&app, id)?; } }
   write(&app, &library)?;
+  // (Written: let go, as finding its threads reads the library, which waits for it.)
+  drop(_held);
   // (A preview's after: one that couldn't be discarded is still all there.)
   if discarded { for id in &gone { carry_threads(&app, id, from.as_str().unwrap_or("")); let _ = remove(&app, id); } }
   // Cards showing a preview that's discarded go back to the draft it was written from.
